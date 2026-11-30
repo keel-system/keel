@@ -85,6 +85,9 @@ tiene registrados). Siempre en este orden, y el orden es la defensa:
    `ClaimForPaymentSweep(paymentReconciliation.StaleBefore(DateTimeOffset.UtcNow), paymentReconciliation.BatchSize(), cancellationToken)`
    en el repositorio del registro, que build generó; llama a `paymentReconciliation.Consult(reference, gatewayPaymentId,
    cancellationToken)` con cada uno. No escribas otro reclamo. Ver `references/reconciliation.md`.
+   Cada cobro aislado: el fallo de uno no aborta la pasada, y solo se descarta lo esperado (la pasarela no
+   contesta, un conflicto de versión, un error del diseño); lo demás se acumula y se lanza al acabar la pasada
+   (una AggregateException: Application no registra, lanza), para que lo registre el reloj. Nunca un catch que lo descarte todo.
 
 En los escenarios, sin stubs a mano (la forma de la pasarela la pone el arnés, desde `FlowTest`):
 `GatewaySavesCard(marca, últimos4, mes, año)` y `GatewayRequiresAuthenticationToSave()` al guardar un medio,

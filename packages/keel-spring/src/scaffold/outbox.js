@@ -815,10 +815,9 @@ public class OutboxDispatcherFallbackConfig {
         }
         log.warn("OutboxDispatcher sin implementar: los eventos NO salen del proceso (perfil {})", active);
         return (destination, routingKey, eventType, payload) -> {
-            // TODO (agente): sustituir este stub por el dispatcher real del broker
-            //   elegido en keel-stack.json (skill keel-spring-<broker>):
-            //   enviar el payload tal cual (ya es la EventEnvelope serializada) al
-            //   destino/routing key indicados, con content-type application/json.
+            // Este archivo no se edita ni se borra: el dispatcher real es OTRA clase, la que
+            // enseña la skill keel-spring-<broker> del stack elegido en keel-stack.json, y en
+            // cuanto existe este bean se aparta solo (@ConditionalOnMissingBean).
             log.warn("OutboxDispatcher no implementado: {} no salió a {}/{}", eventType, destination, routingKey);
         };
     }

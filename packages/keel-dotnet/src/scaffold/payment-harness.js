@@ -11,7 +11,10 @@
 // Support/HttpStub.cs, y lo ejecuta contra un WireMock real con el adaptador emitido. Los dos helpers que MANDAN el aviso
 // necesitan el Post del flujo, así que van en FlowTest.cs (`paymentNoticeMembers`).
 
-import { DEFAULT_SAVED_CARD, incompleteSavedCardResponses, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, REFUND_KEY_MARKER, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+/** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
+const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
+
 import { CURRENCY_MINOR_UNITS, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { paymentTestCurrency } from '@keel-system/keel-core/gen/payments-config';
 import { csFile, csString, solution } from './render.js';
@@ -183,6 +186,7 @@ ${tracks
     /// nunca; el importe no se usa). <paramref name="previouslyRefunded"/> es lo que la pasarela ya había devuelto del cobro en
     /// devoluciones ANTERIORES, ya registradas ("0" si es la primera): es lo que distingue el importe de ESTA devolución del
     /// acumulado (corrida payment-spring).
+${REFUND_REFERENCE_DOC_LINES.map((line) => `    /// ${line.replace('<cobro>', '&lt;cobro&gt;').replace('<devolución>', '&lt;devolución&gt;')}`).join('\n')}
     /// </summary>
     protected static Task GatewayReportsRefund(string reference, string refundReference, string outcome, string amount, string previouslyRefunded) =>
         PaymentGatewayHarness.ReportsRefund(reference, refundReference, outcome, amount, previouslyRefunded);
@@ -278,6 +282,10 @@ ${tracks
     public static Task ReportsRefund(string reference, string refundReference, string outcome, string amount, string previouslyRefunded)
     {
         ArgumentNullException.ThrowIfNull(refundReference);
+        if (refundReference.Contains(${csString(REFUND_KEY_MARKER)}, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(${csString(refundMistake('GatewayReportsRefund')[0])} + refundReference + ${csString(refundMistake('GatewayReportsRefund')[1])}, nameof(refundReference));
+        }
         if (outcome is not ("REFUNDED" or "PENDING" or "FAILED" or "MISSING"))
         {
             throw new ArgumentException($"ReportsRefund: {outcome} no es REFUNDED, PENDING, FAILED ni MISSING", nameof(outcome));

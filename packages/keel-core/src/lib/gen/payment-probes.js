@@ -10,7 +10,7 @@
 // imagen o con la pasarela, no con un lenguaje. Los comentarios cuentan cómo la usa keel-spring,
 // que es la implementación de referencia; un arnés de otro lenguaje la renderiza igual.
 
-import { gatewayTranslation } from './payment-gateways.js';
+import { gatewayTranslation, refundIdempotencyKey } from './payment-gateways.js';
 import { SAVED_CARD_FIELDS } from '../payment-vocabulary.js';
 
 export const PAYMENT_PROBES = {
@@ -144,4 +144,38 @@ export function incompleteSavedCardResponses(gatewayId) {
 export function saveAuthenticationRejection(gatewayId) {
   const [code] = gatewayTranslation(gatewayId).saveAuthenticationCodes;
   return code ? { status: 402, body: { error: { type: 'card_error', code, decline_code: code } } } : null;
+}
+
+
+// ─── La referencia de UNA devolución en el arnés (G7, corrida payment-dotnet, 2026-11-28) ─────────────────────────────
+//
+// FL-REC-002 salió en rojo en la primera pasada de keel-dotnet con culprit: test: la prueba pasó a GatewayReportsRefund la
+// clave de idempotencia de la devolución (`ch-314:refund:rf-023`) donde iba la referencia de la devolución tal cual
+// (`rf-023`, el valor del campo de payments.refund.reference). El doc de los cuatro arneses lo dice, y el helper rechaza
+// con este mensaje cualquier valor con la forma de la clave, que sale de refundIdempotencyKey y no de un literal.
+
+/** Lo que separa la referencia del cobro de la de la devolución en la clave de idempotencia (`:refund:`). */
+export const REFUND_KEY_MARKER = refundIdempotencyKey('', 'x').slice(0, -1);
+
+/** La frase del doc de los helpers que reciben la referencia de una devolución, en líneas que caben en un comentario. */
+export const REFUND_REFERENCE_DOC_LINES = Object.freeze([
+  'refundReference es el valor del campo de payments.refund.reference tal cual (el que viaja en el mensaje',
+  `de la devolución), no la clave de idempotencia ante la pasarela (${refundIdempotencyKey('<cobro>', '<devolución>')}).`
+]);
+
+/** La misma frase en una línea. */
+export const REFUND_REFERENCE_DOC = REFUND_REFERENCE_DOC_LINES.join(' ');
+
+/** El mensaje con el que el helper rechaza una clave de idempotencia donde va la referencia, o null si no lo es. */
+export function refundReferenceMistake(helper, refundReference) {
+  if (typeof refundReference !== 'string' || !refundReference.includes(REFUND_KEY_MARKER)) return null;
+  return refundReferenceMessage(helper, refundReference);
+}
+
+/** El texto del rechazo, con el valor recibido (cada arnés lo compone con su propia interpolación). */
+export function refundReferenceMessage(helper, refundReference) {
+  return (
+    `${helper}: '${refundReference}' es la clave de idempotencia de la devolución, no su referencia: pasa el valor del ` +
+    `campo de payments.refund.reference tal cual (lo que va detrás de '${REFUND_KEY_MARKER}').`
+  );
 }

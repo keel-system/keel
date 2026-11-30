@@ -9,7 +9,10 @@
 // el mismo adaptador. Lo que se mide es el servidor. Lo que el stub ENTIENDE de lo que se programa aquí, y que lo que
 // devuelve es lo que lee el adaptador emitido, lo mide `npm run stub-check` (scripts/probes/payment_probe_test.go).
 
-import { DEFAULT_SAVED_CARD, incompleteSavedCardResponses, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, REFUND_KEY_MARKER, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+/** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
+const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
+
 import { CURRENCY_MINOR_UNITS, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { paymentTestCurrency } from '@keel-system/keel-core/gen/payments-config';
 import { HTTP_STUB_ENDPOINTS } from '@keel-system/keel-core/gen/http-stub-probes';
@@ -239,8 +242,12 @@ ${tracks
 // nunca; amount no se usa). previouslyRefunded es lo que la pasarela ya había devuelto del cobro en devoluciones ANTERIORES,
 // ya registradas ("0" si es la primera): es lo que distingue el importe de ESTA devolución del acumulado (corrida
 // payment-spring).
+${REFUND_REFERENCE_DOC_LINES.map((line) => `// ${line}`).join('\n')}
 func (s *Scenario) GatewayReportsRefund(reference, refundReference, outcome, amount, previouslyRefunded string) {
 	s.Helper()
+	if strings.Contains(refundReference, ${goString(REFUND_KEY_MARKER)}) {
+		s.Fatal(${goString(refundMistake('GatewayReportsRefund')[0])} + refundReference + ${goString(refundMistake('GatewayReportsRefund')[1])})
+	}
 	switch outcome {
 	case "REFUNDED", "PENDING", "FAILED", "MISSING":
 	default:

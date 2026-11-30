@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
-import { inDoubtAnswers, notFoundSweepNote } from '@keel-system/keel-core/gen/payment-gateways';
+import { inDoubtAnswers, notFoundSweepNote, sweepIsolationNote } from '@keel-system/keel-core/gen/payment-gateways';
 import { planService as planGo } from '../src/scaffold/index.js';
 import { planService as planDotnet } from '../../keel-dotnet/src/scaffold/index.js';
 import { planService as planNest } from '../../keel-nest/src/scaffold/index.js';
@@ -43,6 +43,11 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
       const handler = files.find((file) => /handler/i.test(path.basename(file.path)) && path.basename(file.path).replace(/[-_]/g, '').toLowerCase().startsWith(sweep));
       assert.ok(handler, 'no se encuentra el handler del barrido');
       assert.ok(compact(handler.content).includes(compact(notFoundSweepNote(model.payments))), `${generator}: falta la nota del NOT_FOUND`);
+      // G6: cada cobro aislado, sin tragarse lo inesperado. Lo común de la nota, sin los nombres de cada lenguaje.
+      const isolation = sweepIsolationNote({ unavailable: 'U', conflict: 'C', domain: 'D', aggregate: 'A' });
+      for (const part of [isolation.slice(0, isolation.indexOf(' (U)')), isolation.slice(isolation.indexOf('para que lo registre'))]) {
+        assert.ok(compact(handler.content).includes(compact(part)), `${generator}: falta la nota de cada cobro aislado`);
+      }
     });
 
     test(`${generator} (${gateway}): el adaptador lleva las respuestas en duda de keel-core`, () => {

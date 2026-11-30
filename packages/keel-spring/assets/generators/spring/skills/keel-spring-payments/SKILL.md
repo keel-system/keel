@@ -66,6 +66,9 @@ defensa:
    `<Registro>Repository.claimForPaymentSweep(paymentReconciliation.staleBefore(now), paymentReconciliation.batchSize())`
    —lo genera build: no escribas otro reclamo— y llama a `paymentReconciliation.consult(reference, gatewayPaymentId)`
    con cada uno, fuera de toda transacción. Ver `references/reconciliation.md`.
+   Cada cobro aislado: el fallo de uno no aborta la pasada, y solo se descarta lo esperado (la pasarela no
+   contesta, un conflicto de versión, un error del diseño); lo demás se acumula y se lanza al acabar la pasada
+   (una excepción con los demás con addSuppressed), para que lo registre el reloj. Nunca un catch que lo descarte todo.
 5. **Guardar un medio** (`savePaymentMethod`): el puerto devuelve un `SavedPaymentMethod` con la referencia
    opaca (se guarda y no sale nunca) y el resumen de la tarjeta, `SavedCard`. Si el diseño declara
    `savePaymentMethod.cardDetails`, ese campo de la entidad se rellena con el resumen, campo a campo; un

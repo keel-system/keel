@@ -11,7 +11,10 @@
 // stub): por eso se puede EJECUTAR en las pruebas de keel-nest contra un admin falso. `flow.ts` lo reexporta, y los
 // flujos siguen importando solo de `flow.ts`.
 
-import { DEFAULT_SAVED_CARD, incompleteSavedCardResponses, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, REFUND_KEY_MARKER, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+/** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
+const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
+
 import { CURRENCY_MINOR_UNITS, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { tsString } from './render.js';
 import { paymentTestCurrency } from '@keel-system/keel-core/gen/payments-config';
@@ -179,8 +182,12 @@ ${tracks
  * por \`amount\`), 'PENDING' (la sigue procesando), 'FAILED' (la rechazó) o 'MISSING' (no le llegó nunca; \`amount\` no
  * se usa). \`previouslyRefunded\` es lo que la pasarela ya había devuelto del cobro en devoluciones ANTERIORES, ya
  * registradas ('0' si es la primera): es lo que distingue el importe de ESTA devolución del acumulado.
+${REFUND_REFERENCE_DOC_LINES.map((line) => ` * ${line}`).join('\n')}
  */
 export async function gatewayReportsRefund(reference: string, refundReference: string, outcome: string, amount: string, previouslyRefunded: string): Promise<void> {
+  if (refundReference.includes(${tsString(REFUND_KEY_MARKER)})) {
+    throw new Error(${tsString(refundMistake('gatewayReportsRefund')[0])} + refundReference + ${tsString(refundMistake('gatewayReportsRefund')[1])});
+  }
   if (!['REFUNDED', 'PENDING', 'FAILED', 'MISSING'].includes(outcome)) {
     throw new Error(\`gatewayReportsRefund: \${outcome} no es REFUNDED, PENDING, FAILED ni MISSING\`);
   }

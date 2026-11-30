@@ -6,7 +6,10 @@
 // No es un doble dentro de la JVM: el servidor habla HTTP con WireMock por el mismo socket que con la
 // pasarela real, con el mismo adaptador. Lo que se mide es el servidor.
 
-import { DEFAULT_SAVED_CARD, incompleteSavedCardResponses, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, REFUND_KEY_MARKER, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+/** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
+const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
+
 import { PAYMENT_TEST_SECRETS } from './config.js';
 import { PAYMENT_NOTICE_PATH } from './payments.js';
 import { paymentTestCurrency as testCurrency } from '@keel-system/keel-core/gen/payments-config';
@@ -146,9 +149,14 @@ ${tracks
      * le llegó nunca; {@code amount} no se usa). {@code previouslyRefunded} es lo que la pasarela ya había devuelto del
      * cobro en devoluciones ANTERIORES, ya registradas (cero si es la primera): es lo que distingue el importe de ESTA
      * devolución del acumulado.
+${REFUND_REFERENCE_DOC_LINES.map((line) => `     * ${line.replace('<cobro>', '&lt;cobro&gt;').replace('<devolución>', '&lt;devolución&gt;')}`).join('\n')}
      */
     protected static void gatewayReportsRefund(String reference, String refundReference, String outcome, BigDecimal amount,
             BigDecimal previouslyRefunded) {
+        if (refundReference.contains(${JSON.stringify(REFUND_KEY_MARKER)})) {
+            throw new IllegalArgumentException(${JSON.stringify(refundMistake('gatewayReportsRefund')[0])} + refundReference
+                    + ${JSON.stringify(refundMistake('gatewayReportsRefund')[1])});
+        }
         if (!List.of("REFUNDED", "PENDING", "FAILED", "MISSING").contains(outcome)) {
             throw new IllegalArgumentException("gatewayReportsRefund: " + outcome + " no es REFUNDED, PENDING, FAILED ni MISSING");
         }

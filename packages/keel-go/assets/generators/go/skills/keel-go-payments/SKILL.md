@@ -85,6 +85,9 @@ orden, y el orden es la defensa:
    que build generó en el puerto y el adaptador del registro; llama a
    `h.paymentReconciliation.Consult(ctx, reference, gatewayPaymentID)` con cada uno. No escribas otro reclamo en los
    `<raíz>_queries.go`. Ver `references/reconciliation.md`.
+   Cada cobro aislado: el fallo de uno no aborta la pasada, y solo se descarta lo esperado (la pasarela no
+   contesta, un conflicto de versión, un error del diseño); lo demás se acumula y se lanza al acabar la pasada
+   (errors.Join), para que lo registre el reloj. Nunca un catch que lo descarte todo.
 
 En los escenarios, sin stubs a mano (la forma de la pasarela la pone el arnés, como métodos del escenario):
 `s.GatewaySavesCard(marca, últimos4, mes, año)` y `s.GatewayRequiresAuthenticationToSave()` al guardar un medio,

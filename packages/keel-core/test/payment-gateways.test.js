@@ -18,6 +18,7 @@ import {
   amountFitsCurrency,
   currencyDigits,
   currencyNote,
+  sweepIsolationNote,
   GATEWAY_REQUIREMENTS,
   GATEWAY_STATES,
   GATEWAY_TRANSLATIONS,
@@ -274,4 +275,12 @@ test('G3: consult solo da por fallido (notReceived) lo que no tiene id de la pas
   const note = notFoundSweepNote(payments);
   assert.match(note, /En capturing, canceling, refunding la acción no llegó a la pasarela: el cobro vuelve al estado del que salió/);
   assert.match(note, /cuando no tiene gatewayPaymentId/);
+});
+
+test('G6: la nota del barrido descarta solo lo esperado y lanza lo demás al final, con los nombres de cada generador', () => {
+  const note = sweepIsolationNote({ unavailable: 'Unavailable', conflict: 'Conflict', domain: 'DomainError', aggregate: 'errors.Join' });
+  for (const name of ['Unavailable', 'Conflict', 'DomainError', 'errors.Join']) assert.ok(note.includes(name), name);
+  assert.match(note, /no aborta la pasada/);
+  assert.match(note, /se lanza al acabar la pasada/);
+  assert.match(note, /registre el reloj/);
 });

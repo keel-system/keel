@@ -551,6 +551,14 @@ export const PURGE_TIMER_SABOTAGES = Object.freeze({
     relational: ['ScheduleTimer.cs', /public string Kind => (TimerKinds\.Schedule\w+);/g, 'public string Kind => $1 + "@" + Guid.NewGuid();'],
     document: ['ScheduleTimer.cs', /public string Kind => (TimerKinds\.Schedule\w+);/g, 'public string Kind => $1 + "@" + Guid.NewGuid();'],
     breaks: ['R-1', 'RC-1', 'R-2']
+  },
+  // G6 (evaluación de las corridas payment): el sondeador deja de registrar el tick que lanza. La pasada del barrido acumula
+  // lo inesperado de cada cobro y lo lanza al final para que el reloj lo registre: sin ese registro, vuelve a no quedar
+  // rastro. Solo cae R-3, que solo existe con un `schedule` (payment-checkout).
+  'tick-silent': {
+    relational: ['Timers/TimerPoller.cs', 'LogTickFailed(timer.Kind, error);', '_ = error;'],
+    document: ['Timers/TimerPoller.cs', 'LogTickFailed(timer.Kind, error);', '_ = error;'],
+    breaks: ['R-3']
   }
 });
 
@@ -694,7 +702,8 @@ export function purgeTimerFixtureRegistration(model) {
   const scheduleLines = schedules.length === 0
     ? []
     : [
-        ...(timerSubject(model) ? [] : ['        services.AddSingleton(TimerSettings.Defaults);', '        services.AddScoped<IUseCaseMediator>(_ => new DrainProbeMediator(() => Task.CompletedTask));']),
+        // La pasada de la sonda es la de PurgeTimerCount.SchedulePass: R-3 la cambia por una que lanza.
+        ...(timerSubject(model) ? [] : ['        services.AddSingleton(TimerSettings.Defaults);', '        services.AddScoped<IUseCaseMediator>(_ => new DrainProbeMediator(() => PurgeTimerCount.SchedulePass()));']),
         ...schedulers.map((scheduler) => `        services.AddScoped<${scheduler}>();`),
         ...schedules.map(
           (schedule) =>
@@ -710,6 +719,7 @@ export function purgeTimerProbeUsings(model) {
   if (timerPurges(model).length === 0 && timerSchedules(model).length === 0) return [];
   return [
     timerNamespace(model),
+    'Microsoft.Extensions.Logging',
     'Microsoft.Extensions.Logging.Abstractions',
     'System.Collections.Concurrent',
     ...(timerPurges(model).some((purge) => purge.table === BATCH_JOB.table) ? [batchInfraNamespace(model)] : []),
@@ -748,7 +758,67 @@ export function purgeTimerProbeBlock(model) {
     ...purges.map((purge) => `TimerKinds.${purgeKindConstant(purge.table)}`),
     ...schedules.map((schedule) => `TimerKinds.${scheduleKindConstant(schedule.operation)}`)
   ].join(', ');
-  const methods = `    // ═══ Los recurrentes en modo clúster (DSL 2.26, incs. 7 y 8): ${[...purges.map((purge) => purge.table), ...schedules.map((schedule) => schedule.operation)].join(', ')} ═══
+  // R-3 (G6 de la evaluación de las corridas payment): la pasada de un `schedule` que LANZA —el barrido acumula lo inesperado
+  // de cada cobro y lo lanza al final— la registra el sondeador con su error, la rearma para su siguiente cron y no impide
+  // los demás recurrentes del mismo sondeo. Solo con la pasada de la sonda (sin la del cronómetro de los plazos).
+  const scheduleKinds = schedules.map((schedule) => `TimerKinds.${scheduleKindConstant(schedule.operation)}`).join(', ');
+  const failingTick = schedules.length > 0 && !timerSubject(model)
+    ? `
+
+    /// <summary>R3 (G6): la pasada que lanza la registra el sondeador con su error, se rearma y no impide los demás recurrentes.</summary>
+    [Fact]
+    public async Task PT_R3_LaPasadaQueLanzaSeRegistraYSeRearma()
+    {
+        await PurgeStart();
+        var log = new CapturingTimerLog();
+        var a = new TimerPoller(root.GetRequiredService<IServiceScopeFactory>(), new TimerSettings(true, 30_000, 50, 60_000, 10, 0, 7, "0 30 5 * * *"), root.GetRequiredService<TimerWakeup>(), TimeProvider.System, log);
+        await a.EnsureRecurring(Cancel);
+        foreach (var kind in PurgeKinds)
+        {
+            await PurgeFire(kind);
+        }
+        PurgeTimerCount.SchedulePass = () => throw new AggregateException(new InvalidOperationException("cobro ch-r3: fallo inesperado"));
+        try
+        {
+            await a.PollOnce(Cancel);
+        }
+        finally
+        {
+            PurgeTimerCount.SchedulePass = () => Task.CompletedTask;
+        }
+        Assert.Contains(log.Errors, error => error is AggregateException aggregate && aggregate.InnerExceptions.Any(inner => inner.Message.Contains("ch-r3", StringComparison.Ordinal)));
+        string[] scheduleKinds = [${scheduleKinds}];
+        foreach (var kind in PurgeKinds.Except(scheduleKinds))
+        {
+            Assert.Equal(1, PurgeTimerCount.Ticks.GetValueOrDefault(kind));
+        }
+        var next = await InScope(services => services.GetRequiredService<ITimerStore>().NextDueMs(scheduleKinds, Cancel));
+        Assert.True(next is > 0, $"tras la pasada que lanzó, el schedule no quedó armado para su siguiente cron: {next}");
+    }`
+    : '';
+  const capturingLog = failingTick
+    ? `
+
+/// <summary>El registro del sondeador de R-3: guarda la excepción de cada línea que la lleva.</summary>
+public sealed class CapturingTimerLog : ILogger<TimerPoller>
+{
+    public ConcurrentQueue<Exception> Errors { get; } = new();
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        if (exception is not null)
+        {
+            Errors.Enqueue(exception);
+        }
+    }
+}`
+    : '';
+  const methods = `    // ═══ Los recurrentes en modo clúster (DSL 2.26, incs. 7 y 8):${[...purges.map((purge) => purge.table), ...schedules.map((schedule) => schedule.operation)].join(', ')} ═══
 
     private static readonly string[] PurgeKinds = [${kinds}];
 
@@ -823,11 +893,14 @@ ${store.fire}
         }
         var next = await InScope(services => services.GetRequiredService<ITimerStore>().NextDueMs(PurgeKinds, Cancel));
         Assert.True(next is > 0, $"tras el tick la purga no quedó armada para el futuro: {next}");
-    }`;
+    }${failingTick}`;
   const classes = `${schedules.length > 0 && !timerSubject(model) ? `${DRAIN_PROBE_CLASS}\n\n` : ''}/// <summary>Un recurrente de la sonda que ejecuta el de verdad y cuenta sus ticks por kind (R1, RC-1 y R2).</summary>
 public sealed class PurgeTimerCount(IRecurringTimerHandler inner) : IRecurringTimerHandler
 {
     public static ConcurrentDictionary<string, int> Ticks { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>La pasada que despacha el mediator de la sonda en un \`schedule\`: R-3 la cambia por una que lanza.</summary>
+    public static Func<Task> SchedulePass { get; set; } = () => Task.CompletedTask;
 
     public string Kind => inner.Kind;
 
@@ -838,6 +911,6 @@ public sealed class PurgeTimerCount(IRecurringTimerHandler inner) : IRecurringTi
         await inner.Tick(cancellationToken);
         Ticks.AddOrUpdate(inner.Kind, 1, (_, ticks) => ticks + 1);
     }
-}`;
+}${capturingLog}`;
   return { methods, classes };
 }

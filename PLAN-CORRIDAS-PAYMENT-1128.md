@@ -224,4 +224,30 @@ Medido:
 - No se ha pasado `compile-check` de keel-spring: `payment-check` compila y ejecuta `Currencies` y `MoneyAmounts`, y lo
   demás que cambia en Java son comentarios del handler.
 
-**Siguiente: G6** (keel-dotnet: el barrido no se traga los fallos), G7 (arnés) y G8 (texto).
+**G6, G7 y G8 hechos (2026-11-30).**
+
+- **G6, neutral y no solo de keel-dotnet.** El hueco no era de un generador: ninguna nota decía qué hacer con el fallo de
+  un cobro, y cada agente lo resolvió a su manera (aviso en keel-spring y keel-go, acumular y lanzar en keel-nest, tragar
+  en keel-dotnet). `sweepIsolationNote` (keel-core) es la regla de los cuatro: descartar solo lo esperado (la pasarela no
+  contesta, el conflicto de versión, el error del diseño) y lanzar lo demás al final de la pasada; cada generador la
+  escribe en el handler del barrido con sus nombres, y las cuatro skills `keel-<tech>-payments` la repiten en su punto
+  «Barrido». Lo generado ya era bueno: el scheduler no atrapa, y el sondeador del cronómetro registra el tick que lanza
+  (`LogTickFailed` en keel-dotnet) y lo rearma.
+  - Red: PT_R3 en el bloque de recurrentes de `db-check` de keel-dotnet (`scripts/lib/timer-probes.js`): con la pasada
+    del `schedule` lanzando una `AggregateException`, el sondeador la registra, rearma el `schedule` y los demás
+    recurrentes del mismo sondeo corren. Verde en PostgreSQL y MySQL sobre `payment-checkout`; `--sabotage=tick-silent`
+    (el sondeador deja de registrar) cae exactamente en R-3 en los dos motores. No es la sonda del plan («un fallo
+    inesperado deja procesados los demás»): esa mediría un handler escrito por la sonda, no lo que emite build.
+  - Paridad: `keel-go/test/payment-in-doubt-parity.test.js` exige la nota en el handler del barrido de los cuatro
+    (falsada quitándola en keel-go: caen sus dos casos).
+- **G7.** Lo neutral en `keel-core/src/lib/gen/payment-probes.js`: `REFUND_KEY_MARKER` (sale de `refundIdempotencyKey`),
+  `REFUND_REFERENCE_DOC_LINES` y `refundReferenceMessage`. Los cuatro arneses añaden la frase al doc de
+  `GatewayReportsRefund` y la guarda que rechaza un valor con `:refund:`. Medido: `test/payment-harness.test.js` de
+  keel-nest ejecuta el rechazo; `stub-check` de keel-dotnet (9/9) y de keel-go (12/12) compilan el arnés y pasan sus
+  sondas contra WireMock; `compile-check` de keel-spring sobre `payment-checkout`.
+- **G8.** El fallback del dispatcher del outbox ya no lleva `TODO (agente)`: un comentario dice que el archivo no se
+  edita ni se borra, porque el dispatcher real es otra clase y este bean se aparta solo. El `TODO` del
+  `<Evento>PublisherStub` (messaging.js) se queda: ese archivo sí lo retira la skill del broker.
+
+**Siguiente: el paso 5 del orden**, `/keel-evolve` sobre `keel-registry/specs/payment` con los puntos de la sección «Del
+diseño», y regenerar payment en los cuatro como control. Ese paso es del diseñador: lo lanza él.

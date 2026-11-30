@@ -559,6 +559,30 @@ export function notFoundSweepNote(payments) {
   );
 }
 
+// ─── Cada cobro aislado, sin tragarse lo inesperado (G6, corrida payment-dotnet, 2026-11-28) ─────────────────────────
+//
+// La regla del barrido «cada cobro aislado» prohíbe abortar la pasada por un cobro, y sin decir más cada agente la
+// cumplió a su manera: keel-spring y keel-go registraban un aviso, keel-nest acumulaba lo inesperado y lo lanzaba al final,
+// y keel-dotnet lo atrapaba todo y lo descartaba SIN RASTRO (su capa Application no registra: lanza). Un fallo inesperado
+// descartado en silencio solo se ve como un cobro que nunca se resuelve. La regla, la misma en los cuatro: se descarta solo
+// lo esperado —la pasarela no contesta, otro cambió el cobro a la vez, un error del diseño—, porque el cobro sigue reclamado
+// y la siguiente pasada lo vuelve a mirar; lo demás se acumula y se lanza al final de la pasada, y lo registra el reloj o el
+// cronómetro que la ejecuta (los cuatro registran el fallo de una pasada sin morir).
+
+/**
+ * La nota del handler del barrido de pagos sobre los fallos de cada cobro. Neutral: la escriben igual los cuatro
+ * generadores, con sus nombres en `names` ({ unavailable, conflict, domain, aggregate }).
+ */
+export function sweepIsolationNote(names) {
+  return (
+    'CADA COBRO AISLADO: el fallo de un cobro no aborta la pasada, pero tampoco se descarta sin rastro. Descarta solo lo ' +
+    `esperado —la pasarela no contesta (${names.unavailable}), otro cambió el cobro a la vez (${names.conflict}) o un error ` +
+    `del diseño (${names.domain})—: el cobro sigue reclamado y la siguiente pasada lo vuelve a mirar. Cualquier otro fallo ` +
+    `sigue con los demás cobros, se acumula y se lanza al acabar la pasada (${names.aggregate}), para que lo registre el ` +
+    'reloj que la ejecuta. Un catch que lo descarta todo esconde un defecto que solo se ve como un cobro que nunca se resuelve.'
+  );
+}
+
 export function gatewayTranslation(gatewayId) {
   const translation = GATEWAY_TRANSLATIONS[gatewayId];
   if (!translation) throw new Error(`payment-gateways: la pasarela '${gatewayId}' no tiene traducción`);

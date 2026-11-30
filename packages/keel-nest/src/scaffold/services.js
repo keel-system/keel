@@ -52,7 +52,7 @@ import { IDEMPOTENCY_STORE_TS, usesRequestIdempotency } from './request-idempote
 import { CALLER_SCOPE_TS, scopedOperation, CALLER_ROLES_TS, roleCheckedOperation } from './security.js';
 import { schedulerPath } from './scheduling.js';
 import { followUpRejectionNote, refundReferenceNote, savedMethodNote } from '@keel-system/keel-core/gen/rejection-notes';
-import { currencyNote, notFoundSweepNote, refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { currencyNote, notFoundSweepNote, refundSweepNote, sweepIsolationNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 
 /**
  * Lo que la nota del handler dice de la tabla de monedas (currencyNote de keel-core), con los nombres de TypeScript. Vive
@@ -593,6 +593,15 @@ function handlerNotes(model, operation) {
     }
     // El cobro que la pasarela no conoce (G3 de la evaluación de las corridas payment): con id, lo decide el handler.
     notes.push(notFoundSweepNote(model.payments));
+    // Cada cobro aislado sin tragarse lo inesperado (G6 de la evaluación de las corridas payment): la regla de los cuatro.
+    notes.push(
+      sweepIsolationNote({
+        unavailable: 'PaymentGatewayUnavailableException',
+        conflict: 'OptimisticLockConflict, o el error del diseño en que lo traduce el save',
+        domain: 'DomainException',
+        aggregate: 'un AggregateError con todos'
+      })
+    );
   }
   for (const code of operation.errors ?? []) {
     const error = operationError(model, operation.name, code);

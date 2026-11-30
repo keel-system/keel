@@ -233,6 +233,8 @@ for (const gateway of ['stripe', 'mercadopago']) {
     await harness.gatewayReportsRefund('ch-23', 'rf-3', 'MISSING', '2.00', '5.00');
     assert.equal((await adapter.refundStatus('ch-23', 'rf-3', harness.gatewayIdFor('ch-23'), Decimal.parse('5.00'))).status, GatewayStatus.CAPTURED);
     await assert.rejects(harness.gatewayReports('ch-24', 'REFUNDED'), /gatewayReportsRefund/);
+    // G7 (corrida payment-dotnet): la clave de idempotencia donde va la referencia de la devolución se rechaza en voz alta.
+    await assert.rejects(harness.gatewayReportsRefund('ch-25', 'ch-25:refund:rf-5', 'REFUNDED', '2.00', '0'), /clave de idempotencia de la devolución/);
     await harness.gatewayCancelFails('ch-21', 'authenticationFailed');
     const failed = await adapter.voidAuthorization('ch-21', harness.gatewayIdFor('ch-21'));
     assert.equal(failed.status, GatewayStatus.FAILED);

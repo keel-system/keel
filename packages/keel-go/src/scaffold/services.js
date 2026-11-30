@@ -20,7 +20,7 @@ import { textFilterNotes } from '@keel-system/keel-core/gen/text-filters';
 import { finderNote } from '@keel-system/keel-core/gen/query-filters';
 import { finderCall } from './finders.js';
 import { followUpRejectionNote, refundReferenceNote, savedMethodNote } from '@keel-system/keel-core/gen/rejection-notes';
-import { currencyNote, notFoundSweepNote, refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { currencyNote, notFoundSweepNote, refundSweepNote, sweepIsolationNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { isPartialUpdate, repositoryRoots } from '@keel-system/keel-core/gen/features';
 import { outboundBoundaryNote } from '@keel-system/keel-core/gen/outbound-boundary';
 import { naturalKeyFinder, repositoryParam } from './repositories.js';
@@ -537,6 +537,15 @@ function handlerNotes(model, operation) {
     }
     // El cobro que la pasarela no conoce (G3 de la evaluación de las corridas payment): con id, lo decide el handler.
     notes.push(notFoundSweepNote(model.payments));
+    // Cada cobro aislado sin tragarse lo inesperado (G6 de la evaluación de las corridas payment): la regla de los cuatro.
+    notes.push(
+      sweepIsolationNote({
+        unavailable: '*domain.PaymentGatewayUnavailableError',
+        conflict: 'el centinela de la concurrencia, con errors.Is',
+        domain: 'un *domain.Error, con errors.As',
+        aggregate: 'errors.Join con todos'
+      })
+    );
   }
   for (const code of operation.errors ?? []) {
     const error = operationError(model, operation.name, code);
