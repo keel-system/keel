@@ -15,7 +15,12 @@
 //   SC-2 y no pisa lo que confirmó la otra escritura (la versión de la fila es la del ganador);
 //   SC-3 una clave natural repetida da el error que el diseño nombra para ella, no el de Spring;
 //   SC-4 guardados encadenados con la versión que devuelve cada uno no dan un conflicto falso (control);
-//   SC-5 dentro de una transacción AJENA el save no traduce: el fallo es del commit del llamante (solo relacional).
+//   SC-5 dentro de una transacción AJENA el save no traduce: el fallo es del commit del llamante (solo relacional);
+//   SC-6 el despacho de otro caso de uso que abre la transacción (PersistenceErrors.dispatched, lo que envuelve el
+//        CommandDispatcherAdapter) traduce el fallo de SU commit al error del diseño (solo relacional). Corrida
+//        payment-spring (2026-11-30): sin él, PaymentOutcomeApplier recibía la excepción de Spring y el agente reescribió
+//        el adaptador. La mitad «con transacción ambiente no traduce» no se puede discriminar desde aquí: ese fallo salta
+//        en el commit del llamante, fuera del despacho, con guarda o sin ella.
 
 import { constructorArgs } from './finder-probes.js';
 import { domainMembers } from '../scaffold/entities.js';
@@ -28,7 +33,8 @@ export const SAVE_CASES = Object.freeze({
   winnerKept: 'sc2_elGuardadoRancioNoPisaAlGanador',
   naturalKey: 'sc3_unaClaveNaturalRepetidaDaElErrorDelDiseno',
   chained: 'sc4_guardadosEncadenadosNoDanUnConflictoFalso',
-  foreignTx: 'sc5_dentroDeUnaTransaccionAjenaElSaveNoTraduce'
+  foreignTx: 'sc5_dentroDeUnaTransaccionAjenaElSaveNoTraduce',
+  dispatched: 'sc6_elDespachoQueAbreLaTransaccionTraduceSuCommit'
 });
 
 /** Cada sabotaje de lo emitido y los casos en los que tiene que caer, ni uno más ni uno menos. */
@@ -38,14 +44,17 @@ export const SAVE_SABOTAGE_CASES = Object.freeze({
   // asContractError devuelve el fallo tal cual: llega la excepción de Spring.
   'raw-own-tx': [SAVE_CASES.staleRejected, SAVE_CASES.naturalKey],
   // opensItsTransaction responde siempre que sí: también traduce dentro de una transacción ajena.
-  'translate-foreign-tx': [SAVE_CASES.foreignTx]
+  'translate-foreign-tx': [SAVE_CASES.foreignTx],
+  // dispatched relanza el fallo de Spring tal cual.
+  'raw-dispatch': [SAVE_CASES.dispatched]
 });
 
 /** Los sabotajes, sobre PersistenceErrors.java emitido: `[buscar, sustituir]`. Todos compilan. */
 export const SAVE_SABOTAGES = Object.freeze({
   'stale-version': ['if (read != null && stored != null && read.longValue() != stored.longValue()) {', 'if (false && read != null && stored != null) {'],
   'raw-own-tx': ['    public static RuntimeException asContractError(RuntimeException error) {\n', '    public static RuntimeException asContractError(RuntimeException error) {\n        if (error != null) return error;\n'],
-  'translate-foreign-tx': ['            return TransactionAspectSupport.currentTransactionStatus().isNewTransaction();', '            return TransactionAspectSupport.currentTransactionStatus() != null;']
+  'translate-foreign-tx': ['            return TransactionAspectSupport.currentTransactionStatus().isNewTransaction();', '            return TransactionAspectSupport.currentTransactionStatus() != null;'],
+  'raw-dispatch': ['        } catch (OptimisticLockingFailureException | DataIntegrityViolationException failure) {\n            throw asContractError(failure);', '        } catch (OptimisticLockingFailureException | DataIntegrityViolationException failure) {\n            throw failure;']
 });
 
 /**
@@ -165,6 +174,20 @@ export function saveContractTestClass(model, subject, { pkg, resolve, document, 
         TransactionTemplate tx = new TransactionTemplate(transactions);
         RuntimeException failure = assertThrows(RuntimeException.class, () -> tx.executeWithoutResult(status -> ${port}.save(${build('UUID.randomUUID()', 'key', 'null')})));
         assertFalse(failure instanceof ${keyError}, "el save tradujo dentro de una transacción ajena");
+    }`);
+    imports.add(`${resolve('PersistenceErrors')}.PersistenceErrors`);
+    tests.push(`    // SC-6: el despacho que abre la transacción (como el mediator bajo el CommandDispatcherAdapter) traduce el fallo de
+    // su commit: el save de dentro va en una transacción ajena y no traduce (SC-5), así que sin esto quien despacha
+    // recibiría la excepción de Spring.
+    @Test
+    void ${SAVE_CASES.dispatched}() {
+        String key = clave();
+        ${port}.save(${build('UUID.randomUUID()', 'key', 'null')});
+        TransactionTemplate tx = new TransactionTemplate(transactions);
+        assertThrows(${keyError}.class, () -> PersistenceErrors.dispatched(() -> {
+            tx.executeWithoutResult(status -> ${port}.save(${build('UUID.randomUUID()', 'key', 'null')}));
+            return null;
+        }));
     }`);
   }
 

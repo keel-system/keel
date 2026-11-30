@@ -122,3 +122,24 @@ export class MongoClient {}`;
     (error) => error instanceof MongoServerError
   );
 });
+
+// Corrida payment-spring (2026-11-30): una operación despachada sin transacción abierta va en la que abre el mediator, su
+// save no traduce (transacción ajena) y quien despacha recibía el error de la persistencia. Lo traduce el adaptador.
+test('el despacho que abre la transacción devuelve el error del diseño; con una abierta, el crudo', async () => {
+  const { files } = planFixture('payment-checkout', { stack: { database: 'postgresql', paymentGateway: 'stripe' } });
+  const adapterPath = files.find((file) => file.path.endsWith('command-dispatcher-adapter.ts')).path;
+  const typeorm = 'export class QueryFailedError extends Error {}';
+  const core = 'export class ModuleRef {}';
+  const { load } = transpileTree(files, { stubs: { '@nestjs/common': NEST_STUB, '@nestjs/core': core, typeorm } });
+  const { CommandDispatcherAdapter } = await load(adapterPath);
+  const { OptimisticLockConflict } = await load('src/infrastructure/persistence/persistence-errors.ts');
+  const conflict = () => Promise.reject(new OptimisticLockConflict('Payment', 'p-1'));
+  const mediator = { dispatch: conflict, dispatchWithoutTransaction: conflict };
+  const moduleRef = { get: () => mediator };
+  const open = new CommandDispatcherAdapter(moduleRef, { active: false });
+  for (const call of ['dispatch', 'dispatchWithoutTransaction']) {
+    await assert.rejects(open[call]({}), (error) => error.code === 'CONCURRENT_MODIFICATION', call);
+  }
+  const joined = new CommandDispatcherAdapter(moduleRef, { active: true });
+  await assert.rejects(joined.dispatch({}), (error) => error instanceof OptimisticLockConflict, 'unido a una transacción abierta, el crudo');
+});

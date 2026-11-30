@@ -5,8 +5,12 @@
 //     confirmada entre la lectura del handler y el guardado se pisaba sin conflicto;
 //   · la violación de una clave natural le llegaba al handler como DataIntegrityViolationException de Spring.
 //
-// Aquí se afirma lo que build EMITE. Que el motor lo cumpla lo mide `claim-check` sobre payment-checkout (SC-1 a SC-5,
-// src/lib/save-contract-probes.js), falsado con --sabotage=stale-version|raw-own-tx|translate-foreign-tx.
+// Aquí se afirma lo que build EMITE. Que el motor lo cumpla lo mide `claim-check` sobre payment-checkout (SC-1 a SC-6,
+// src/lib/save-contract-probes.js), falsado con --sabotage=stale-version|raw-own-tx|translate-foreign-tx|raw-dispatch.
+//
+// Y el despacho (corrida payment-spring, 2026-11-30): una operación despachada sin transacción ambiente va en la que abre
+// el mediator, su save no traduce (transacción ajena) y el conflicto salta en ese commit. El agente reescribió el
+// CommandDispatcherAdapter para que PaymentOutcomeApplier recibiera el error del diseño; ahora lo traduce build.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -91,5 +95,19 @@ test('la sonda del contrato: payment-checkout es sujeto y cada sabotaje encuentr
   const errors = read('/infrastructure/persistence/PersistenceErrors.java');
   for (const [id, [find]] of Object.entries(SAVE_SABOTAGES)) assert.ok(errors.includes(find), `sabotaje ${id}: ya no casa con lo emitido`);
   const probe = saveContractTestClass(model, subject, { pkg: 'x.savecheck', resolve: () => 'x', document: false, datasource: { properties: [] } });
-  for (const id of ['sc1_', 'sc2_', 'sc3_', 'sc4_', 'sc5_']) assert.ok(probe.includes(`void ${id}`), id);
+  for (const id of ['sc1_', 'sc2_', 'sc3_', 'sc4_', 'sc5_', 'sc6_']) assert.ok(probe.includes(`void ${id}`), id);
+});
+
+test('el despacho traduce el fallo del commit que abre, en las dos ramas', () => {
+  for (const document of [false, true]) {
+    const { read } = generate('payment-checkout', { document });
+    const errors = read('/infrastructure/persistence/PersistenceErrors.java');
+    // Solo sin transacción ambiente, y con la excepción de versión de `dao` (la de spring-orm no está en documental).
+    assert.match(errors, /public static <T> T dispatched\(Supplier<T> call\) \{\n\s+if \(TransactionSynchronizationManager\.isActualTransactionActive\(\)\) \{\n\s+return call\.get\(\);/);
+    assert.ok(errors.includes('catch (OptimisticLockingFailureException | DataIntegrityViolationException failure) {\n            throw asContractError(failure);'));
+    assert.ok(errors.includes('import org.springframework.dao.OptimisticLockingFailureException;'));
+    const adapter = read('/CommandDispatcherAdapter.java');
+    assert.equal((adapter.match(/PersistenceErrors\.dispatched\(/g) ?? []).length, 4, `${document ? 'documental' : 'relacional'}: las cuatro variantes traducen`);
+    assert.match(adapter, /import [\w.]+\.infrastructure\.persistence\.PersistenceErrors;/);
+  }
 });

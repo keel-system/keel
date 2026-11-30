@@ -177,14 +177,16 @@ test('CommandDispatcherAdapter resuelve el mediator en el PRIMER despacho, no al
   const tree = transpileTree(alone, {
     stubs: {
       '@nestjs/common': 'export const Inject = () => () => {}; export const Injectable = () => () => {}; export const Global = () => () => {}; export const Module = () => () => {}; export class Logger { log() {} warn() {} error() {} }',
-      '@nestjs/core': 'export class ModuleRef {}'
+      '@nestjs/core': 'export class ModuleRef {}',
+      // Con persistencia el adaptador traduce el fallo del despacho (persistence-errors.ts, que importa typeorm).
+      typeorm: 'export class QueryFailedError extends Error {}'
     }
   });
   const { CommandDispatcherAdapter } = await tree.load('src/infrastructure/usecase/command-dispatcher-adapter.ts');
   const calls = [];
   const mediator = { dispatch: async (m) => calls.push(['dispatch', m]), dispatchWithoutTransaction: async (m) => calls.push(['without', m]) };
   let lookups = 0;
-  const adapter = new CommandDispatcherAdapter({ get: () => (lookups++, mediator) });
+  const adapter = new CommandDispatcherAdapter({ get: () => (lookups++, mediator) }, { active: false });
   assert.equal(lookups, 0, 'construirlo no toca el contenedor');
   await adapter.dispatch('a');
   await adapter.dispatchWithoutTransaction('b');

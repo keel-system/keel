@@ -10,7 +10,9 @@
 //     al ganador de la carrera de una clave natural, descartar un desenlace que otro ya aplicó). Sin traducir le llegaba
 //     un DataIntegrityViolationException de Spring, que la capa de aplicación no puede nombrar; los agentes lo
 //     traducían a mano dentro del adaptador (corrida payment-spring, 2026-11-28). keel-nest (`persistence-errors.ts`,
-//     `{ translate: asContractError }`), keel-dotnet y keel-go ya lo hacían así: SOLO si el save abre la transacción.
+//     `{ translate: asContractError }`), keel-dotnet y keel-go ya lo hacían así: SOLO si el save abre la transacción;
+//   · el CommandDispatcherAdapter (`dispatched`), cuando el despacho de otra operación abre la transacción del mediator:
+//     el save de dentro va en ella (ajena, no traduce) y el fallo salta en ese commit (corrida payment-spring, 2026-11-30).
 //
 // La versión (expectVersion): save() parte de la fila GESTIONADA y le volcaba la versión del dominio, pero Hibernate
 // prohíbe a la aplicación tocar el @Version de una entidad gestionada y compara con la que él cargó. Dentro de una sola
@@ -52,6 +54,10 @@ function render(model) {
     'org.springframework.dao.DataIntegrityViolationException',
     'org.springframework.transaction.NoTransactionException',
     'org.springframework.transaction.interceptor.TransactionAspectSupport',
+    // dispatched(): la excepción de versión de la rama `dao`, padre de la de spring-orm, compila en los dos modelos.
+    'org.springframework.dao.OptimisticLockingFailureException',
+    'org.springframework.transaction.support.TransactionSynchronizationManager',
+    'java.util.function.Supplier',
     `${errorsPkg}.DomainException`
   ]);
   const entries = constraintErrors(model);
@@ -137,6 +143,24 @@ ${concurrency}
             return TransactionAspectSupport.currentTransactionStatus().isNewTransaction();
         } catch (NoTransactionException none) {
             return true;
+        }
+    }
+
+    /**
+     * Un despacho de OTRO caso de uso (CommandDispatcherAdapter). Sin transacción ambiente la abre y la confirma el
+     * mediator, y el save de dentro va en ella (ajena para él: no traduce); el conflicto de versión o de clave salta en
+     * ese commit, y quien despacha está en application, que no puede nombrar Spring. Aquí se traduce al error del
+     * diseño, igual que en el save que abre su transacción. Con una transacción ambiente no se toca: el fallo es del
+     * commit del llamante y lo traduce quien la confirme.
+     */
+    public static <T> T dispatched(Supplier<T> call) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            return call.get();
+        }
+        try {
+            return call.get();
+        } catch (OptimisticLockingFailureException | DataIntegrityViolationException failure) {
+            throw asContractError(failure);
         }
     }
 ${relational ? `

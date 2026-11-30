@@ -15,6 +15,7 @@ import { usesTelemetry, OBSERVATIONS } from './telemetry.js';
 import { ATTRIBUTES } from '../lib/telemetry-probes.js';
 import { WRITE_CONFLICT_ATTEMPTS } from '@keel-system/keel-core/gen/transactions';
 import { usesPersonalData } from '@keel-system/keel-core/gen/personal-data';
+import { usesPersistenceErrors, persistenceErrorsImport } from './persistence-errors.js';
 
 export const INTERFACES_PKG = 'application.interfaces';
 export const ANNOTATIONS_PKG = 'application.annotations';
@@ -837,10 +838,30 @@ public interface CommandDispatcher {
     <R> R dispatchWithoutTransaction(ReturningCommand<R> command);
 }`;
 
+  // Con persistencia, el despacho TRADUCE el fallo del commit que abre el mediator (PersistenceErrors.dispatched): sin
+  // eso, el conflicto de versión de una operación despachada llegaba a quien despacha como la excepción de Spring, que
+  // application no puede capturar, y sus catch del error del diseño quedaban muertos (corrida payment-spring,
+  // 2026-11-30: el agente reescribió este adaptador a mano para que PaymentOutcomeApplier funcionara).
+  const translates = usesPersistenceErrors(model);
+  const call = (expr, returns) =>
+    translates
+      ? returns
+        ? `return PersistenceErrors.dispatched(() -> ${expr});`
+        : `PersistenceErrors.dispatched(() -> {\n            ${expr};\n            return null;\n        });`
+      : `${returns ? 'return ' : ''}${expr};`;
   const adapterBody = `/**
  * Adaptador del puerto {@link CommandDispatcher} sobre el {@link UseCaseMediator}. Vive
  * en infraestructura porque es aquí donde se conoce el mediator; la capa application
- * solo ve el puerto.
+ * solo ve el puerto.${
+   translates
+     ? `
+ *
+ * <p>Cuando el despacho abre la transacción (no hay una ambiente), el conflicto de versión o de
+ * clave natural salta en el commit del mediator y aquí se traduce al error del diseño
+ * ({@link PersistenceErrors#dispatched}): quien despacha está en application, que no puede
+ * nombrar las excepciones de Spring, y decide sobre {@code CONCURRENT_MODIFICATION} y compañía.`
+     : ''
+ }
  */
 @Component
 public class CommandDispatcherAdapter implements CommandDispatcher {
@@ -853,22 +874,22 @@ public class CommandDispatcherAdapter implements CommandDispatcher {
 
     @Override
     public void dispatch(Command command) {
-        mediator.dispatch(command);
+        ${call('mediator.dispatch(command)', false)}
     }
 
     @Override
     public <R> R dispatch(ReturningCommand<R> command) {
-        return mediator.dispatch(command);
+        ${call('mediator.dispatch(command)', true)}
     }
 
     @Override
     public void dispatchWithoutTransaction(Command command) {
-        mediator.dispatchWithoutTransaction(command);
+        ${call('mediator.dispatchWithoutTransaction(command)', false)}
     }
 
     @Override
     public <R> R dispatchWithoutTransaction(ReturningCommand<R> command) {
-        return mediator.dispatchWithoutTransaction(command);
+        ${call('mediator.dispatchWithoutTransaction(command)', true)}
     }
 }`;
 
@@ -885,6 +906,7 @@ public class CommandDispatcherAdapter implements CommandDispatcher {
           `${subPackage(model, PORT_PKG)}.CommandDispatcher`,
           `${interfacesPkg}.Command`,
           `${interfacesPkg}.ReturningCommand`,
+          ...(translates ? [persistenceErrorsImport(model)] : []),
           'org.springframework.stereotype.Component'
         ],
         adapterBody

@@ -577,10 +577,20 @@ export abstract class CommandDispatcher {
   abstract dispatchWithoutTransaction<R>(message: ReturningCommand<R>): Promise<R>;
   abstract dispatchWithoutTransaction(message: Command): Promise<void>;
 }`;
+  // Con persistencia, el despacho que abre la transacción (no hay una abierta) traduce el fallo al error del diseño, como
+  // el save que abre la suya: el save de la operación despachada va en la transacción del mediator, AJENA para él, y no
+  // traduce, así que quien despacha (application) recibía OptimisticLockConflict o el error del driver, que no puede
+  // nombrar. Lo destapó keel-spring en la corrida payment-spring (2026-11-30); keel-dotnet y keel-go traducen en toda
+  // transacción que abren.
+  const translates = usesPersistence(model);
   const adapter = `/**
  * Adaptador del puerto CommandDispatcher sobre el UseCaseMediator. Vive en infraestructura porque es
  * aquí donde se conoce el mediator; la capa application solo ve el puerto.
- *
+ *${translates ? `
+ * Cuando el despacho abre la transacción (no hay una abierta), el conflicto de versión o de clave natural de la
+ * operación despachada sale ya como el error del diseño (asContractError): quien despacha está en application y no
+ * puede nombrar los de la persistencia. Unido a una transacción abierta no traduce: el fallo es de quien la abrió.
+ *` : ''}
  * El mediator se resuelve de forma PEREZOSA (ModuleRef), no por constructor: el handler que despacha otro caso
  * de uso recibe este adaptador, y el mediator depende del contenedor que construye a todos los handlers.
  * Inyectarlo directo cierra el ciclo contenedor → handler → adaptador → mediator → contenedor, que Nest no
@@ -590,7 +600,10 @@ export abstract class CommandDispatcher {
 export class CommandDispatcherAdapter extends CommandDispatcher {
   private resolved: UseCaseMediator | null = null;
 
-  constructor(@Inject(ModuleRef) private readonly moduleRef: ModuleRef) {
+  constructor(${translates ? `
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
+    @Inject(TransactionContext) private readonly transactions: TransactionContext
+  ` : '@Inject(ModuleRef) private readonly moduleRef: ModuleRef'}) {
     super();
   }
 
@@ -604,15 +617,29 @@ export class CommandDispatcherAdapter extends CommandDispatcher {
 
   dispatch<R>(message: ReturningCommand<R>): Promise<R>;
   dispatch(message: Command): Promise<void>;
-  dispatch(message: Command | ReturningCommand<unknown>): Promise<unknown> {
+  ${translates ? `async dispatch(message: Command | ReturningCommand<unknown>): Promise<unknown> {
+    return this.translated(() => this.mediator.dispatch(message as Command));
+  }` : `dispatch(message: Command | ReturningCommand<unknown>): Promise<unknown> {
     return this.mediator.dispatch(message as Command);
-  }
+  }`}
 
   dispatchWithoutTransaction<R>(message: ReturningCommand<R>): Promise<R>;
   dispatchWithoutTransaction(message: Command): Promise<void>;
-  dispatchWithoutTransaction(message: Command | ReturningCommand<unknown>): Promise<unknown> {
-    return this.mediator.dispatchWithoutTransaction(message as Command);
+  ${translates ? `async dispatchWithoutTransaction(message: Command | ReturningCommand<unknown>): Promise<unknown> {
+    return this.translated(() => this.mediator.dispatchWithoutTransaction(message as Command));
   }
+
+  /** El fallo del despacho que abre la transacción, como el error del diseño; con una abierta, tal cual. */
+  private async translated(call: () => Promise<unknown>): Promise<unknown> {
+    if (this.transactions.active) return call();
+    try {
+      return await call();
+    } catch (error) {
+      throw asContractError(error);
+    }
+  }` : `dispatchWithoutTransaction(message: Command | ReturningCommand<unknown>): Promise<unknown> {
+    return this.mediator.dispatchWithoutTransaction(message as Command);
+  }`}
 }`;
   return [
     {
@@ -631,7 +658,10 @@ export class CommandDispatcherAdapter extends CommandDispatcher {
         { symbol: 'Command', from: MESSAGES_TS, type: true },
         { symbol: 'ReturningCommand', from: MESSAGES_TS, type: true },
         { symbol: 'CommandDispatcher', from: COMMAND_DISPATCHER_TS },
-        { symbol: 'UseCaseMediator', from: MEDIATOR_TS }
+        { symbol: 'UseCaseMediator', from: MEDIATOR_TS },
+        ...(translates
+          ? [{ symbol: 'TransactionContext', from: TRANSACTION_CONTEXT_TS }, { symbol: 'asContractError', from: PERSISTENCE_ERRORS_TS }]
+          : [])
       ], adapter)
     }
   ];

@@ -134,3 +134,7 @@ listeners siguen viendo `OptimisticLockConflict` (su skill) y la telemetría no 
 sondas (`scripts/lib/samples.js`) dejan la SEGUNDA hija fuera de la condición; los casos de db-check y doc-check que
 guardan fuera de transacción esperan el error del diseño del propio `save` (`designError`). Lo miden
 `test/save-contract.test.js` y `db-check --subject=mailer-child-conditional`, con `--sabotage=child-relief|raw-own-tx`.
+**El despacho** (corrida payment-spring, 2026-11-30): una operación despachada por el `CommandDispatcher` sin transacción
+abierta va en la que abre el mediator, y su `save` no traduce; con persistencia, `CommandDispatcherAdapter` recibe además
+`TransactionContext` y traduce con `asContractError` solo si `!transactions.active`. Lo EJECUTA el último caso de
+`test/save-contract.test.js` (adaptador transpilado, mediator que rechaza con `OptimisticLockConflict`).
