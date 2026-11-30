@@ -170,7 +170,7 @@ test('los índices salen del diseño y su nombre es un contrato con el ApiExcept
 
   // El contrato entre módulos: el mismo literal tiene que estar en el mapa que el
   // handler consulta, o la violación de unicidad saldría como 409 genérico.
-  const handler = read(`${JAVA}/infrastructure/rest/ApiExceptionHandler.java`);
+  const handler = read(`${JAVA}/infrastructure/persistence/PersistenceErrors.java`);
   assert.ok(handler.includes('uk_inspection_reports_natural'));
 });
 

@@ -60,7 +60,10 @@ import { buildModel } from '../src/lib/model.js';
 import { scaffoldService } from '../src/scaffold/index.js';
 import { claimScenarios, claimTestClass, drainSubject, CLASS_NAME, DRAIN_SABOTAGE_CASES, PAYMENT_SWEEP_SABOTAGE_CASES, PAYMENT_SWEEP_DOCUMENT_SABOTAGE_CASES, PACKAGE_LEAF } from '../src/lib/claim-probes.js';
 
-const SABOTAGE_CASES = { ...DRAIN_SABOTAGE_CASES, ...PAYMENT_SWEEP_SABOTAGE_CASES };
+import { SAVE_CLASS_NAME, SAVE_SABOTAGES, SAVE_SABOTAGE_CASES, saveContractSubject, saveContractTestClass } from '../src/lib/save-contract-probes.js';
+import { conexionPerezosa } from '../src/lib/claim-probes.js';
+
+const SABOTAGE_CASES = { ...DRAIN_SABOTAGE_CASES, ...PAYMENT_SWEEP_SABOTAGE_CASES, ...SAVE_SABOTAGE_CASES };
 import { databaseHealthProbe } from '../src/lib/stack-catalog.js';
 import { PAYMENT_DOCUMENT_DESIGNS } from '../../keel-core/test/helpers/payment-designs.js';
 
@@ -137,6 +140,12 @@ function verdictStamp() {
   };
 }
 
+// El CONTRATO DEL SAVE con transacción propia (corrida payment-spring, 2026-11-28) también entra aquí, porque su sujeto
+// es el mismo adaptador: con una raíz con bloqueo optimista, clave natural con error declarado y error de concurrencia
+// declarado (payment-checkout y su gemelo documental), se escribe además SaveContractCheckTest (src/lib/save-contract-
+// probes.js, SC-1 a SC-5). Tres sabotajes sobre PersistenceErrors.java lo falsan: `stale-version` (SC-1, SC-2),
+// `raw-own-tx` (SC-1, SC-3) y `translate-foreign-tx` (SC-5); en documental solo `raw-own-tx`.
+//
 // ─── Preparación ─────────────────────────────────────────────────────────────
 
 function prepare() {
@@ -185,6 +194,13 @@ function prepare() {
   const drain = drainSubject(model, scenarios);
   if (sabotage && DRAIN_SABOTAGE_CASES[sabotage] && !drain) throw new Error(`sabotaje ${sabotage}: '${fixture}' no tiene un barrido de cola sobre el cronómetro`);
   if (sabotage && PAYMENT_SWEEP_SABOTAGE_CASES[sabotage] && !scenarios.paymentSweep) throw new Error(`sabotaje ${sabotage}: '${fixture}' no tiene barrido de pagos`);
+  // El contrato del save cuando abre su transacción (src/lib/save-contract-probes.js): con una raíz que lo tenga.
+  const saveSubject = saveContractSubject(model);
+  if (sabotage && SAVE_SABOTAGES[sabotage]) {
+    if (!saveSubject) throw new Error(`sabotaje ${sabotage}: '${fixture}' no tiene una raíz con el contrato del save`);
+    // En documental la versión la comprueba Spring Data (el documento sale del dominio) y SC-5 no se ejecuta.
+    if (document && sabotage !== 'raw-own-tx') throw new Error(`sabotaje ${sabotage}: no aplica a la rama documental`);
+  }
   if (sabotage) applySabotage(projectDir, sabotage, scenarios, drain, document);
   const packages = resolvePackages(projectDir, {
     ...(drain ? { scheduling: `${drain.scheduler}.java`, timer: `${drain.timer}.java` } : {}),
@@ -207,6 +223,27 @@ function prepare() {
   );
   fs.mkdirSync(path.dirname(testFile), { recursive: true });
   fs.writeFileSync(testFile, claimTestClass(model, scenarios, { datasource, packages, database: engine }), 'utf8');
+  if (saveSubject) {
+    const resolve = (name) => resolvePackages(projectDir, { found: `${name}.java` }).found;
+    const saveDatasource = document
+      ? datasource
+      : {
+          properties: [
+            `"spring.datasource.url=${datasource.url}"`,
+            `"spring.datasource.username=${datasource.username}"`,
+            `"spring.datasource.password=${datasource.password ?? ''}"`,
+            ...conexionPerezosa(datasource),
+            '"spring.jpa.hibernate.ddl-auto=create-drop"',
+            '"spring.flyway.enabled=false"'
+          ]
+        };
+    const pkg = `${model.service.basePackage}.${PACKAGE_LEAF}`;
+    fs.writeFileSync(
+      path.join(path.dirname(testFile), `${SAVE_CLASS_NAME}.java`),
+      saveContractTestClass(model, saveSubject, { pkg, resolve, document, datasource: saveDatasource }),
+      'utf8'
+    );
+  }
 
   // El sondeo se resuelve AQUÍ y no en el bucle de espera: si el motor elegido no declara
   // ninguno, la pasada tiene que morir diciendo eso —y no agotando un plazo contra un motor
@@ -216,7 +253,7 @@ function prepare() {
     throw new Error(`el motor '${engine}' no declara sondeo en el catálogo: no hay a qué esperar`);
   }
 
-  return { projectDir, model, scenarios, probe, engine, container: `${service.manifest.service.name}-db` };
+  return { projectDir, model, scenarios, probe, engine, saveSubject, container: `${service.manifest.service.name}-db` };
 }
 
 /** Los sabotajes del drenaje, sobre el árbol generado. Cada uno conserva la forma (compila) y rompe una mitad. */
@@ -261,6 +298,10 @@ function applySabotage(projectDir, id, scenarios, drain, document) {
       replace: `e.${scenarios.paymentSweep?.stampField} > :staleBefore`
     }
   };
+  if (SAVE_SABOTAGES[id]) {
+    const [find, replace] = SAVE_SABOTAGES[id];
+    patches[id] = { file: 'PersistenceErrors.java', find, replace };
+  }
   const patch = (document && documentPatches[id]) || patches[id];
   const file = findFile(projectDir, patch.file);
   const source = fs.readFileSync(file, 'utf8');
@@ -329,10 +370,10 @@ function waitForDatabase(runtime, container, probe) {
 // ─── Resultados ──────────────────────────────────────────────────────────────
 
 /** Lee el XML de JUnit y devuelve [{ name, ok, detail }]. */
-function readResults(projectDir, model) {
+function readResults(projectDir, className) {
   const dir = path.join(projectDir, 'build/test-results/test');
   if (!fs.existsSync(dir)) return [];
-  const file = fs.readdirSync(dir).find((name) => name.includes(CLASS_NAME) && name.endsWith('.xml'));
+  const file = fs.readdirSync(dir).find((name) => name.includes(className) && name.endsWith('.xml'));
   if (!file) return [];
   const xml = fs.readFileSync(path.join(dir, file), 'utf8');
   const cases = [];
@@ -379,14 +420,16 @@ try {
   console.error(error.message);
   process.exit(2);
 }
-const { projectDir, model, scenarios, probe, engine, container } = prepared;
+const { projectDir, model, scenarios, probe, engine, saveSubject, container } = prepared;
+const testClasses = [CLASS_NAME, ...(saveSubject ? [SAVE_CLASS_NAME] : [])];
 
 console.log(`claim-check · ${fixture} (${engine}) · ${runtimeInfo.runtime}`);
 console.log(
   `  reclamos ejercitados: ${[
     ...scenarios.claims.map((claim) => claim.method),
     ...(scenarios.guard ? [`${scenarios.guard.method} (guarda)`] : []),
-    ...(scenarios.paymentSweep ? [`${scenarios.paymentSweep.method} (barrido de pagos)`] : [])
+    ...(scenarios.paymentSweep ? [`${scenarios.paymentSweep.method} (barrido de pagos)`] : []),
+    ...(saveSubject ? [`${saveSubject.entity.name}Repository.save (contrato con transacción propia)`] : [])
   ].join(', ')}`
 );
 
@@ -404,13 +447,12 @@ try {
     const gradle = run('sh', [
       'gradlew',
       'test',
-      '--tests',
-      `*${CLASS_NAME}`,
+      ...testClasses.flatMap((className) => ['--tests', `*${className}`]),
       '--console=plain',
       '--no-daemon'
     ], { cwd: projectDir });
 
-    const cases = readResults(projectDir, model);
+    const cases = testClasses.flatMap((className) => readResults(projectDir, className));
     if (cases.length === 0) {
       // Sin XML no hay veredicto: o no compiló, o el contexto de Spring no arrancó —y eso
       // último ya es un hallazgo, porque Hibernate valida los @Query al arrancar.

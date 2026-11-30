@@ -41,13 +41,12 @@ import {
   versionedType
 } from './conditional-writes.js';
 import {
-  constraintErrors,
   declaredConcurrencyError,
   CONCURRENT_MODIFICATION_MESSAGE,
   UNKNOWN_INTEGRITY_MESSAGE,
   TRANSACTION_TIMEOUT_MESSAGE
 } from '@keel-system/keel-core/gen/constraint-errors';
-import { escapeJava } from '../lib/type-mapper.js';
+import { persistenceErrorsImport } from './persistence-errors.js';
 import {
   elementParserImports,
   invalidQueryHandler,
@@ -540,7 +539,7 @@ function renderMethod(model, operation, imports) {
 // (persistence-entities.js), así que aquí se sabe qué campo violó cuál: sin
 // esto, dos peticiones simultáneas que compiten por el mismo valor único
 // reciben un 409 anónimo en vez del error declarado del diseño.
-function renderDataIntegrityHandler(model, imports, constantsOut) {
+function renderDataIntegrityHandler(model, imports) {
   imports.add('org.springframework.dao.DataIntegrityViolationException');
 
   const constraints = uniqueConstraints(model);
@@ -555,23 +554,14 @@ function renderDataIntegrityHandler(model, imports, constantsOut) {
 `;
   }
 
-  imports.add('java.util.Locale');
-  imports.add('java.util.Map');
-  imports.add('java.util.function.Supplier');
-  const errorsPkg = subPackage(model, 'domain.errors');
-  // QUÉ error significa violar cada constraint, y con qué mensaje, lo decide keel-core/gen
-  // (`constraintErrors`): keel-nest traduce las mismas violaciones a los mismos errores.
-  const entries = constraintErrors(model);
-
-  for (const { declared } of entries) {
-    if (declared) imports.add(`${errorsPkg}.${declared.exceptionClass}`);
-  }
-  constantsOut.push(constraintMapConstant(entries));
+  // La tabla constraint → error vive en PersistenceErrors (persistence-errors.js): la leen también los adaptadores
+  // cuando su save abre la transacción, así que es una sola.
+  imports.add(persistenceErrorsImport(model));
 
   return `
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> onDataIntegrityViolation(DataIntegrityViolationException exception) {
-        DomainException translated = translateConstraint(exception);
+        DomainException translated = PersistenceErrors.translateConstraint(exception);
         if (translated != null) {
             return onDomainException(translated);
         }
@@ -582,91 +572,7 @@ function renderDataIntegrityHandler(model, imports, constantsOut) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(HttpStatus.CONFLICT.value(),
                 "Conflict", "${UNKNOWN_INTEGRITY_MESSAGE}"));
     }
-
-    /**
-     * Busca el nombre de alguna constraint conocida en el mensaje del driver.
-     * Se mira la causa más específica porque es la que trae el texto del motor;
-     * el mensaje de Spring solo lo envuelve.
-     */
-    private static DomainException translateConstraint(DataIntegrityViolationException exception) {
-        String detail = String.valueOf(exception.getMostSpecificCause().getMessage())
-                .concat(" ")
-                .concat(String.valueOf(exception.getMessage()))
-                .toLowerCase(Locale.ROOT);
-        for (Map.Entry<String, Supplier<DomainException>> candidate : CONSTRAINT_TO_ERROR.entrySet()) {
-            if (detail.contains(candidate.getKey())) {
-                return candidate.getValue().get();
-            }
-        }
-        return null;
-    }
 `;
-}
-
-function constraintMapConstant(constraints) {
-  const entries = constraints
-    .map(({ constraint, entity, fields, declared, raceOnly, conditional, when, reference, named, message: text, code }) => {
-      const label = fields.join(', ');
-      const message = escapeJava(text);
-      if (reference) {
-        return `            // Referencia entre AGREGADOS (${reference.table}.${reference.column} → ${reference.refTable}):
-            // la FK existe solo en el baseline de migraciones (una asociación navegable entre
-            // raíces rompería la frontera del agregado), y la cierra en el borrado del padre.
-            // El sentido inverso —alta contra un padre recién borrado— llega a esta MISMA
-            // constraint y su error honesto sería otro; lo impide aguas arriba el bloqueo
-            // compartido del handler, así que aquí se traduce el desenlace que sí es de negocio.
-            Map.entry("${constraint}", () -> new ${declared.exceptionClass}(
-                    "${message}"))`;
-      }
-      const condition = conditional ? `${when.field} = ${JSON.stringify(when.equals)}` : null;
-      const why = named
-        ? `            // Unicidad de ${entity}.${label}${condition ? ` (${condition})` : ''} → el error que el diseño NOMBRA para ella
-            // (naturalKeyError / indexes[].error). No se deduce: lo dijo el diseño.`
-        : conditional
-        ? `            // Unicidad CONDICIONADA de ${entity}.${label} (${condition}): «como mucho uno en ese
-            // estado», no «ya existe». ${raceOnly ? `El diseño no la nombra (keel validate: CHK-PERSIST-CONDITIONAL-UNIQUE-CODE):
-            // la regla del caso de uso resuelve el caso normal, así que chocar aquí es una carrera.` : 'Es el error que el diseño declara para ella.'}`
-        : raceOnly === 'collection'
-        ? `            // Unicidad de ${entity}.${label} ACOTADA A LA COLECCIÓN de su raíz: el índice
-            // incluye la relación al padre, así que "único" es "único dentro de ese padre". El
-            // padre es implícito en la petición y el resto lo reparte el servicio entre toda la
-            // colección, así que romperlo no es "ya existe uno así" —pedir esa posición es
-            // legal— sino el estado intermedio del reparto o una carrera. El diseño no la
-            // nombra (keel validate: CHK-PERSIST-CHILD-UNIQUE-CODE).`
-        : raceOnly
-        ? `            // ${entity}.${label} incluye un campo calculado por el servicio, y el agregado
-            // lleva bloqueo optimista: nadie PIDIÓ este valor, así que romper la constraint
-            // solo puede ser una carrera. Por eso es conflicto de concurrencia y no un "ya
-            // existe": el cliente no mandó nada que pueda corregir, lo que toca es reintentar.`
-        : `            // Unicidad de ${entity}.${label} → el error que el diseño declara para ella.`;
-      if (declared) {
-        return `${why}
-            Map.entry("${constraint}", () -> new ${declared.exceptionClass}(
-                    "${message}"))`;
-      }
-      if (raceOnly) {
-        return `${why}
-            Map.entry("${constraint}", () -> new ConflictException(
-                    "${message}", "${code}", 409, null))`;
-      }
-      return `            // Unicidad de ${entity}.${label}: el diseño no nombra un error para ella, así
-            // que sale con el code CANÓNICO de la familia uniqueness (docs/framework-errors.md).
-            // No es una invención del scaffolding ni un hueco que reportar: es el contrato de
-            // este mecanismo cuando el diseño no declara uno propio. Para cambiarlo, decláralo
-            // en los errors de la operación que escribe, con 409 y un code de su familia.
-            Map.entry("${constraint}", () -> new ConflictException(
-                    "${message}", "${code}", 409, null))`;
-    })
-    .join(',\n');
-
-  return `
-    /**
-     * Nombre de constraint única → error de negocio que representa violarla.
-     * La clave está en minúsculas: el nombre llega con la caja que le dé el
-     * dialecto y se compara normalizado.
-     */
-    private static final Map<String, Supplier<DomainException>> CONSTRAINT_TO_ERROR = Map.ofEntries(
-${entries});`;
 }
 
 // @RestControllerAdvice central: validación, errores de framework, jerarquía
@@ -835,7 +741,7 @@ function renderExceptionHandler(model) {
   // sección temática más abajo.
   const constants = [];
   const dataIntegrity = model.layersPresent.persistence
-    ? renderDataIntegrityHandler(model, imports, constants)
+    ? renderDataIntegrityHandler(model, imports)
     : '';
   // Con persistencia, SIEMPRE, y no solo cuando alguna raíz porta control de versión: el
   // UseCaseMediator relanza como conflicto de concurrencia el conflicto de escritura TRANSITORIO que

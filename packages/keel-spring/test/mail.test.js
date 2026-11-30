@@ -449,7 +449,7 @@ test('el nombre del índice único llega al mapa del ApiExceptionHandler', () =>
   // Un índice parcial existe para sostener un invariante que el diseño nombró: si
   // el handler no reconoce su nombre, ese error se degrada a un 409 genérico.
   const { read } = scaffoldMailer();
-  const handler = read(`${JAVA}/infrastructure/rest/ApiExceptionHandler.java`);
+  const handler = read(`${JAVA}/infrastructure/persistence/PersistenceErrors.java`);
   assert.ok(handler.includes('uk_templates_application_key_locale'));
 });
 

@@ -1534,7 +1534,7 @@ test('la unicidad que el diseño NOMBRA va a su code, sin TODO (DSL 2.16)', () =
   // Application tiene dos unicidades —la clave y las credenciales— y sus codes no siguen la forma
   // de los campos (APPLICATION_ALREADY_EXISTS, CREDENTIAL_ALREADY_ASSIGNED): sin nombrarlos no
   // había deducción posible y las dos corridas del servicio los mapearon a mano.
-  const handler = project('notification-mailer', { ...RELATIONAL, database: 'mysql' }).file('ApiExceptionHandler.java');
+  const handler = project('notification-mailer', { ...RELATIONAL, database: 'mysql' }).file('PersistenceErrors.java');
   for (const [constraint, exception] of [
     ['uk_applications_natural', 'ApplicationAlreadyExistsError'],
     ['uk_applications_credential_keys', 'CredentialAlreadyAssignedError'],

@@ -612,7 +612,7 @@ test('el ObjectMapper de la caché sabe reconstruir agregados sin setters', () =
 
 test('la violación de unicidad usa el error declarado del diseño cuando lo hay', () => {
   const { read } = scaffoldExtended();
-  const handler = read(`${JAVA}/infrastructure/rest/ApiExceptionHandler.java`);
+  const handler = read(`${JAVA}/infrastructure/persistence/PersistenceErrors.java`);
 
   // El diseño declara SKU_ALREADY_EXISTS: el code sintetizado por convención
   // (PRODUCT_SKU_ALREADY_EXISTS) viajaría en un 409 público sin ser contrato.
@@ -1545,7 +1545,7 @@ test('§2 informe: los 400 de la cadena de Spring llevan code, y sale del catál
 
 test('§2 informe: la unicidad se resuelve con el error de SU entidad, no con el de otra', () => {
   const { read } = scaffoldExtended();
-  const handler = read(`${JAVA}/infrastructure/rest/ApiExceptionHandler.java`);
+  const handler = read(`${JAVA}/infrastructure/persistence/PersistenceErrors.java`);
 
   // La fixture tiene DOS entidades con clave natural `sku`: Product y SupplierPrice. La
   // familia de un canónico derivado sale de los CAMPOS, así que las dos casaban con el

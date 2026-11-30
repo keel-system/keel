@@ -153,7 +153,7 @@ test('un filtro con match/compare deja su nota en el handler, con o sin sombra',
 
 test('unicidad condicionada: el code se busca por la condición y, sin él, es una carrera con el mensaje del índice', () => {
   // notification-mailer declara TEMPLATE_ALREADY_ACTIVE: la familia de la condición (ACTIVE) lo encuentra.
-  const declarado = scaffold('notification-mailer').find('/ApiExceptionHandler.java');
+  const declarado = scaffold('notification-mailer').find('/PersistenceErrors.java');
   assert.match(declarado, /"uk_templates_application_key_locale", \(\) -> new TemplateAlreadyActiveError\(/);
 
   // Sin él: CONCURRENT_MODIFICATION y la description del índice, nunca «Ya existe un X con ese campo».
@@ -163,7 +163,7 @@ test('unicidad condicionada: el code se busca por la condición y, sin él, es u
         op.errors = (op.errors ?? []).filter((error) => error.code !== 'TEMPLATE_ALREADY_ACTIVE');
       }
     }
-  }).find('/ApiExceptionHandler.java');
+  }).find('/PersistenceErrors.java');
   const entry = sinCode.slice(sinCode.indexOf('"uk_templates_application_key_locale"'));
   // El diseño declara su propio error de concurrencia: gana sobre el canónico.
   assert.match(entry.slice(0, 300), /new ConcurrentModificationError\(|"CONCURRENT_MODIFICATION", 409/);
@@ -182,7 +182,7 @@ test('la familia de la condición exige nombrar las dos mitades: un code con el 
         );
       }
     }
-  }).find('/ApiExceptionHandler.java');
+  }).find('/PersistenceErrors.java');
   const entry = handler.slice(handler.indexOf('"uk_templates_application_key_locale"'), 0);
   const scoped = handler.slice(handler.indexOf('"uk_templates_application_key_locale"'));
   assert.doesNotMatch(scoped.slice(0, 300), /ActiveTemplateRequiredError/);
@@ -201,7 +201,7 @@ test('unicidad de una hija que incluye la relación al padre: es carrera, no «y
       ]
     };
   };
-  const handler = scaffold('catalog-extended', { patch }).find('/ApiExceptionHandler.java');
+  const handler = scaffold('catalog-extended', { patch }).find('/PersistenceErrors.java');
   const entry = handler.slice(handler.indexOf('"uk_product_images_product_position"'), handler.indexOf('"uk_product_images_product_position"') + 300);
   assert.match(entry, /"CONCURRENT_MODIFICATION", 409/);
   assert.match(entry, /Otra operación cambió product, position de ProductImage a la vez/);
@@ -215,7 +215,7 @@ test('unicidad de una hija que incluye la relación al padre: es carrera, no «y
       const op = Object.values(layers['use-cases'].operations).find((o) => (o.output?.entity ?? '') === 'Product');
       op.errors = [...(op.errors ?? []), { code: 'PRODUCT_POSITION_ALREADY_EXISTS', when: 'x', http: 409 }];
     }
-  }).find('/ApiExceptionHandler.java');
+  }).find('/PersistenceErrors.java');
   assert.match(declarado, /"uk_product_images_product_position", \(\) -> new ProductPositionAlreadyExistsError\(/);
 });
 
@@ -304,7 +304,7 @@ test('las FK entre agregados salen del apéndice de export-schema.sh, con nombre
 
   // Sin error declarado NO se mapea: la lista de code que el generador pone por su cuenta
   // es cerrada, y «no puedes borrar el padre» no está en ella.
-  assert.ok(!find('/ApiExceptionHandler.java').includes('fk_products_category'));
+  assert.ok(!find('/PersistenceErrors.java').includes('fk_products_category'));
 
   // Declarado, la violación traduce a él.
   const declarado = scaffold('catalog-extended', {
@@ -319,7 +319,7 @@ test('las FK entre agregados salen del apéndice de export-schema.sh, con nombre
         ]
       };
     }
-  }).find('/ApiExceptionHandler.java');
+  }).find('/PersistenceErrors.java');
   assert.ok(
     declarado.includes('Map.entry("fk_products_category", () -> new CategoryHasProductsError('),
     declarado

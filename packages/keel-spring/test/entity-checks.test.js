@@ -77,7 +77,8 @@ for (const name of ['catalog-invariants', 'catalog-invariants-mongo']) {
   test(`${name}: el save llama a la guarda antes de leer o escribir nada`, () => {
     const { files } = plan(name);
     const adapter = fileOf(files, '/ProductRepositoryImpl.java');
-    const save = adapter.slice(adapter.indexOf('public Product save(Product entity)'));
+    // El guardado vive en store(): save() solo decide si traduce (la transacción propia, persistence-errors.js).
+    const save = adapter.slice(adapter.indexOf('private Product store(Product entity, boolean ownTransaction)'));
     const first = save.split('\n').slice(1).find((line) => line.trim() && !line.trim().startsWith('//'));
     assert.equal(first.trim(), 'entity.ensureInvariants();');
   });

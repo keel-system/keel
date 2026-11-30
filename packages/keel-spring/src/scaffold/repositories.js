@@ -27,6 +27,7 @@ import { collectInternalEntities, keyShadow, naturalKeyBatchReason, naturalKeyIs
 import { internalUniqueKeys } from '@keel-system/keel-core/gen/internal-unique';
 import * as lifecycle from './data-lifecycle.js';
 import * as history from './history.js';
+import { persistenceErrorsImport } from './persistence-errors.js';
 
 export const PORT_PKG = 'domain.repository';
 export const REPO_PKG = 'infrastructure.persistence.repositories';
@@ -746,10 +747,21 @@ function renderAdapter(model, entity, paginated, batchLookup, listed = paginated
   // colecciones hijas por identidad en vez de recrearlas (ver applyToJpa).
   // El armado del plazo (DSL 2.26): el estado que la fila tenía ANTES de volcar el agregado dice si ENTRA en el estado.
   const arming = entity.lifecycle ? adapterArming(model, entity, imports, `jpa.get${capitalize(entity.lifecycle.field)}()`) : null;
+  // Cuando el save abre SU transacción (una operación despachada sin transacción), la fila se acaba de leer fresca y
+  // Hibernate compara con ESA versión, no con la que trae el dominio (la aplicación no puede tocar el @Version de una
+  // entidad gestionada): una escritura confirmada entre la lectura del handler y este guardado se pisaría sin conflicto.
+  // Se compara aquí, como hacen los otros tres generadores (persistence-errors.js). Dentro de una transacción ajena no
+  // hace falta: la instancia gestionada es la que se leyó y su UPDATE ya lleva esa versión.
+  const versionCheck = entity.usesOptimisticLocking
+    ? `        if (ownTransaction) {
+            PersistenceErrors.expectVersion(entity.getLockVersion(), jpa.getLockVersion(), ${entity.name}Jpa.class, entity.${id.getter}());
+        }
+`
+    : '';
   const loadManaged = `        ${entity.name}Jpa jpa = entity.${id.getter}() != null
                 ? ${jpaField}.findById(entity.${id.getter}()).orElseGet(${entity.name}Jpa::new)
                 : new ${entity.name}Jpa();
-${arming ? `${arming.before}\n` : ''}        applyToJpa(entity, jpa);`;
+${arming ? `${arming.before}\n` : ''}${versionCheck}        applyToJpa(entity, jpa);`;
   // El listener de auditoría escribe @LastModifiedDate/@LastModifiedBy en el FLUSH,
   // no en el save: sobre una instancia gestionada, save() no fuerza flush y el
   // toDomain() de vuelta devolvería los valores anteriores. Solo importa cuando el
@@ -764,7 +776,11 @@ ${arming ? `${arming.before}\n` : ''}        applyToJpa(entity, jpa);`;
   // Y cada escritura aceptada es una versión NUEVA, también la que no cambia nada: Hibernate no vuelca una entidad sin
   // cambios y su @Version se quedaría quieta, mientras que los otros tres generadores la suben siempre (medido en
   // precondition-check, CW-4). forceNewVersion la sube con la misma comprobación de versión.
-  const persisted = versioned ? `forceNewVersion(entity, ${jpaField}.${save}(jpa))` : `${jpaField}.${save}(jpa)`;
+  // Con la transacción propia, el flush va DENTRO del save: la violación de una clave y el conflicto de versión saltan
+  // aquí, donde se traducen al error del diseño, y no en el commit del proxy, fuera de su alcance. Y el agregado que
+  // vuelve lleva la versión nueva, la que exigirá el siguiente save encadenado.
+  const write = save === 'saveAndFlush' ? `${jpaField}.saveAndFlush(jpa)` : `(ownTransaction ? ${jpaField}.saveAndFlush(jpa) : ${jpaField}.save(jpa))`;
+  const persisted = versioned ? `forceNewVersion(entity, ${write})` : write;
   const saveBody = `${saveGuardLine(entity)}${emitsEvents || arming
     ? `${loadManaged}
         ${entity.name} saved = toDomain(${persisted});
@@ -829,14 +845,17 @@ ${arming ? `${arming.after}\n` : ''}${emitsEvents ? '        entity.pullDomainEv
     : `    @Override
     @Transactional`;
   // El historial (DSL 2.29): save escribe su entrada en la misma transacción, con lo que había leído de la fila gestionada.
+  // Y traduce al error del diseño lo que falla cuando abre su transacción (translatingSave).
+  const translated = translatingSave(model, entity, imports);
   const saveMethods = history.recordsHistory(entity)
-    ? history.wrapSave(model, entity, { annotations: saveTransaction, signature: `public ${entity.name} save(${entity.name} entity)`, body: saveBody, loadPrevious: `${jpaField}.findById(entity.${id.getter}()).map(this::toDomain)` }, imports)
+    ? history.wrapSave(model, entity, { annotations: saveTransaction, signature: `public ${entity.name} save(${entity.name} entity)`, body: translated.body, loadPrevious: `${jpaField}.findById(entity.${id.getter}()).map(this::toDomain)` }, imports)
     : [
         `${saveTransaction}
     public ${entity.name} save(${entity.name} entity) {
-${saveBody}
+${translated.body}
     }`
       ];
+  saveMethods.push(translated.store(saveBody));
   methods.push(
     ...saveMethods,
     ...(lifecycle.jpaAdapterMethods(model, entity, id, jpaField, finder, imports) ?? [
@@ -1174,4 +1193,26 @@ export function inverseAdapterMethods(model, entity, storeField, imports, liveSu
         return ${storeField}.${inverse.finder}${liveSuffix}(${inverse.relation}Id).stream().map(this::toDomain).toList();
     }`;
   });
+}
+
+/**
+ * El save que traduce al error del diseño lo que falla cuando ABRE su transacción (persistence-errors.js): `body` es el
+ * cuerpo del método público y `store(cuerpo)` el método privado con el guardado de siempre, que recibe `ownTransaction`.
+ * Dentro de una transacción ajena no se traduce nada: el fallo llega al commit del mediator y lo traduce el
+ * ApiExceptionHandler, como siempre. Lo comparten los dos adaptadores (document-repositories.js).
+ */
+export function translatingSave(model, entity, imports) {
+  imports.add(persistenceErrorsImport(model));
+  return {
+    body: `        boolean ownTransaction = PersistenceErrors.opensItsTransaction();
+        try {
+            return store(entity, ownTransaction);
+        } catch (RuntimeException failure) {
+            throw ownTransaction ? PersistenceErrors.asContractError(failure) : failure;
+        }`,
+    store: (body) => `    /** El guardado; {@code ownTransaction}: lo abrió el propio save (PersistenceErrors.opensItsTransaction). */
+    private ${entity.name} store(${entity.name} entity, boolean ownTransaction) {
+${body}
+    }`
+  };
 }

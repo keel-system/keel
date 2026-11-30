@@ -53,6 +53,7 @@ import * as idempotency from './idempotency.js';
 import * as reconciliationClaim from './reconciliation-claim.js';
 import * as httpIdempotency from './http-idempotency.js';
 import * as purge from './purge.js';
+import * as persistenceErrors from './persistence-errors.js';
 import * as idempotencyCheck from './idempotency-check.js';
 import * as conditionalWrites from './conditional-writes.js';
 import * as readScope from './read-scope.js';
@@ -154,6 +155,9 @@ const GENERATORS = [
   httpIdempotency,
   // La purga POR LOTES que comparten las cuatro tablas de arriba en la rama relacional.
   purge,
+  // La traducción de los fallos de persistencia al error del diseño: la usan el ApiExceptionHandler y el save() que abre
+  // su transacción.
+  persistenceErrors,
   cache,
   // El TaskScheduler de hilos de plataforma. Va junto a los mecanismos de arriba porque
   // sirve a todos: los @Scheduled que emiten outbox, idempotency, reconciliationClaim y el

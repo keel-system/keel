@@ -87,7 +87,7 @@ test('las tres colecciones de infraestructura llevan su índice', () => {
 
 test('el nombre del índice único es el contrato que traduce el 409', () => {
   const { read } = scaffoldVault();
-  const handler = read(`${JAVA}/infrastructure/rest/ApiExceptionHandler.java`);
+  const handler = read(`${JAVA}/infrastructure/persistence/PersistenceErrors.java`);
   // Sin esta correspondencia, un E11000 del driver cae en el 409 genérico y el error
   // declarado del diseño no llega nunca al cliente. Y la clave natural de esta fixture
   // es compuesta y atraviesa una referencia, que es donde el nombre del índice y el

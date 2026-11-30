@@ -46,6 +46,7 @@ import { readScopeMongoMethods } from './read-scope.js';
 import { listsUnscoped } from '@keel-system/keel-core/gen/features';
 import { textFoldImport } from './text-fold.js';
 import * as lifecycle from './data-lifecycle.js';
+import { translatingSave } from './repositories.js';
 
 export function generate(model) {
   if (!model.layersPresent.persistence || model.persistenceKind !== 'document') return [];
@@ -331,14 +332,19 @@ ${arming ? `${arming.after}\n` : ''}${emitsEvents ? '        entity.pullDomainEv
   const recorded = history.recordsHistory(entity);
   if (recorded) imports.add('org.springframework.transaction.annotation.Transactional');
   const saveAnnotations = `    @Override${emitsEvents || arming || recorded ? '\n    @Transactional' : ''}`;
+  // Y traduce al error del diseño lo que falla cuando abre su transacción, o cuando no hay ninguna (translatingSave). La
+  // versión no hace falta compararla aquí: el documento se construye desde el dominio y Spring Data guarda con la
+  // versión que trae.
+  const translated = translatingSave(model, entity, imports);
   const saveMethods = recorded
-    ? history.wrapSave(model, entity, { annotations: saveAnnotations, signature: `public ${entity.name} save(${entity.name} entity)`, body: saveBody, loadPrevious: `${repoField}.findById(entity.${id.getter}()).map(this::toDomain)` }, imports)
+    ? history.wrapSave(model, entity, { annotations: saveAnnotations, signature: `public ${entity.name} save(${entity.name} entity)`, body: translated.body, loadPrevious: `${repoField}.findById(entity.${id.getter}()).map(this::toDomain)` }, imports)
     : [
         `${saveAnnotations}
     public ${entity.name} save(${entity.name} entity) {
-${saveBody}
+${translated.body}
     }`
       ];
+  saveMethods.push(translated.store(saveBody));
   methods.push(
     ...saveMethods,
     ...(lifecycle.mongoAdapterMethods(model, entity, id, repoField, finder, imports) ?? [

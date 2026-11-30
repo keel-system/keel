@@ -3117,10 +3117,11 @@ test('auditoría proyectada al dominio: el repositorio hace flush al guardar', (
   // devolvería el updatedAt anterior.
   const ledgerAdapter = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/persistence/repositories/LedgerRepositoryImpl.java');
   assert.ok(ledgerAdapter.includes('.saveAndFlush(jpa)'));
-  // Product no proyecta auditoría al dominio: no paga el flush.
+  // Product no proyecta auditoría al dominio: no paga el flush dentro de una transacción ajena. Solo cuando el save abre
+  // la suya, que es cuando el fallo tiene que saltar dentro de él para traducirse (persistence-errors.js).
   const productAdapter = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/persistence/repositories/ProductRepositoryImpl.java');
-  assert.ok(productAdapter.includes('.save(jpa)'));
-  assert.ok(!productAdapter.includes('.saveAndFlush(jpa)'));
+  assert.ok(productAdapter.includes('(ownTransaction ? productJpaRepository.saveAndFlush(jpa) : productJpaRepository.save(jpa))'));
+  assert.ok(!ledgerAdapter.includes('ownTransaction ? ledgerJpaRepository'));
 });
 
 test('campo de auditoría declarado: fuera del DTO de entrada, dentro del de salida', () => {
@@ -3519,7 +3520,7 @@ test('unique: constraint nombrada en la tabla y traducida al error de negocio', 
   // poder traducir el conflicto al `code` del diseño.
   assert.ok(!productJpa.includes('unique = true'), 'la unicidad se declara dos veces');
 
-  const handler = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/rest/ApiExceptionHandler.java');
+  const handler = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/persistence/PersistenceErrors.java');
   assert.ok(handler.includes('CONSTRAINT_TO_ERROR'));
   assert.ok(handler.includes('Map.entry("uk_products_slug"'));
   assert.ok(handler.includes('"PRODUCT_SLUG_ALREADY_EXISTS"'));
@@ -3543,7 +3544,7 @@ test('unique sobre campo computed con bloqueo optimista: es carrera, no "ya exis
 
   scaffoldService({ manifest, layers: patched, workspace });
 
-  const handler = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/rest/ApiExceptionHandler.java');
+  const handler = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/persistence/PersistenceErrors.java');
   assert.ok(handler.includes('Map.entry("uk_products_sequence"'));
   // Nadie PIDIÓ este valor, así que romper la constraint solo puede ser una carrera:
   // mandar al cliente a corregir una entrada que no envió no le dice nada accionable.
@@ -3573,7 +3574,7 @@ test('unique sobre campo computed SIN bloqueo optimista sigue siendo unicidad', 
 
   scaffoldService({ manifest, layers: patched, workspace });
 
-  const handler = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/rest/ApiExceptionHandler.java');
+  const handler = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/persistence/PersistenceErrors.java');
   assert.ok(handler.includes('"PRODUCT_SEQUENCE_ALREADY_EXISTS"'));
 });
 
