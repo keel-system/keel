@@ -1,0 +1,60 @@
+// G3 y G4 de la evaluación de las corridas payment (2026-11-30), en los cuatro generadores sobre payment-checkout:
+//
+//   - G3: la consulta del barrido solo da por fallido (notReceived) un cobro sin id de la pasarela, y la nota del handler
+//     del barrido dice qué hacer con el resto (notFoundSweepNote de keel-core). La EJECUTAN payment-check (keel-spring) y
+//     test/payments.test.js (keel-nest); aquí se ata la guarda de los cuatro.
+//   - G4: el predicado de cada adaptador lleva los status y los códigos de IN_DOUBT_ANSWERS de keel-core, y ninguno deja
+//     un `>= 500` suelto delante de la duda. Lo EJECUTAN payment-check, test/payments.test.js de keel-nest y las pruebas
+//     emitidas de keel-dotnet (cs-check) y de keel-go (los `<pasarela>_test.go`).
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { loadService } from '@keel-system/keel-core';
+import { inDoubtAnswers, notFoundSweepNote } from '@keel-system/keel-core/gen/payment-gateways';
+import { planService as planGo } from '../src/scaffold/index.js';
+import { planService as planDotnet } from '../../keel-dotnet/src/scaffold/index.js';
+import { planService as planNest } from '../../keel-nest/src/scaffold/index.js';
+import { planService as planSpring } from '../../keel-spring/src/scaffold/index.js';
+import { FIXTURES_DIR } from './helpers/workspace.js';
+
+const GENERATORS = { 'keel-go': planGo, 'keel-dotnet': planDotnet, 'keel-nest': planNest, 'keel-spring': planSpring };
+
+/** La guarda del id en la consulta de cada generador: sin ella, notReceived para todo NOT_FOUND. */
+const NOT_FOUND_GUARD = {
+  'keel-go': 'if gatewayPaymentID != "" {',
+  'keel-dotnet': 'if (string.IsNullOrEmpty(gatewayPaymentId))',
+  'keel-nest': "if (gatewayPaymentId == null || gatewayPaymentId === '') {",
+  'keel-spring': 'if (gatewayPaymentId == null || gatewayPaymentId.isEmpty()) {'
+};
+
+const compact = (text) => text.replace(/\/\/\s?|\*\s?|\s+/g, ' ').replace(/\s+/g, ' ');
+
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  for (const gateway of ['stripe', 'mercadopago']) {
+    test(`${generator} (${gateway}): la consulta del barrido no da por fallido lo que la pasarela conoció, y la nota lo dice`, () => {
+      const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'payment-checkout'));
+      const { files, model } = plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { paymentGateway: gateway, broker: 'rabbitmq' } });
+      // El archivo que DEFINE la consulta (en keel-go vive en payment_outcomes.go; en los demás, junto a sus ajustes).
+      const reconciliation = files.find((file) => !/test/i.test(file.path) && /[Cc]onsult\((String reference|string reference|reference: string|ctx context\.Context, reference)/.test(file.content));
+      assert.ok(reconciliation, 'no se encuentra PaymentReconciliation');
+      assert.ok(reconciliation.content.includes(NOT_FOUND_GUARD[generator]), `${generator}: consult sin la guarda del id`);
+      const sweep = model.payments.reconciliation.sweep.toLowerCase();
+      const handler = files.find((file) => /handler/i.test(path.basename(file.path)) && path.basename(file.path).replace(/[-_]/g, '').toLowerCase().startsWith(sweep));
+      assert.ok(handler, 'no se encuentra el handler del barrido');
+      assert.ok(compact(handler.content).includes(compact(notFoundSweepNote(model.payments))), `${generator}: falta la nota del NOT_FOUND`);
+    });
+
+    test(`${generator} (${gateway}): el adaptador lleva las respuestas en duda de keel-core`, () => {
+      const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'payment-checkout'));
+      const { files } = plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { paymentGateway: gateway, broker: 'rabbitmq' } });
+      const adapter = files.find((file) => new RegExp(`${gateway}(payment)?gateway|^${gateway}\\.go$|${gateway}-payment-gateway`, 'i').test(path.basename(file.path).replace(/[-_]/g, '')) && !/test|verifier/i.test(file.path));
+      assert.ok(adapter, `no se encuentra el adaptador de ${gateway}`);
+      const { statuses, codes } = inDoubtAnswers(gateway);
+      for (const status of statuses) assert.match(adapter.content, new RegExp(`\\b${status}\\b`), `${generator}: el adaptador no nombra ${status}`);
+      for (const code of Object.values(codes).flat()) assert.ok(adapter.content.includes(`"${code}"`), `${generator}: falta el código ${code}`);
+      // Ningún 5xx suelto delante de un unavailable: el que queda en el predicado es el único.
+      assert.doesNotMatch(adapter.content, /(status|Status)\(?\)?\s*>=\s*500\)?\s*\{?\s*\n?\s*(throw|return [^\n]*unavailable)/i);
+    });
+  }
+}

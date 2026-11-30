@@ -100,8 +100,9 @@ aviso llega antes (envía el aviso sin esperar a la petición; el retardo, por d
 - Un `uuid.New()` o un `rand` como clave de idempotencia.
 - Decidir un desenlace leyendo el cuerpo del aviso.
 - Reintentar una escritura a la pasarela tras un timeout o un 5xx.
-- `float64` para un importe, o decidir los decimales de una moneda por tu cuenta: los importes son `wire.Decimal`, y la
-  conversión la hace `money.go` con la tabla que comparten los cuatro servidores del diseño.
+- `float64` para un importe, o decidir por tu cuenta si una moneda es vigente o cuántos decimales tiene: los importes son
+  `wire.Decimal`, y la tabla es la del dominio (`internal/domain/currencies.go`: `domain.CurrencyMinorUnits` y
+  `domain.CurrencyFitsScale`), la que comparten los cuatro servidores del diseño y la que lee `money.go`.
 
 ## Referencias
 

@@ -17,7 +17,7 @@
 // Lo que NO genera: la lógica de los casos de uso (cuándo se llama al puerto y qué transición aplica cada handler), que
 // es del diseño y la escribe el agente con la skill de la pasarela.
 
-import { CURRENCY_MINOR_UNITS, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, paymentIdempotencyKey, savedMethodIdempotencyKey, SAVED_METHOD_SEPARATOR, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { CURRENCY_CASES, CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, paymentIdempotencyKey, savedMethodIdempotencyKey, SAVED_METHOD_SEPARATOR, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
 import { paymentsYaml } from '@keel-system/keel-core/gen/payments-config';
 import { UNREACHABLE_BASE_URL } from '@keel-system/keel-core/gen/infra-catalog';
@@ -86,6 +86,7 @@ export function generate(model) {
     file('payment', 'PaymentSource', [], paymentSourceBody()),
     file('payment', 'ChargeRequest', [], chargeRequestBody(model)),
     file('payment', 'PaymentGatewayUnavailableException', [], unavailableBody()),
+    file('payment', 'Currencies', ['System.Collections.Frozen'], currenciesBody()),
     ...(p.savePaymentMethod
       ? [
           file('payment', 'GatewayRejectedPaymentMethodException', ['System.Globalization'], methodRejectedBody()),
@@ -102,7 +103,7 @@ export function generate(model) {
     file('paymentInfra', 'PaymentGatewayHttp', ['System.Globalization', 'System.Net.Http.Headers', 'System.Net.Sockets', 'System.Runtime.CompilerServices', 'System.Text'], gatewayHttpBody()),
     file('paymentInfra', 'GatewayJson', ['System.Globalization', 'System.Text', 'System.Text.Encodings.Web', 'System.Text.Json', 'System.Text.Json.Nodes'], gatewayJsonBody()),
     file('paymentInfra', 'GatewayKeys', [], gatewayKeysBody()),
-    file('paymentInfra', 'MoneyAmounts', ['System.Globalization'], moneyAmountsBody()),
+    file('paymentInfra', 'MoneyAmounts', ['System.Globalization', domain], moneyAmountsBody()),
     file('paymentInfra', 'PaymentNotice', [], noticeBody()),
     file('paymentInfra', 'InvalidPaymentNoticeException', [], invalidNoticeBody()),
     file('paymentInfra', 'PaymentsRegistration', ['Microsoft.Extensions.DependencyInjection', 'Microsoft.Extensions.DependencyInjection.Extensions', app, ports, namespaceOf(model, gateway.place)], registrationBody(model)),
@@ -580,8 +581,13 @@ public sealed class PaymentReconciliation(${PAYMENT_GATEWAY_PORT} gateway, Payme
         var outcome = await gateway.Status(reference, gatewayPaymentId, cancellationToken);
         if (outcome.Status == GatewayStatus.NotFound)
         {
-            // La petición no llegó nunca a la pasarela: el cobro falló sin que nadie cobrara nada.
-            await applier.Apply(GatewayOutcome.Failed(reference, null, ${reasonMember(model, 'notReceived')}), cancellationToken);
+            // Sin id de la pasarela, la petición no llegó nunca: el cobro falló sin que nadie cobrara nada. Con id, la
+            // pasarela lo conoció y ya no lo encuentra (un cobro en vuelo de una captura, una anulación o una
+            // devolución): no se da por fallido aquí; lo decide el handler con las reglas del barrido.
+            if (string.IsNullOrEmpty(gatewayPaymentId))
+            {
+                await applier.Apply(GatewayOutcome.Failed(reference, null, ${reasonMember(model, 'notReceived')}), cancellationToken);
+            }
             return GatewayStatus.NotFound;
         }
         if (outcome.Status != GatewayStatus.Pending)
@@ -1024,35 +1030,57 @@ public static class GatewayKeys
 }`;
 }
 
-function moneyAmountsBody() {
+/**
+ * Las monedas vigentes de ISO 4217 en el DOMINIO (G5 de la evaluación de las corridas payment): la tabla de keel-core, la
+ * misma en los cuatro generadores, con la que el handler decide la moneda desconocida y los decimales de más, y que
+ * MoneyAmounts lee para convertir.
+ */
+function currenciesBody() {
   const entries = Object.entries(CURRENCY_MINOR_UNITS);
   const lines = [];
   for (let index = 0; index < entries.length; index += 8) {
     lines.push(`        ${entries.slice(index, index + 8).map(([code, digits]) => `[${csString(code)}] = ${digits}`).join(', ')},`);
   }
   return `/// <summary>
+/// Las monedas vigentes de ISO 4217 (List One publicada el ${CURRENCY_TABLE_PUBLISHED}) y los decimales de su unidad menor.
+/// Es la tabla de keel-core, la misma en los cuatro generadores, escrita aquí tal cual a propósito: .NET no trae una tabla
+/// de monedas (RegionInfo no las da todas ni con sus decimales de ISO), y los servidores del mismo diseño tienen que
+/// aceptar las mismas monedas y convertir el mismo importe a la misma unidad.
+/// </summary>
+public static class Currencies
+{
+    private static readonly FrozenDictionary<string, int> MinorUnitsByCode = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+${lines.join('\n')}
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <summary>Los decimales de la unidad menor de la moneda, o null si no es un código vigente (se compara tal cual: «eur» no es EUR).</summary>
+    public static int? MinorUnits(string? currency) =>
+        currency is not null && MinorUnitsByCode.TryGetValue(currency, out var digits) ? digits : null;
+
+    /// <summary>Si la moneda es un código vigente de ISO 4217 con unidad menor.</summary>
+    public static bool IsCurrent(string? currency) => MinorUnits(currency) is not null;
+
+    /// <summary>Si el importe se escribe en la moneda sin redondear: 12.500 EUR sí (los ceros a la derecha no cuentan), 12.505 EUR no.</summary>
+    public static bool FitsScale(decimal amount, string? currency) =>
+        MinorUnits(currency) is int digits && decimal.Round(amount, digits, MidpointRounding.ToZero) == amount;
+}`;
+}
+
+function moneyAmountsBody() {
+  return `/// <summary>
 /// La conversión entre el importe del diseño (decimal en unidades mayores) y el de la pasarela. Nunca redondea: un importe
-/// con más decimales de los que admite la moneda es un error, no un céntimo que se pierde.
+/// con más decimales de los que admite la moneda es un error, no un céntimo que se pierde. Los decimales de cada moneda
+/// son los de Currencies, la tabla del dominio.
 /// </summary>
 public static class MoneyAmounts
 {
-    /// <summary>
-    /// Los decimales de la unidad menor de cada moneda ISO 4217. Es la tabla de keel-core (la del JDK, la que usa el
-    /// servidor de keel-spring), escrita aquí tal cual a propósito: los tres servidores del diseño tienen que convertir el
-    /// mismo importe a la misma unidad, y .NET no trae una tabla completa.
-    /// </summary>
-    private static readonly Dictionary<string, int> MinorUnits = new(StringComparer.Ordinal)
-    {
-${lines.join('\n')}
-    };
-
-    /// <summary>Los decimales de la moneda; una que no está en la tabla no se cobra.</summary>
+    /// <summary>Los decimales de la moneda; una que no es vigente no se cobra.</summary>
     public static int DigitsOf(string currency)
     {
         ArgumentNullException.ThrowIfNull(currency);
-        return MinorUnits.TryGetValue(currency, out var digits)
-            ? digits
-            : throw new ArgumentException($"Moneda desconocida: {currency}", nameof(currency));
+        return Currencies.MinorUnits(currency)
+            ?? throw new ArgumentException($"Moneda desconocida: {currency}", nameof(currency));
     }
 
     /// <summary>12.50 EUR → 1250.</summary>
@@ -1330,6 +1358,15 @@ public sealed class PaymentGatewayTests
         Assert.Throws<ArgumentException>(() => MoneyAmounts.DigitsOf("XXX"));
     }
 
+    /// <summary>G5: la tabla del dominio cumple los casos CU de keel-core (currencyDigits, amountFitsCurrency).</summary>
+    [Fact]
+    public void LasMonedasDelDominioCumplenLosCasosDeKeelCore()
+    {
+${CURRENCY_CASES.map((entry) => `        // ${entry.id}: ${entry.why}
+        ${entry.digits === null ? `Assert.Null(Currencies.MinorUnits(${csString(entry.currency)}));` : `Assert.Equal(${entry.digits}, Currencies.MinorUnits(${csString(entry.currency)}));`}
+        Assert.${entry.fits ? 'True' : 'False'}(Currencies.FitsScale(decimal.Parse(${csString(entry.amount)}, CultureInfo.InvariantCulture), ${csString(entry.currency)}), ${csString(entry.id)});`).join('\n')}
+    }
+
     [Fact]
     public void LaClaveDeIdempotenciaEsLaDeKeelCore()
     {
@@ -1495,10 +1532,10 @@ export function savedMethodCs(translation, gatewayName) {
     : '';
   return `
 
-    /// <summary>Guardar un medio: un 5xx deja la operación en duda; un 4xx es que la pasarela no acepta el medio${codes.length ? ', salvo que pida autenticar (3DS)' : ''}.</summary>
+    /// <summary>Guardar un medio: un 5xx (o un 4xx que no es la pasarela, InDoubt) deja la operación en duda; un 4xx es que la pasarela no acepta el medio${codes.length ? ', salvo que pida autenticar (3DS)' : ''}.</summary>
     private static void RejectedMethod(GatewayAnswer answer)
     {
-        if (answer.Status >= 500)
+        if (InDoubt(answer))
         {
             throw Unavailable("savePaymentMethod", answer);
         }${authentication}

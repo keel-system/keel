@@ -48,7 +48,8 @@ import { batchNote } from '@keel-system/keel-core/gen/batch';
 import { stubNote as conditionalUniquenessNote } from './conditional-uniqueness.js';
 import { callerResolution } from './security.js';
 import { followUpRejectionNote, refundReferenceNote, savedMethodNote } from '@keel-system/keel-core/gen/rejection-notes';
-import { refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { currencyNote, notFoundSweepNote, refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { CURRENCY_NOTE_NAMES } from './payments.js';
 import { storedInNote } from '@keel-system/keel-core/gen/natural-key-guard';
 import { rawJsonAnnotations } from './jackson.js';
 import { readScopeNote, optionalIdentityNote } from '@keel-system/keel-core/gen/read-scope';
@@ -673,6 +674,9 @@ function renderHandler(model, service, operation) {
     unavailable: 'PaymentGatewayUnavailableException'
   });
   if (saving) notes.push(saving);
+  // La moneda y el importe (G5 de la evaluación de las corridas payment): la tabla del dominio, la misma en los cuatro.
+  const currency = currencyNote(model.payments, operation.name, CURRENCY_NOTE_NAMES);
+  if (currency) notes.push(currency);
   // El barrido de pagos (G11 de la corrida payment de prueba-gelsa): el reclamo lo genera build en el puerto del registro.
   if (model.payments?.reconciliation?.sweep === operation.name) {
     const record = model.payments.record.entity;
@@ -687,6 +691,8 @@ function renderHandler(model, service, operation) {
     if (tracksRefundInFlight(model.payments)) {
       notes.push(refundSweepNote(model.payments, 'paymentReconciliation.consultRefund(reference, refundReference, gatewayPaymentId, alreadyRefunded)'));
     }
+    // El cobro que la pasarela no conoce (G3 de la evaluación de las corridas payment): con id, lo decide el handler.
+    notes.push(notFoundSweepNote(model.payments));
   }
   for (const code of operation.errors) {
     const error = operationError(model, operation.name, code);

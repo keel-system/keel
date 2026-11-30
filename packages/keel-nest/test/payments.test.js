@@ -11,14 +11,17 @@ import http from 'node:http';
 import { createHmac } from 'node:crypto';
 import { loadService } from '@keel-system/keel-core';
 import path from 'node:path';
+import { handlerPath } from '../src/scaffold/services.js';
 import { paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 import {
+  CURRENCY_CASES,
   CURRENCY_MINOR_UNITS,
   PAYMENT_NOTICE_PATH,
   PAYMENT_TEST_SECRETS,
   REFUND_OUTCOME_CASES,
   REFUND_RESPONSE_CASES,
   REFUND_TRANSLATIONS,
+  inDoubtCasesFor,
   paymentIdempotencyKey,
   refundIdempotencyKey
 } from '@keel-system/keel-core/gen/payment-gateways';
@@ -216,6 +219,22 @@ for (const gateway of GATEWAYS) {
     await assert.rejects((await gatewayAt(fake.baseUrl)).authorize(await charge('ch-3', '10.00')), PaymentGatewayUnavailableException);
     assert.equal(fake.recorded.length, 1, 'un 5xx no se reintenta: puede haber cobrado');
   });
+
+  // G4 (evaluación de las corridas payment): un 4xx que no es la pasarela diciendo que no deja el cobro EN DUDA, con los
+  // casos ID-* de keel-core; el control (un conflicto de estado del negocio) sigue siendo una respuesta.
+  for (const entry of inDoubtCasesFor(gateway)) {
+    test(`${gateway}: ${entry.id}, ${entry.status} — ${entry.why}`, async () => {
+      fake.reset();
+      fake.route(calls.CHARGE, entry.status, entry.body);
+      const adapter = await gatewayAt(fake.baseUrl);
+      if (entry.inDoubt) {
+        await assert.rejects(adapter.authorize(await charge(`ch-${entry.id}`, '10.00')), PaymentGatewayUnavailableException);
+        assert.equal(fake.recorded.length, 1, 'una acción en duda no se reintenta');
+      } else {
+        assert.equal((await adapter.authorize(await charge(`ch-${entry.id}`, '10.00'))).status, GatewayStatus.FAILED);
+      }
+    });
+  }
 
   test(`${gateway}: un corte de conexión deja la acción en duda`, async () => {
     fake.reset();
@@ -482,6 +501,26 @@ test('la tabla de unidades menores que se emite es la de keel-core, y convierte 
   assert.throws(() => MoneyAmounts.digitsOf('XAU'), /desconocida/);
 });
 
+test('G5: Currencies, la tabla del dominio, cumple los casos CU de keel-core y la nota del cobro y de la devolución la nombra', async () => {
+  const { files, model } = plan('stripe');
+  const tree = transpileTree(files, { stubs: { '@nestjs/common': NEST_STUB } });
+  const { Currencies } = await tree.load('src/domain/payment/currencies.ts');
+  const { Decimal } = await tree.load('src/domain/support/decimal.ts');
+  for (const entry of CURRENCY_CASES) {
+    assert.equal(Currencies.minorUnits(entry.currency), entry.digits, `${entry.id}: ${entry.why}`);
+    assert.equal(Currencies.fitsScale(Decimal.parse(entry.amount), entry.currency), entry.fits, `${entry.id}: ${entry.why}`);
+  }
+  assert.equal(Currencies.minorUnits('toString'), null, 'una propiedad heredada no es una moneda');
+  const money = files.find((file) => file.path === 'src/infrastructure/payment/money-amounts.ts').content;
+  assert.doesNotMatch(money, /MINOR_UNITS/, 'MoneyAmounts lee la tabla del dominio, no tiene otra');
+  for (const name of [model.payments.charge.operation, model.payments.refund.operation]) {
+    const operation = model.services.flatMap((service) => service.operations).find((candidate) => candidate.name === name);
+    const handler = files.find((file) => file.path === handlerPath(operation))?.content ?? '';
+    assert.match(handler, /MONEDA E IMPORTE/, name);
+    assert.match(handler, /Currencies\.fitsScale\(amount, currency\)/, name);
+  }
+});
+
 test('el aplicador despacha la operación de cada desenlace; lo que la capa no nombra falla en voz alta', async () => {
   const { files } = plan('stripe');
   const tree = transpileTree(files, { stubs: { '@nestjs/common': NEST_STUB } });
@@ -510,6 +549,11 @@ test('el aplicador despacha la operación de cada desenlace; lo que la capa no n
   const reconciliation = new PaymentReconciliation({ status: async () => GatewayOutcome.notFound('ch-6') }, applier, { unansweredAfterSeconds: 900, batchSize: 50 });
   assert.equal(await reconciliation.consult('ch-6', null), GatewayStatus.NOT_FOUND);
   assert.equal(dispatched.at(-1).failureReason, PaymentFailureReason.NOT_RECEIVED);
+  // G3 (NF-2): con id de la pasarela, el cobro existió allí; consult no lo da por fallido, lo decide el handler.
+  const known = new PaymentReconciliation({ status: async () => GatewayOutcome.notFound('ch-6b') }, applier, { unansweredAfterSeconds: 900, batchSize: 50 });
+  const beforeKnown = dispatched.length;
+  assert.equal(await known.consult('ch-6b', 'pi_6b'), GatewayStatus.NOT_FOUND);
+  assert.equal(dispatched.length, beforeKnown, 'consult dio por fallido un cobro que la pasarela conoció');
   assert.equal(reconciliation.staleBefore(new Date(NOW_MS)).getTime(), NOW_MS - 900_000);
   assert.equal(reconciliation.batchSize(), 50, 'el lote del barrido sale de la configuración, no de una constante del agente');
 

@@ -8,6 +8,7 @@
 //   * Stripe-Signature: t=…,v1=…[,v1=…]: HMAC-SHA256 de `${t}.${cuerpo}`; solo cuenta v1, puede haber varias
 //     durante la rotación del secreto, y se compara en tiempo constante.
 
+import { inDoubtFunction } from './in-doubt.js';
 import { gatewayTranslation, paymentIdempotencyKey, refundTranslation, savedMethodIdempotencyKey, SAVED_METHOD_SEPARATOR, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { DIRS, classPath, tsModule, tsString } from '../render.js';
 import { savedMethodTsHelpers } from '../payments.js';
@@ -114,7 +115,7 @@ function adapterTs(model) {
     // La referencia de ESTA devolución viaja en su metadata: es lo que permite encontrarla si la respuesta se pierde.
     form.append(\`metadata[\${REFUND_REFERENCE_KEY}]\`, refundReference);` : ''}
     const answer = await this.send('refund', { method: 'POST', path: '/v1/refunds', body: formBody(form), idempotency: this.key(${refundKeyCall(p)}) });
-    if (answer.status >= 500) throw unavailable('refund', answer);
+    if (inDoubt(answer)) throw unavailable('refund', answer);
     // Rechazada: el cobro sigue capturado.
     if (answer.status >= 400) return GatewayOutcome.of(GatewayStatus.CAPTURED, reference, gatewayPaymentId);
     const refund = json(answer.text);
@@ -284,7 +285,7 @@ ${methods.join('\n\n')}
 
   private async post(path: string, form: URLSearchParams, key: string, reference: string): Promise<GatewayOutcome> {
     const answer = await this.send(path, { method: 'POST', path, body: formBody(form), idempotency: this.key(key) });
-    if (answer.status >= 500) throw unavailable(path, answer);
+    if (inDoubt(answer)) throw unavailable(path, answer);
     if (answer.status >= 400) return this.declined(answer, reference);
     return this.outcomeOf(json(answer.text), reference);
   }
@@ -292,7 +293,7 @@ ${methods.join('\n\n')}
   /** Captura y anulación: si Stripe la rechaza por el estado del cobro, se devuelve el estado real. */
   private async followUp(path: string, form: URLSearchParams, reference: string, gatewayPaymentId: string, action: string): Promise<GatewayOutcome> {
     const answer = await this.send(action, { method: 'POST', path, body: formBody(form), idempotency: this.key(idempotencyKey(reference, action)) });
-    if (answer.status >= 500) throw unavailable(action, answer);
+    if (inDoubt(answer)) throw unavailable(action, answer);
     if (answer.status >= 400) {
       // La autorización caducó: es la respuesta de la pasarela y no hace falta preguntarle. Se busca en el texto
       // y no se parsea: un 4xx con un cuerpo que no es JSON no puede convertir una respuesta en una excepción.
@@ -404,6 +405,7 @@ function requiredCurrency(currency: string | null): string {
   if (currency == null) throw new Error('Un importe parcial necesita la moneda del cobro');
   return currency;
 }
+${inDoubtFunction('stripe')}
 
 function unavailable(action: string, answer: GatewayAnswer): PaymentGatewayUnavailableException {
   return new PaymentGatewayUnavailableException(\`Stripe no contestó a \${action} (HTTP \${answer.status}): la acción queda en duda\`);

@@ -43,7 +43,10 @@ for (const gateway of Object.keys(PAYMENT_GATEWAYS)) {
 
   test(`${gateway}: un 5xx o un timeout deja la acción en duda, no se reintenta`, () => {
     const adapter = file(adapterName);
-    assert.match(adapter, /is5xxServerError\(\)\) \{\s+throw unavailable/);
+    // G4: el 5xx (y los 4xx que no son una respuesta, IN_DOUBT_ANSWERS) los decide inDoubt, y lo dejan en duda.
+    assert.match(adapter, /private boolean inDoubt\(RestClientResponseException error\) \{\s+int status = error\.getStatusCode\(\)\.value\(\);\s+if \(status >= 500\) \{\s+return true;/);
+    assert.match(adapter, /if \(inDoubt\((?:error|rejected)\)\) \{\s+throw unavailable/);
+    assert.doesNotMatch(adapter, /is5xxServerError/, 'todo lo que deja la acción en duda pasa por inDoubt');
     assert.match(adapter, /catch \(RestClientException noAnswer\) \{\s+throw unavailable/);
     assert.doesNotMatch(adapter, /ResourceAccessException/, 'un corte a mitad de respuesta llega como RestClientException genérica');
     assert.doesNotMatch(adapter, /@Retry|retryTemplate|RetryTemplate/);

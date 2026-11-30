@@ -21,7 +21,7 @@
 // del diseño y la escribe el agente con la skill de la pasarela. Lo que sí hace es dársela al handler: el puerto y el
 // aplicador a cada operación que llama a la pasarela, y la consulta al barrido (paymentDependencies).
 
-import { CURRENCY_MINOR_UNITS, PAYMENT_NOTICE_PATH, SAVED_METHOD_SEPARATOR, paymentIdempotencyKey, savedMethodIdempotencyKey, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { CURRENCY_CASES, CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, SAVED_METHOD_SEPARATOR, paymentIdempotencyKey, savedMethodIdempotencyKey, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { paymentsYaml } from '@keel-system/keel-core/gen/payments-config';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
 import { usesPayments } from '@keel-system/keel-core/gen/features';
@@ -158,6 +158,8 @@ export function generate(model) {
   const gateway = gatewayModule(model);
   return [
     { path: domainPath(model, 'PaymentGateway'), content: packageFile(model, domain, { imports: ['context', 'errors', 'fmt', 'strings', 'internal/platform/wire'], body: domainBody(model) }) },
+    { path: domainPath(model, 'Currencies'), content: packageFile(model, domain, { imports: ['internal/platform/wire'], body: currenciesBody() }) },
+    { path: domainPath(model, 'Currencies').replace(/\.go$/, '_test.go'), content: packageFile(model, domain, { imports: ['testing', 'internal/platform/wire'], body: currenciesTestBody() }) },
     {
       path: applicationPath(model, 'PaymentOutcomes'),
       content: packageFile(model, application, { imports: ['context', 'fmt', 'strings', 'time', 'encoding/json/jsontext', 'internal/domain', 'internal/platform/wire'], body: applicationBody(model) })
@@ -169,7 +171,7 @@ export function generate(model) {
     { path: `${infra.dir}/doc.go`, content: packageFile(model, infra, { doc: PACKAGE_DOC(model), body: '' }) },
     { path: `${infra.dir}/settings.go`, content: packageFile(model, infra, { imports: ['fmt', 'regexp', 'strconv', 'strings', 'time', 'internal/application', 'internal/platform/config'], body: settingsBody(model) }) },
     { path: `${infra.dir}/http.go`, content: packageFile(model, infra, { imports: ['context', 'errors', 'fmt', 'io', 'net', 'net/http', 'strings'], body: HTTP_BODY }) },
-    { path: `${infra.dir}/money.go`, content: packageFile(model, infra, { imports: ['fmt', 'strconv', 'strings', 'internal/platform/wire'], body: moneyBody() }) },
+    { path: `${infra.dir}/money.go`, content: packageFile(model, infra, { imports: ['fmt', 'strconv', 'strings', 'internal/domain', 'internal/platform/wire'], body: moneyBody() }) },
     { path: `${infra.dir}/json.go`, content: packageFile(model, infra, { imports: ['encoding/json/v2', 'fmt', 'strconv', 'strings'], body: JSON_BODY }) },
     { path: `${infra.dir}/keys.go`, content: packageFile(model, infra, { imports: ['encoding/json/v2', 'errors', 'fmt', 'net/url', 'strings', 'internal/domain'], body: keysBody() }) },
     ...gateway.generate(model, infra),
@@ -761,7 +763,12 @@ func (r *PaymentReconciliation) Consult(ctx context.Context, reference, gatewayP
 		return "", err
 	}
 	if outcome.Status == domain.GatewayNotFound {
-		// La petición no llegó nunca a la pasarela: el cobro falló sin que nadie cobrara nada.
+		// Sin id de la pasarela, la petición no llegó nunca: el cobro falló sin que nadie cobrara nada. Con id, la pasarela lo
+		// conoció y ya no lo encuentra (un cobro en vuelo de una captura, una anulación o una devolución): no se da por
+		// fallido aquí; lo decide el handler con las reglas del barrido.
+		if gatewayPaymentID != "" {
+			return domain.GatewayNotFound, nil
+		}
 		return domain.GatewayNotFound, r.outcomes.Apply(ctx, domain.FailedOutcome(reference, "", domain.${notReceived}))
 	}
 	if outcome.Status != domain.GatewayPending {
@@ -1097,23 +1104,76 @@ func (h *gatewayHTTP) send(ctx context.Context, request gatewayRequest) (gateway
 }
 `;
 
-function moneyBody() {
+/**
+ * Las monedas vigentes de ISO 4217 en el DOMINIO (G5 de la evaluación de las corridas payment): la tabla de keel-core, la
+ * misma en los cuatro generadores, con la que el handler decide la moneda desconocida y los decimales de más, y que
+ * money.go lee para convertir.
+ */
+function currenciesBody() {
   const entries = Object.entries(CURRENCY_MINOR_UNITS);
   const lines = [];
   for (let index = 0; index < entries.length; index += 10) {
     lines.push(`\t${entries.slice(index, index + 10).map(([code, digits]) => `${goString(code)}: ${digits},`).join(' ')}`);
   }
   return `
-// minorUnits son los decimales de la unidad menor de cada moneda ISO 4217. Es la tabla de keel-core (la del JDK, la que usa el
-// servidor de keel-spring), escrita aquí tal cual a propósito: los cuatro servidores del diseño tienen que convertir el mismo
-// importe a la misma unidad, y una tabla de otra fuente (CLDR) discrepa en 25 monedas —IQD da 0 decimales en vez de 3—.
-var minorUnits = map[string]int32{
+// currencyMinorUnits son las monedas vigentes de ISO 4217 (List One publicada el ${CURRENCY_TABLE_PUBLISHED}) y los decimales
+// de su unidad menor. Es la tabla de keel-core, la misma en los cuatro generadores, escrita aquí tal cual a propósito: Go no
+// trae una tabla de monedas, y una de otra fuente (CLDR) discrepa en 25 —IQD da 0 decimales en vez de 3—.
+var currencyMinorUnits = map[string]int32{
 ${lines.join('\n')}
 }
 
-// digitsOf son los decimales de la moneda; una que no está en la tabla no se cobra.
+// CurrencyMinorUnits son los decimales de la unidad menor de la moneda, y false si no es un código vigente (se compara tal
+// cual: "eur" no es EUR).
+func CurrencyMinorUnits(currency string) (int32, bool) {
+	digits, ok := currencyMinorUnits[currency]
+	return digits, ok
+}
+
+// CurrencyFitsScale dice si el importe se escribe en la moneda sin redondear: 12.500 EUR sí (los ceros a la derecha no
+// cuentan), 12.505 EUR no. Una moneda que no es vigente no admite ninguno.
+func CurrencyFitsScale(amount wire.Decimal, currency string) bool {
+	digits, ok := currencyMinorUnits[currency]
+	return ok && amount.Rescale(digits, wire.RoundDown).Cmp(amount) == 0
+}
+`;
+}
+
+/** La prueba emitida de la tabla del dominio: los casos CU de keel-core. */
+function currenciesTestBody() {
+  const rows = CURRENCY_CASES.map(
+    (entry) => `\t\t{${goString(entry.id)}, ${goString(entry.currency)}, ${goString(entry.amount)}, ${entry.digits ?? 0}, ${entry.digits !== null}, ${entry.fits}},`
+  );
+  return `
+// TestCurrencies ejecuta los casos CU de keel-core (currencyDigits, amountFitsCurrency) sobre la tabla del dominio.
+func TestCurrencies(t *testing.T) {
+	cases := []struct {
+		id, currency, amount string
+		digits               int32
+		current, fits        bool
+	}{
+${rows.join('\n')}
+	}
+	for _, c := range cases {
+		t.Run(c.id, func(t *testing.T) {
+			digits, current := CurrencyMinorUnits(c.currency)
+			if current != c.current || digits != c.digits {
+				t.Errorf("CurrencyMinorUnits(%q) = %d, %t; quería %d, %t", c.currency, digits, current, c.digits, c.current)
+			}
+			if fits := CurrencyFitsScale(wire.MustDecimal(c.amount), c.currency); fits != c.fits {
+				t.Errorf("CurrencyFitsScale(%s, %q) = %t; quería %t", c.amount, c.currency, fits, c.fits)
+			}
+		})
+	}
+}
+`;
+}
+
+function moneyBody() {
+  return `
+// digitsOf son los decimales de la moneda, los de la tabla del dominio; una que no es vigente no se cobra.
 func digitsOf(currency string) (int32, error) {
-	digits, ok := minorUnits[currency]
+	digits, ok := domain.CurrencyMinorUnits(currency)
 	if !ok {
 		return 0, fmt.Errorf("moneda desconocida: %q", currency)
 	}
@@ -1365,12 +1425,12 @@ func asksAuthentication(answer gatewayAnswer) bool {
 }`
     : '';
   return `
-// rejectedMethod es guardar un medio: un 5xx deja la operación en duda; un 4xx es que la pasarela no acepta el medio${codes.length ? ',\n// salvo que pida autenticar al cliente (3DS)' : ''}.
+// rejectedMethod es guardar un medio: un 5xx (o un 4xx que no es la pasarela) deja la operación en duda; un 4xx es que la pasarela no acepta el medio${codes.length ? ',\n// salvo que pida autenticar al cliente (3DS)' : ''}.
 func rejectedMethod(answer gatewayAnswer, err error) error {
 	switch {
 	case err != nil:
 		return err
-	case answer.status >= 500:
+	case ${gatewayName.toLowerCase()}InDoubt(answer):
 		return unavailableAnswer(${goString(gatewayName)}, "savePaymentMethod", answer)${authentication}
 	case answer.status >= 400:
 		return &domain.GatewayRejectedPaymentMethodError{Status: answer.status}

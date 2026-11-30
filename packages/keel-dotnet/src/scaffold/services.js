@@ -24,7 +24,7 @@ import { finderCall } from './finders.js';
 import { READ_SCOPE_PROPERTY, readScopeHandlerCall } from './read-scope.js';
 import { readScopeNote, optionalIdentityNote } from '@keel-system/keel-core/gen/read-scope';
 import { followUpRejectionNote, refundReferenceNote, savedMethodNote } from '@keel-system/keel-core/gen/rejection-notes';
-import { refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { currencyNote, notFoundSweepNote, refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { storedInNote } from '@keel-system/keel-core/gen/natural-key-guard';
 import { csFile, csMember, declType, fieldUsings, isNullable, located, namespaceOf, typeUsings, xmlDoc } from './render.js';
 import { carriesExpectedVersions, conditionalHandlerNote, expectedVersionsProperty, returnsVersioned, versionedType } from './conditional-writes.js';
@@ -511,6 +511,15 @@ function handlerNotes(model, operation) {
     unavailable: 'PaymentGatewayUnavailableException'
   });
   if (saving) notes.push(saving);
+  // La moneda y el importe (G5 de la evaluación de las corridas payment): la tabla del dominio, la misma en los cuatro.
+  const currency = currencyNote(model.payments, operation.name, {
+    table: `${namespaceOf(model, 'payment')}.Currencies`,
+    digits: 'Currencies.MinorUnits(currency)',
+    fits: 'Currencies.FitsScale(amount, currency)',
+    absent: 'null',
+    platform: 'RegionInfo, que no las da todas ni con sus decimales de ISO'
+  });
+  if (currency) notes.push(currency);
   // El barrido de pagos (G11 de la corrida payment de prueba-gelsa): el reclamo lo genera build en el puerto del registro.
   if (model.payments?.reconciliation?.sweep === operation.name) {
     const record = model.payments.record.entity;
@@ -524,6 +533,8 @@ function handlerNotes(model, operation) {
     if (tracksRefundInFlight(model.payments)) {
       notes.push(refundSweepNote(model.payments, 'paymentReconciliation.ConsultRefund(reference, refundReference, gatewayPaymentId, alreadyRefunded, cancellationToken)'));
     }
+    // El cobro que la pasarela no conoce (G3 de la evaluación de las corridas payment): con id, lo decide el handler.
+    notes.push(notFoundSweepNote(model.payments));
   }
   for (const code of operation.errors ?? []) {
     const error = operationError(model, operation.name, code);

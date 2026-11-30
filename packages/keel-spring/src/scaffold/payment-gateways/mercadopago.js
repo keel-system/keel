@@ -13,6 +13,7 @@
 
 import { gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { javaFile, javaPath, subPackage } from '../render.js';
+import { inDoubtMethod } from './in-doubt.js';
 import { savedMethodJava } from '../payments.js';
 
 // La clave de la devolución (corrida payment-go): con `refund.reference`, una por devolución
@@ -201,7 +202,7 @@ function renderAdapter(model, ctx) {
                     .body(String.class));
             return new SavedPaymentMethod(customerId + "|" + card.path("id").asString(), savedCardOf(card));
         } catch (RestClientResponseException rejected) {
-            if (rejected.getStatusCode().is5xxServerError()) {
+            if (inDoubt(rejected)) {
                 throw unavailable("savePaymentMethod", rejected);
             }
 ${SAVED.rejection}
@@ -258,7 +259,7 @@ ${methods.join('\n\n')}
                     .retrieve()
                     .body(String.class)), reference);
         } catch (RestClientResponseException error) {
-            if (error.getStatusCode().is5xxServerError()) {
+            if (inDoubt(error)) {
                 throw unavailable("authorize", error);
             }
             // Un 4xx al crear la order: el token o el medio no sirven.
@@ -282,7 +283,7 @@ ${methods.join('\n\n')}
                     .retrieve()
                     .body(String.class)), reference);
         } catch (RestClientResponseException error) {
-            if (error.getStatusCode().is5xxServerError()) {
+            if (inDoubt(error)) {
                 throw unavailable(action, error);
             }
             return status(reference, gatewayPaymentId);
@@ -397,6 +398,8 @@ ${detailCases}
     }
 
 ${p.savePaymentMethod ? SAVED.helpers : ''}
+${inDoubtMethod('mercadopago')}
+
     private PaymentGatewayUnavailableException unavailable(String action, Exception cause) {
         return new PaymentGatewayUnavailableException("MercadoPago no contestó a " + action + ": la acción queda en duda", cause);
     }
@@ -462,7 +465,7 @@ function trackedRefund(p, amountParam) {
                     .retrieve()
                     .body(String.class));
         } catch (RestClientResponseException error) {
-            if (error.getStatusCode().is5xxServerError()) {
+            if (inDoubt(error)) {
                 throw unavailable("refund", error);
             }
             // Rechazada: se pregunta el estado real, que con devoluciones es el cobro capturado.

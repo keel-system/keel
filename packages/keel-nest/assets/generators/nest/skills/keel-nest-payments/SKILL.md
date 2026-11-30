@@ -100,7 +100,9 @@ mientras el aviso llega antes (envía el aviso sin esperar a la petición; el re
 - Un `randomUUID()` como clave de idempotencia.
 - Decidir un desenlace leyendo el cuerpo del aviso.
 - Reintentar una escritura a la pasarela tras un timeout o un 5xx.
-- `Intl.NumberFormat` para saber los decimales de una moneda: discrepa del servidor de keel-spring en 25 monedas.
+- `Intl.NumberFormat`, o una tabla tuya, para saber si una moneda es vigente o cuántos decimales tiene: `Intl` discrepa
+  en 25 monedas. Usa `Currencies` (`src/domain/payment/currencies.ts`), la tabla del dominio que comparten los cuatro
+  servidores del diseño y que lee `MoneyAmounts`.
 
 ## Referencias
 

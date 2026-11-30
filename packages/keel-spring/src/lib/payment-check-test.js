@@ -6,9 +6,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { inDoubtCasesFor } from '@keel-system/keel-core/gen/payment-gateways';
 import { DEFAULT_SAVED_CARD, incompleteSavedCardResponses, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 import {
+  CURRENCY_CASES,
   CURRENCY_MINOR_UNITS,
+  JDK_MISSING_CURRENCIES,
   REFUND_OUTCOME_CASES,
   REFUND_RESPONSE_CASES,
   REFUND_TRANSLATIONS,
@@ -134,6 +137,24 @@ function gatewayShapes(gateway) {
 
 /** Los sabotajes con los que se falsa la red: cada uno rompe UNA defensa conservando la forma. */
 const SABOTAGES = {
+  // G4: todo 4xx vuelve a ser la respuesta de la pasarela (caen los ID-* en duda).
+  'in-doubt': {
+    file: (s) => `${s.adapter}.java`,
+    from: 'int status = error.getStatusCode().value();\n        if (status >= 500) {',
+    to: 'int status = error.getStatusCode().value();\n        if (status < 500) {\n            return false;\n        }\n        if (status >= 500) {'
+  },
+  // G3: consult vuelve a dar por fallido (notReceived) un cobro que la pasarela conoció (cae NF-2).
+  'notfound-any-state': {
+    file: () => 'PaymentReconciliation.java',
+    from: 'if (gatewayPaymentId == null || gatewayPaymentId.isEmpty()) {',
+    to: 'if (true) {'
+  },
+  // G5: la tabla del dominio vuelve a preguntarle al JDK (caen CU-7, UYW, y CU-8, ESP retirada).
+  'currencies-jdk': {
+    file: () => 'Currencies.java',
+    from: 'Integer digits = currency == null ? null : MINOR_UNITS.get(currency);',
+    to: 'Integer digits;\n        try {\n            digits = java.util.Currency.getInstance(currency).getDefaultFractionDigits();\n        } catch (RuntimeException unknown) {\n            digits = null;\n        }'
+  },
   // La comparación de la firma deja de mirar: cualquier aviso pasa.
   signature: { file: (s) => `${s.verifier}.java`, from: (s) => s.signatureSabotage.from, to: (s) => s.signatureSabotage.to },
   // La clave de idempotencia sale de un aleatorio: un reintento cobra dos veces.
@@ -205,6 +226,7 @@ export function paymentCheckTest(model, gateway) {
 
 import ${base}.domain.enums.${failure};
 import ${base}.domain.payment.ChargeRequest;
+import ${base}.domain.payment.Currencies;
 import ${base}.domain.payment.GatewayOutcome;
 import ${base}.domain.payment.GatewayStatus;
 import ${base}.domain.payment.PaymentGatewayUnavailableException;
@@ -213,6 +235,8 @@ ${model.payments.savePaymentMethod ? `import ${base}.domain.payment.PaymentMetho
 import ${base}.domain.payment.PaymentMethodRejectedException;
 import ${base}.domain.payment.SavedPaymentMethod;
 ` : ''}import ${base}.application.port.out.PaymentGateway;
+import ${base}.application.payment.PaymentOutcomeApplier;
+import ${base}.application.payment.PaymentReconciliation;
 import ${base}.infrastructure.messaging.events.${shapes.rawJson.eventClass};
 import ${base}.infrastructure.http.${OUTBOUND_POLICY_CLASS};
 import ${base}.infrastructure.payment.InvalidPaymentNoticeException;
@@ -249,6 +273,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /** payment-check (${gateway}): el adaptador y el verificador generados, ejecutados. */
 class PaymentCheckTest {
@@ -435,15 +464,36 @@ class PaymentCheckTest {
         assertEquals(0, RECORDED.size(), "no se llama a la pasarela con un importe que no se puede representar");
     }
 
-    // La tabla de unidades menores de keel-core es la que emite un generador que no corre sobre el
-    // JDK (keel-nest): si el JDK dejara de decir lo mismo, los dos servidores convertirían distinto.
+    // La tabla de monedas (G5) es la de keel-core: las vigentes de ISO 4217, la misma en los cuatro generadores. El JDK
+    // tiene que decir lo mismo de cada una salvo las que no conoce (JDK_MISSING_CURRENCIES), y lo que el JDK conoce con
+    // unidad menor y no está en la tabla tiene que ser una moneda retirada: aquí se ve cuando ISO o el JDK cambian.
     @Test
     void lasUnidadesMenoresDelJdkSonLasDeKeelCore() {
         String table = "${Object.entries(CURRENCY_MINOR_UNITS).map(([code, digits]) => `${code}=${digits}`).join(' ')}";
+        java.util.Set<String> jdkMissing = java.util.Set.of(${JDK_MISSING_CURRENCIES.map(q).join(', ')});
+        java.util.Set<String> listed = new java.util.HashSet<>();
         for (String entry : table.split(" ")) {
             String[] pair = entry.split("=");
+            listed.add(pair[0]);
+            assertEquals(Integer.parseInt(pair[1]), Currencies.minorUnits(pair[0]), pair[0]);
             assertEquals(Integer.parseInt(pair[1]), MoneyAmounts.fromMinorUnits(1, pair[0]).scale(), pair[0]);
+            if (jdkMissing.contains(pair[0])) {
+                continue;
+            }
+            assertEquals(Integer.parseInt(pair[1]), java.util.Currency.getInstance(pair[0]).getDefaultFractionDigits(), "JDK: " + pair[0]);
         }
+        for (java.util.Currency currency : java.util.Currency.getAvailableCurrencies()) {
+            if (currency.getDefaultFractionDigits() >= 0 && !listed.contains(currency.getCurrencyCode())) {
+                assertEquals(-1, Currencies.minorUnits(currency.getCurrencyCode()), "retirada: " + currency.getCurrencyCode());
+            }
+        }
+    }
+
+    // G5: la referencia ejecutable de keel-core (currencyDigits, amountFitsCurrency) sobre el Currencies emitido.
+    @Test
+    void lasMonedasDelDominioCumplenLosCasosDeKeelCore() {
+${CURRENCY_CASES.map((entry) => `        assertEquals(${entry.digits ?? -1}, Currencies.minorUnits(${q(entry.currency)}), ${q(`${entry.id}: ${entry.why}`)});
+        assertEquals(${entry.fits}, Currencies.fitsScale(new BigDecimal(${q(entry.amount)}), ${q(entry.currency)}), ${q(`${entry.id}: ${entry.why}`)});`).join('\n')}
     }
 
 ${model.payments.refund?.amount ? `    @Test
@@ -508,7 +558,7 @@ ${model.payments.refund?.amount ? `    @Test
         }
     }
 
-${savedMethodTests(model, gateway, calls)}${rawJsonTest(shapes.rawJson)}    @Test
+${inDoubtTests(gateway, calls)}${notFoundTests(calls, probes, failure)}${savedMethodTests(model, gateway, calls)}${rawJsonTest(shapes.rawJson)}    @Test
     void unAvisoFirmadoPorLaPasarelaVerificaYDiceDeQueCobroHabla() {
         Notice notice = notice(SECRET, NOW.getEpochSecond(), "");
         assertEquals(notice.id(), verifier().verify(notice.body(), notice.headers(), notice.query()).orElseThrow());
@@ -708,4 +758,57 @@ ${authentication ? `    @Test
     }
 
 ` : ''}`;
+}
+
+// G4 (evaluación de las corridas payment, 2026-11-30): los casos ID-* de keel-core contra el adaptador al pedir un cobro.
+// Uno en duda tiene que lanzar PaymentGatewayUnavailableException y llegar UNA sola vez (no se reintenta); el control
+// (un 409 de MercadoPago que es un conflicto de estado del negocio) sigue siendo una respuesta.
+function inDoubtTests(gateway, calls) {
+  return inDoubtCasesFor(gateway)
+    .map((entry) => {
+      const method = `${entry.id.toLowerCase().replace('-', '')}_${entry.inDoubt ? 'unaRespuestaQueNoEsLaPasarelaDejaElCobroEnDuda' : 'unConflictoDelNegocioSigueSiendoUnaRespuesta'}`;
+      const route = `route(${q(calls.CHARGE.method)}, ${q(calls.CHARGE.path)}, ${entry.status}, ${q(JSON.stringify(entry.body))});`;
+      const body = entry.inDoubt
+        ? `        assertThrows(PaymentGatewayUnavailableException.class, () -> gateway().authorize(charge("ch-${entry.id}", "10.00")));
+        assertEquals(1, RECORDED.size(), "una acción en duda no se reintenta");`
+        : `        assertEquals(GatewayStatus.FAILED, gateway().authorize(charge("ch-${entry.id}", "10.00")).status());`;
+      return `    // ${entry.id}: ${entry.status} — ${entry.why}.
+    @Test
+    void ${method}() {
+        ${route}
+${body}
+    }
+
+`;
+    })
+    .join('');
+}
+
+// G3: la consulta del barrido solo da por fallido (notReceived) lo que no tiene id de la pasarela (NF-1); con id, la
+// pasarela lo conoció y lo decide el handler (NF-2). El applier es un doble: lo medido es si consult lo llama.
+function notFoundTests(calls, probes, failure) {
+  return `    private PaymentReconciliation reconciliation(PaymentOutcomeApplier applier) {
+        return new PaymentReconciliation(gateway(), applier, 60, 10);
+    }
+
+    // NF-1: sin id, la petición no llegó nunca: notReceived.
+    @Test
+    void nf1_sinIdDeLaPasarelaLoQueNoConoceEsNotReceived() {
+        route(${q(calls.SEARCH.method)}, ${q(calls.SEARCH.path)}, 200, "{\\"data\\": []}");
+        PaymentOutcomeApplier applier = mock(PaymentOutcomeApplier.class);
+        assertEquals(GatewayStatus.NOT_FOUND, reconciliation(applier).consult("ch-nf1", null));
+        verify(applier).apply(argThat(outcome -> outcome.status() == GatewayStatus.FAILED
+                && outcome.failureReason() == ${failure}.NOT_RECEIVED));
+    }
+
+    // NF-2: con id, la pasarela lo conoció; consult no aplica nada.
+    @Test
+    void nf2_conIdDeLaPasarelaConsultNoLoDaPorFallido() {
+        route(${q(calls.STATUS.method)}, ${q(calls.STATUS.path)}, 404, "{}");
+        PaymentOutcomeApplier applier = mock(PaymentOutcomeApplier.class);
+        assertEquals(GatewayStatus.NOT_FOUND, reconciliation(applier).consult("ch-nf2", "${probes.idPrefix}nf2"));
+        verify(applier, never()).apply(any());
+    }
+
+`;
 }

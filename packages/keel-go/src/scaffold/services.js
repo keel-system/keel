@@ -20,7 +20,7 @@ import { textFilterNotes } from '@keel-system/keel-core/gen/text-filters';
 import { finderNote } from '@keel-system/keel-core/gen/query-filters';
 import { finderCall } from './finders.js';
 import { followUpRejectionNote, refundReferenceNote, savedMethodNote } from '@keel-system/keel-core/gen/rejection-notes';
-import { refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { currencyNote, notFoundSweepNote, refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { isPartialUpdate, repositoryRoots } from '@keel-system/keel-core/gen/features';
 import { outboundBoundaryNote } from '@keel-system/keel-core/gen/outbound-boundary';
 import { naturalKeyFinder, repositoryParam } from './repositories.js';
@@ -514,6 +514,15 @@ function handlerNotes(model, operation) {
     unavailable: '*domain.PaymentGatewayUnavailableError'
   });
   if (saving) notes.push(saving);
+  // La moneda y el importe (G5 de la evaluación de las corridas payment): la tabla del dominio, la misma en los cuatro.
+  const currency = currencyNote(model.payments, operation.name, {
+    table: 'internal/domain/currencies.go',
+    digits: 'domain.CurrencyMinorUnits(currency)',
+    fits: 'domain.CurrencyFitsScale(amount, currency)',
+    absent: 'false en el segundo resultado',
+    platform: 'golang.org/x/text/currency, que sigue a CLDR y discrepa en 25 monedas'
+  });
+  if (currency) notes.push(currency);
   // El barrido de pagos (G11 de la corrida payment de prueba-gelsa): el reclamo lo genera build en el puerto del registro.
   if (model.payments?.reconciliation?.sweep === operation.name) {
     notes.push(
@@ -526,6 +535,8 @@ function handlerNotes(model, operation) {
     if (tracksRefundInFlight(model.payments)) {
       notes.push(refundSweepNote(model.payments, 'h.paymentReconciliation.ConsultRefund(ctx, reference, refundReference, gatewayPaymentID, alreadyRefunded)'));
     }
+    // El cobro que la pasarela no conoce (G3 de la evaluación de las corridas payment): con id, lo decide el handler.
+    notes.push(notFoundSweepNote(model.payments));
   }
   for (const code of operation.errors ?? []) {
     const error = operationError(model, operation.name, code);

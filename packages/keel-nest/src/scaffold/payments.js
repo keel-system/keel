@@ -16,7 +16,7 @@
 // Lo que NO genera: la lógica de los casos de uso (cuándo se llama al puerto y qué transición aplica cada
 // handler), que es del diseño y la escribe el agente con la skill de la pasarela.
 
-import { CURRENCY_MINOR_UNITS, PAYMENT_NOTICE_PATH, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { paymentsYaml } from '@keel-system/keel-core/gen/payments-config';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
 import { DIRS, classPath, declType, tsModule, tsString } from './render.js';
@@ -51,6 +51,7 @@ export const RECONCILIATION_SETTINGS_TS = classPath(APP_DIR, 'PaymentReconciliat
 export const SETTINGS_TS = classPath(INFRA_DIR, 'PaymentGatewaySettings');
 export const GATEWAY_HTTP_TS = classPath(INFRA_DIR, 'PaymentGatewayHttp');
 export const MONEY_AMOUNTS_TS = classPath(INFRA_DIR, 'MoneyAmounts');
+export const CURRENCIES_TS = classPath(DOMAIN_DIR, 'Currencies');
 export const NOTICE_VERIFIER_TS = classPath(INFRA_DIR, 'PaymentNoticeVerifier');
 export const INVALID_NOTICE_TS = classPath(INFRA_DIR, 'InvalidPaymentNoticeException');
 export const NOTICE_CONTROLLER_TS = classPath(INFRA_DIR, 'PaymentNoticeController');
@@ -102,6 +103,7 @@ export function generate(model) {
     { path: PAYMENT_RECONCILIATION_TS, content: reconciliationTs(model) },
     { path: SETTINGS_TS, content: settingsTs(model) },
     { path: GATEWAY_HTTP_TS, content: gatewayHttpTs() },
+    { path: CURRENCIES_TS, content: currenciesTs() },
     { path: MONEY_AMOUNTS_TS, content: moneyAmountsTs() },
     { path: NOTICE_VERIFIER_TS, content: noticeVerifierTs() },
     { path: INVALID_NOTICE_TS, content: invalidNoticeTs() },
@@ -644,8 +646,12 @@ export class PaymentReconciliation {
   async consult(reference: string, gatewayPaymentId: string | null): Promise<GatewayStatus> {
     const outcome = await this.gateway.status(reference, gatewayPaymentId);
     if (outcome.status === GatewayStatus.NOT_FOUND) {
-      // La petición no llegó nunca a la pasarela: el cobro falló sin que nadie cobrara nada.
-      await this.applier.apply(GatewayOutcome.failed(reference, null, ${F}.${notReceived}));
+      // Sin id de la pasarela, la petición no llegó nunca: el cobro falló sin que nadie cobrara nada. Con id, la pasarela
+      // lo conoció y ya no lo encuentra (un cobro en vuelo de una captura, una anulación o una devolución): no se da por
+      // fallido aquí; lo decide el handler con las reglas del barrido.
+      if (gatewayPaymentId == null || gatewayPaymentId === '') {
+        await this.applier.apply(GatewayOutcome.failed(reference, null, ${F}.${notReceived}));
+      }
       return GatewayStatus.NOT_FOUND;
     }
     if (outcome.status !== GatewayStatus.PENDING) await this.applier.apply(outcome);
@@ -837,7 +843,12 @@ export class PaymentGatewayHttp {
   );
 }
 
-function moneyAmountsTs() {
+/**
+ * Las monedas vigentes de ISO 4217 en el DOMINIO (G5 de la evaluación de las corridas payment): la tabla de keel-core,
+ * la misma en los cuatro generadores, con la que el handler decide la moneda desconocida y los decimales de más, y que
+ * MoneyAmounts lee para convertir.
+ */
+function currenciesTs() {
   const table = Object.entries(CURRENCY_MINOR_UNITS)
     .reduce((lines, [code, digits], index) => {
       if (index % 12 === 0) lines.push([]);
@@ -847,26 +858,56 @@ function moneyAmountsTs() {
     .map((line) => `  ${line.join(', ')}`)
     .join(',\n');
   return tsModule(
-    MONEY_AMOUNTS_TS,
+    CURRENCIES_TS,
     [{ symbol: 'Decimal', from: DECIMAL_TS }],
     `/**
- * Los decimales de la unidad menor de cada moneda ISO 4217. Es la tabla de keel-core (la del JDK, la que usa el
- * servidor de keel-spring), escrita aquí tal cual a propósito: \`Intl\` (CLDR) discrepa en 25 monedas —IQD da 0
- * decimales en vez de 3—, y los dos servidores del diseño tienen que convertir el mismo importe a la misma unidad.
+ * Las monedas vigentes de ISO 4217 (List One publicada el ${CURRENCY_TABLE_PUBLISHED}) y los decimales de su unidad
+ * menor. Es la tabla de keel-core, la misma en los cuatro generadores, escrita aquí tal cual a propósito: \`Intl\` (CLDR)
+ * discrepa en 25 monedas —IQD da 0 decimales en vez de 3—, y los servidores del mismo diseño tienen que aceptar las
+ * mismas monedas y convertir el mismo importe a la misma unidad.
  */
-const MINOR_UNITS: Readonly<Record<string, number>> = {
+const MINOR_UNITS: Readonly<Record<string, number>> = Object.freeze({
 ${table}
-};
+});
 
-/**
+export const Currencies = {
+  /** Los decimales de la unidad menor de la moneda, o null si no es un código vigente (se compara tal cual: «eur» no es EUR). */
+  minorUnits(currency: string | null | undefined): number | null {
+    if (currency == null || !Object.hasOwn(MINOR_UNITS, currency)) return null;
+    return MINOR_UNITS[currency] ?? null;
+  },
+
+  /** Si la moneda es un código vigente de ISO 4217 con unidad menor. */
+  isCurrent(currency: string | null | undefined): boolean {
+    return Currencies.minorUnits(currency) !== null;
+  },
+
+  /** Si el importe se escribe en la moneda sin redondear: 12.500 EUR sí (los ceros a la derecha no cuentan), 12.505 EUR no. */
+  fitsScale(amount: Decimal, currency: string | null | undefined): boolean {
+    const digits = Currencies.minorUnits(currency);
+    return digits !== null && amount.setScale(digits, 'DOWN').compareTo(amount) === 0;
+  }
+};`
+  );
+}
+
+function moneyAmountsTs() {
+  return tsModule(
+    MONEY_AMOUNTS_TS,
+    [
+      { symbol: 'Decimal', from: DECIMAL_TS },
+      { symbol: 'Currencies', from: CURRENCIES_TS }
+    ],
+    `/**
  * La conversión entre el importe del diseño (decimal en unidades mayores) y el de la pasarela. Nunca redondea:
- * un importe con más decimales de los que admite la moneda es un error, no un céntimo que se pierde.
+ * un importe con más decimales de los que admite la moneda es un error, no un céntimo que se pierde. Los decimales de
+ * cada moneda son los de Currencies, la tabla del dominio.
  */
 export const MoneyAmounts = {
-  /** Los decimales de la moneda; una que no está en la tabla no se cobra. */
+  /** Los decimales de la moneda; una que no es vigente no se cobra. */
   digitsOf(currency: string): number {
-    const digits = MINOR_UNITS[currency];
-    if (digits == null) throw new RangeError(\`Moneda desconocida: \${currency}\`);
+    const digits = Currencies.minorUnits(currency);
+    if (digits === null) throw new RangeError(\`Moneda desconocida: \${currency}\`);
     return digits;
   },
 
@@ -1105,9 +1146,9 @@ function asksAuthentication(answer: GatewayAnswer): boolean {
   return {
     helpers: `
 
-/** Guardar un medio: un 5xx deja la operación en duda; un 4xx es que la pasarela no acepta el medio${codes.length ? ', salvo que pida autenticar (3DS)' : ''}. */
+/** Guardar un medio: un 5xx (o un 4xx que no es la pasarela, inDoubt) deja la operación en duda; un 4xx es que la pasarela no acepta el medio${codes.length ? ', salvo que pida autenticar (3DS)' : ''}. */
 function rejectedMethod(answer: GatewayAnswer): void {
-  if (answer.status >= 500) throw unavailable('savePaymentMethod', answer);${authentication}
+  if (inDoubt(answer)) throw unavailable('savePaymentMethod', answer);${authentication}
   if (answer.status >= 400) throw new GatewayRejectedPaymentMethodException(answer.status);
 }
 

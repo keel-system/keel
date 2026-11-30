@@ -158,4 +158,70 @@ Las cuatro corridas se registran en `docs/corridas/2026-11-28-payment-*.md` (pay
 - Suite de keel-spring en verde: 2145/2145. `compile-check` en verde, también por fixture (payment-checkout,
   notification-mailer-mongo y catalog-extended).
 
-**Siguiente: G3 y G4** (neutral, primero keel-core y después los cuatro generadores).
+**G3 y G4 hechos (2026-11-30).** Lo neutral, en `keel-core/src/lib/gen/payment-gateways.js`:
+
+- G4: `IN_DOUBT_ANSWERS` es la tabla de respuestas que dejan la acción en duda. Stripe: 401, 403, 409, 424 y 429.
+  MercadoPago: 401 y 429, y 409 solo con `idempotency_key_already_used`, `refund_in_progress` y
+  `movement_operations_pending`; sus otros 409 son conflictos de estado del negocio. Las dos sacadas de la
+  documentación de cada pasarela. La referencia ejecutable es `isInDoubtAnswer`, con los casos ID-1 a ID-7 (ID-7 es el
+  control: un 409 de MercadoPago que sí es una respuesta).
+- G3: `notFoundAppliesNotReceived`, con los casos NF-1 y NF-2, y `notFoundSweepNote`, la nota del handler del barrido.
+
+En cada generador:
+
+- G4: un predicado `inDoubt` (`src/scaffold/payment-gateways/in-doubt.js`), que sustituye todos los `>= 500` que
+  lanzaban la duda en los dos adaptadores y en el guardado del medio.
+- G3: `consult` solo aplica `notReceived` sin id de la pasarela, y la nota del barrido dice qué hacer con el resto.
+
+Medido:
+
+| generador | red | resultado | sabotaje: cae en |
+|---|---|---|---|
+| keel-spring | `payment-check`, las dos pasarelas | verde | `in-doubt`: ID-1..6; `notfound-any-state`: NF-2 |
+| keel-nest | `test/payments.test.js` (80/80), que ejecuta lo emitido | verde | a mano, ID-1..6 y el caso del barrido |
+| keel-dotnet | `cs-check --fixtures --only=payment-checkout,payment-checkout-mp` (392 pruebas) | verde | a mano, ID-1..6 |
+| keel-go | `D:\keel-eval\go-pay.mjs`: tidy, gofmt, vet, staticcheck y pruebas de los paquetes de pagos | verde | `--sabotage=in-doubt`: ID-1..6 |
+
+En todos los sabotajes ID-7 aguanta.
+
+- Paridad de los cuatro: `keel-go/test/payment-in-doubt-parity.test.js` (guarda, nota y tabla).
+- Lo que NO ejecuta ninguna red: el G3 de keel-dotnet y keel-go. Solo lo ata la paridad, porque sus pruebas emitidas no
+  construyen `PaymentReconciliation`.
+- Los cuatro arneses rechazan con 400 (`gatewayRejects`), que sigue siendo una respuesta.
+
+**G5 hecho (2026-11-30).** Al medirla, la tabla de referencia tampoco era buena: `CURRENCY_MINOR_UNITS` era la del JDK
+entera (218 códigos), con 53 monedas retiradas (ESP, DEM, VEF…) y sin UYW. Contrastada con la List One de ISO 4217
+(publicada el 2026-09-17, descargada de six-group.com): 178 entradas, 13 sin unidad menor (XAU, XDR, XTS, XXX…) y 165
+vigentes que coinciden con el JDK 25 en todo salvo UYW (4 decimales), que el JDK no tiene. Así que el plan se equivocaba en
+un punto: la referencia no tenía «UYW con 2», no tenía UYW.
+
+Lo neutral, en `keel-core/src/lib/gen/payment-gateways.js`:
+
+- `CURRENCY_MINOR_UNITS` son ahora las 165 vigentes (`CURRENCY_TABLE_PUBLISHED`), y `JDK_MISSING_CURRENCIES` (UYW) es la
+  única diferencia con `java.util.Currency` que admite payment-check.
+- La referencia ejecutable: `currencyDigits` y `amountFitsCurrency` (los ceros a la derecha no cuentan: 12.500 EUR cabe,
+  como en `MoneyAmounts`), con los casos CU-1 a CU-10 (UYW, ESP retirada, XAU sin unidad menor, «eur»).
+- `currencyNote`: la nota del handler del cobro (con la fuente de la moneda: campo del input o `service.parameters`) y de
+  la acción con importe (devolución, captura parcial), con los nombres de cada lenguaje.
+
+En cada generador, `Currencies` en el paquete de los pagos del dominio (`minorUnits`/`isCurrent`/`fitsScale`), el
+`MoneyAmounts` de infraestructura la lee (keel-spring ya no usa `java.util.Currency`) y la nota va en el handler. Las
+cuatro skills `keel-<tech>-payments` la nombran en «Lo que nunca».
+
+Medido:
+
+| generador | red | resultado | sabotaje: cae en |
+|---|---|---|---|
+| keel-spring | `payment-check`, las dos pasarelas (CU-*, y el JDK contra la tabla en las dos direcciones) | verde | `currencies-jdk`: CU-7 (UYW) y la comparación con el JDK |
+| keel-nest | `test/payments.test.js`, que ejecuta `Currencies` transpilado | verde | a mano, sin la escala: CU-2 |
+| keel-dotnet | `cs-check --fixtures --only=payment-checkout,payment-checkout-mp` (394 pruebas) | verde | `payment-currency-fits`: una prueba, en CU-2 |
+| keel-go | `D:\keel-eval\go-pay.mjs` (tidy, gofmt, vet, staticcheck y `TestCurrencies` emitida) | verde | `--sabotage=currency-fits`: CU-2 y CU-5 |
+
+- Paridad de los cuatro: `keel-go/test/currency-table-parity.test.js` (la tabla código a código, `MoneyAmounts` sin otra
+  y la nota en el cobro y la devolución; sin ella en la captura sin importe). Falsada quitando la nota en keel-nest.
+- De paso, `keel-spring/test/payments.test.js` seguía buscando `is5xxServerError()`, que G4 había sustituido por `inDoubt`
+  (2 fallos de la suite); ahora afirma el predicado.
+- No se ha pasado `compile-check` de keel-spring: `payment-check` compila y ejecuta `Currencies` y `MoneyAmounts`, y lo
+  demás que cambia en Java son comentarios del handler.
+
+**Siguiente: G6** (keel-dotnet: el barrido no se traga los fallos), G7 (arnés) y G8 (texto).

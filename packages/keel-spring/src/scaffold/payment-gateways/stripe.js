@@ -12,6 +12,7 @@
 
 import { gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { javaFile, javaPath, subPackage } from '../render.js';
+import { inDoubtMethod } from './in-doubt.js';
 import { savedMethodJava } from '../payments.js';
 
 // La clave de la devolución (corrida payment-go): con `refund.reference`, una por devolución
@@ -107,7 +108,7 @@ function renderAdapter(model, ctx) {
                     .retrieve()
                     .body(String.class));
         } catch (RestClientResponseException rejected) {
-            if (rejected.getStatusCode().is5xxServerError()) {
+            if (inDoubt(rejected)) {
                 throw unavailable("refund", rejected);
             }
             // Rechazada: el cobro sigue capturado.
@@ -214,7 +215,7 @@ function renderAdapter(model, ctx) {
                     .body(String.class));
             return new SavedPaymentMethod(customerId + "|" + token, savedCardOf(attached));
         } catch (RestClientResponseException rejected) {
-            if (rejected.getStatusCode().is5xxServerError()) {
+            if (inDoubt(rejected)) {
                 throw unavailable("savePaymentMethod", rejected);
             }
 ${SAVED.rejection}
@@ -274,7 +275,7 @@ ${methods.join('\n\n')}
                     .retrieve()
                     .body(String.class)), reference);
         } catch (RestClientResponseException error) {
-            if (error.getStatusCode().is5xxServerError()) {
+            if (inDoubt(error)) {
                 throw unavailable(path, error);
             }
             return declined(error, reference);
@@ -294,7 +295,7 @@ ${methods.join('\n\n')}
                     .retrieve()
                     .body(String.class)), reference);
         } catch (RestClientResponseException error) {
-            if (error.getStatusCode().is5xxServerError()) {
+            if (inDoubt(error)) {
                 throw unavailable(action, error);
             }
             // La autorización caducó: es la respuesta de la pasarela y no hace falta preguntarle.
@@ -389,6 +390,8 @@ ${declineCases}
     }
 
 ${p.savePaymentMethod ? SAVED.helpers : ''}
+${inDoubtMethod('stripe')}
+
     private PaymentGatewayUnavailableException unavailable(String action, Exception cause) {
         return new PaymentGatewayUnavailableException("Stripe no contestó a " + action + ": la acción queda en duda", cause);
     }${currencyHelper}

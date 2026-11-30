@@ -21,7 +21,7 @@
 
 import { javaFile, javaPath, subPackage } from './render.js';
 import { pascalCase } from '../lib/naming.js';
-import { PAYMENT_NOTICE_PATH, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
 import { scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { OUTBOUND_POLICY_CLASS, outboundPolicyImport } from './outbound-address.js';
@@ -57,6 +57,7 @@ export function generate(model) {
     renderReconciliation(model),
     renderProperties(model),
     renderHttpConfig(model),
+    renderCurrencies(model),
     renderMoneyAmounts(model),
     renderNoticeVerifierPort(model),
     renderInvalidNotice(model),
@@ -531,15 +532,19 @@ public class PaymentReconciliation {
 
     /**
      * @return el estado que dio la pasarela. Con PENDING no se aplica nada: el cobro se queda para la
-     *         siguiente pasada. Con el estado del que salió una acción de seguimiento (AUTHORIZED tras
+     *         siguiente pasada. Con NOT_FOUND solo se aplica notReceived si el cobro no tiene id de la pasarela. Con el estado del que salió una acción de seguimiento (AUTHORIZED tras
      *         capturing o canceling, CAPTURED tras refunding), la acción no llegó a hacerse y el
      *         handler devuelve el cobro a ese estado.
      */
     public GatewayStatus consult(String reference, String gatewayPaymentId) {
         GatewayOutcome outcome = gateway.status(reference, gatewayPaymentId);
         if (outcome.status() == GatewayStatus.NOT_FOUND) {
-            // La petición no llegó nunca a la pasarela: el cobro falló sin que nadie cobrara nada.
-            applier.apply(GatewayOutcome.failed(reference, null, ${payments.record.failureReasonType}.${notReceived}));
+            // Sin id de la pasarela, la petición no llegó nunca: el cobro falló sin que nadie cobrara nada. Con id, la
+            // pasarela lo conoció y ya no lo encuentra (un cobro en vuelo de una captura, una anulación o una
+            // devolución): no se da por fallido aquí; lo decide el handler con las reglas del barrido.
+            if (gatewayPaymentId == null || gatewayPaymentId.isEmpty()) {
+                applier.apply(GatewayOutcome.failed(reference, null, ${payments.record.failureReasonType}.${notReceived}));
+            }
             return GatewayStatus.NOT_FOUND;
         }
         if (outcome.status() != GatewayStatus.PENDING) {
@@ -648,11 +653,66 @@ public class PaymentGatewayHttpConfig {
   );
 }
 
+/** Las monedas vigentes de ISO 4217 en el DOMINIO (G5): la misma tabla en los cuatro generadores, que lee MoneyAmounts. */
+export const CURRENCIES_CLASS = 'Currencies';
+
+/** Lo que la nota del handler dice de la tabla (currencyNote de keel-core), con los nombres de Java. */
+export const CURRENCY_NOTE_NAMES = Object.freeze({
+  table: `${DOMAIN_PKG}.${CURRENCIES_CLASS}`,
+  digits: `${CURRENCIES_CLASS}.minorUnits(currency)`,
+  fits: `${CURRENCIES_CLASS}.fitsScale(amount, currency)`,
+  absent: '-1',
+  platform: 'java.util.Currency, que acepta monedas retiradas y no conoce UYW'
+});
+
+function renderCurrencies(model) {
+  const entries = Object.entries(CURRENCY_MINOR_UNITS)
+    .reduce((lines, [code, digits], index) => {
+      if (index % 6 === 0) lines.push([]);
+      lines[lines.length - 1].push(`Map.entry("${code}", ${digits})`);
+      return lines;
+    }, [])
+    .map((line) => `            ${line.join(', ')}`)
+    .join(',\n');
+  const body = `/**
+ * Las monedas vigentes de ISO 4217 (List One publicada el ${CURRENCY_TABLE_PUBLISHED}) y los decimales de su unidad menor.
+ * Es la tabla de keel-core, la misma en los cuatro generadores, escrita aquí tal cual a propósito: java.util.Currency
+ * acepta monedas retiradas (ESP, DEM…) y no conoce UYW. Con ella decide el dominio si una moneda es vigente y si un
+ * importe se escribe en ella sin redondear; MoneyAmounts la lee para convertir el importe para la pasarela.
+ */
+public final class ${CURRENCIES_CLASS} {
+
+    private static final Map<String, Integer> MINOR_UNITS = Map.ofEntries(
+${entries});
+
+    private ${CURRENCIES_CLASS}() {
+    }
+
+    /** Los decimales de la unidad menor de la moneda, o -1 si no es un código vigente (se compara tal cual: «eur» no es EUR). */
+    public static int minorUnits(String currency) {
+        Integer digits = currency == null ? null : MINOR_UNITS.get(currency);
+        return digits == null ? -1 : digits;
+    }
+
+    /** Si la moneda es un código vigente de ISO 4217 con unidad menor. */
+    public static boolean isCurrent(String currency) {
+        return minorUnits(currency) >= 0;
+    }
+
+    /** Si el importe se escribe en la moneda sin redondear: 12.500 EUR sí (los ceros a la derecha no cuentan), 12.505 EUR no. */
+    public static boolean fitsScale(BigDecimal amount, String currency) {
+        int digits = minorUnits(currency);
+        return digits >= 0 && amount != null && amount.stripTrailingZeros().scale() <= digits;
+    }
+}`;
+  return file(model, DOMAIN_PKG, CURRENCIES_CLASS, ['java.math.BigDecimal', 'java.util.Map'], body);
+}
+
 function renderMoneyAmounts(model) {
   const body = `/**
  * La conversión entre el importe del diseño (decimal en unidades mayores) y el de la pasarela.
  * Nunca redondea: un importe con más decimales de los que admite la moneda es un error, no un
- * céntimo que se pierde.
+ * céntimo que se pierde. Los decimales de cada moneda son los de ${CURRENCIES_CLASS}, la tabla del dominio.
  */
 public final class MoneyAmounts {
 
@@ -661,7 +721,7 @@ public final class MoneyAmounts {
 
     /** 12.50 EUR → 1250. */
     public static long toMinorUnits(BigDecimal amount, String currency) {
-        int digits = Currency.getInstance(currency).getDefaultFractionDigits();
+        int digits = digitsOf(currency);
         try {
             return amount.setScale(digits, RoundingMode.UNNECESSARY).movePointRight(digits).longValueExact();
         } catch (ArithmeticException tooPrecise) {
@@ -672,13 +732,12 @@ public final class MoneyAmounts {
 
     /** 1250 EUR → 12.50. */
     public static BigDecimal fromMinorUnits(long minor, String currency) {
-        int digits = Currency.getInstance(currency).getDefaultFractionDigits();
-        return BigDecimal.valueOf(minor, digits);
+        return BigDecimal.valueOf(minor, digitsOf(currency));
     }
 
     /** El importe como lo escribe una pasarela que trabaja en unidades mayores: "12.50". */
     public static String toMajorUnits(BigDecimal amount, String currency) {
-        int digits = Currency.getInstance(currency).getDefaultFractionDigits();
+        int digits = digitsOf(currency);
         try {
             return amount.setScale(digits, RoundingMode.UNNECESSARY).toPlainString();
         } catch (ArithmeticException tooPrecise) {
@@ -686,8 +745,17 @@ public final class MoneyAmounts {
                     "El importe " + amount + " tiene más decimales de los que admite " + currency, tooPrecise);
         }
     }
+
+    /** Los decimales de la moneda; una que no es vigente no se cobra. */
+    private static int digitsOf(String currency) {
+        int digits = ${CURRENCIES_CLASS}.minorUnits(currency);
+        if (digits < 0) {
+            throw new IllegalArgumentException("Moneda desconocida: " + currency);
+        }
+        return digits;
+    }
 }`;
-  return file(model, INFRA_PKG, 'MoneyAmounts', ['java.math.BigDecimal', 'java.math.RoundingMode', 'java.util.Currency'], body);
+  return file(model, INFRA_PKG, 'MoneyAmounts', ['java.math.BigDecimal', 'java.math.RoundingMode', `${model.service.basePackage}.${DOMAIN_PKG}.${CURRENCIES_CLASS}`], body);
 }
 
 function renderNoticeVerifierPort(model) {

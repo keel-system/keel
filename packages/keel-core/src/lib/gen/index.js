@@ -243,7 +243,13 @@ export {
   SAVED_METHOD_SEPARATOR,
   GATEWAY_TRANSLATIONS,
   gatewayTranslation,
-  CURRENCY_MINOR_UNITS
+  CURRENCY_MINOR_UNITS,
+  CURRENCY_TABLE_PUBLISHED,
+  JDK_MISSING_CURRENCIES,
+  CURRENCY_CASES,
+  currencyDigits,
+  amountFitsCurrency,
+  currencyNote
 } from './payment-gateways.js';
 export { cachedOperations, cacheInvalidations, unbackedInvalidations, CACHE_ENTRY_SEPARATOR, CACHE_KEY_PART_SEPARATOR } from './cache-plan.js';
 export { refTargets, isRefTarget, refTargetsOf, listedIdQueries, idBatchReason, listedIdsNote } from './ref-targets.js';

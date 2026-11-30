@@ -11,7 +11,13 @@ import { FAILURE_REASONS } from '../src/lib/payment-vocabulary.js';
 import { PAYMENT_GATEWAYS } from '../src/lib/gen/infra-catalog.js';
 import { paymentProbesFor } from '../src/lib/gen/payment-probes.js';
 import {
+  CURRENCY_CASES,
   CURRENCY_MINOR_UNITS,
+  CURRENCY_TABLE_PUBLISHED,
+  JDK_MISSING_CURRENCIES,
+  amountFitsCurrency,
+  currencyDigits,
+  currencyNote,
   GATEWAY_REQUIREMENTS,
   GATEWAY_STATES,
   GATEWAY_TRANSLATIONS,
@@ -100,22 +106,58 @@ test('la clave de idempotencia sale de la referencia de negocio y de la acción,
   assert.equal(savedMethodIdempotencyKey('tok_1', 'customer'), 'save:tok_1:customer');
 });
 
-test('las unidades menores son las de ISO 4217 (la tabla del JDK), no las de Intl', () => {
+test('las unidades menores son las de las monedas VIGENTES de ISO 4217, no las de Intl ni las retiradas del JDK', () => {
+  assert.match(CURRENCY_TABLE_PUBLISHED, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(CURRENCY_MINOR_UNITS.EUR, 2);
   assert.equal(CURRENCY_MINOR_UNITS.JPY, 0);
   assert.equal(CURRENCY_MINOR_UNITS.IQD, 3);
   assert.equal(CURRENCY_MINOR_UNITS.CLF, 4);
+  assert.equal(CURRENCY_MINOR_UNITS.UYW, 4, 'UYW es vigente con cuatro decimales (el JDK no la tiene)');
   assert.equal(CURRENCY_MINOR_UNITS.XAU, undefined, 'el oro no tiene unidad menor: no se cobra');
-  assert.equal(Object.keys(CURRENCY_MINOR_UNITS).length, 218);
+  for (const retired of ['ESP', 'DEM', 'FRF', 'VEF', 'HRK', 'SLL', 'ZWL']) {
+    assert.equal(CURRENCY_MINOR_UNITS[retired], undefined, `${retired} está retirada`);
+  }
+  // La List One de 2026-09-17: 178 entradas, de las que 13 no tienen unidad menor.
+  assert.equal(Object.keys(CURRENCY_MINOR_UNITS).length, 165);
   assert.deepEqual(Object.keys(CURRENCY_MINOR_UNITS), [...Object.keys(CURRENCY_MINOR_UNITS)].sort());
   for (const [code, digits] of Object.entries(CURRENCY_MINOR_UNITS)) {
     assert.match(code, /^[A-Z]{3}$/);
     assert.ok([0, 2, 3, 4].includes(digits), `${code}: ${digits}`);
   }
+  for (const code of JDK_MISSING_CURRENCIES) assert.ok(code in CURRENCY_MINOR_UNITS, code);
   // El motivo de que sea tabla y no plataforma: Intl (CLDR) no dice lo mismo. Si un día coincidiera
   // en todas, la tabla seguiría siendo la fuente; este caso solo documenta que hoy no.
   const intl = (code) => new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits;
   assert.notEqual(intl('IQD'), CURRENCY_MINOR_UNITS.IQD);
+});
+
+test('G5: currencyDigits y amountFitsCurrency, la referencia del Currencies que emiten los cuatro, cumplen sus casos', () => {
+  assert.deepEqual(CURRENCY_CASES.map((entry) => entry.id), CURRENCY_CASES.map((_, index) => `CU-${index + 1}`));
+  for (const entry of CURRENCY_CASES) {
+    assert.equal(currencyDigits(entry.currency), entry.digits, `${entry.id}: ${entry.why}`);
+    assert.equal(amountFitsCurrency(entry.amount, entry.currency), entry.fits, `${entry.id}: ${entry.why}`);
+  }
+  assert.equal(currencyDigits(undefined), null);
+  assert.equal(currencyDigits('toString'), null, 'una propiedad heredada no es una moneda');
+});
+
+test('G5: la nota de la moneda sale en el cobro y en la acción con importe, con la fuente de la moneda y los nombres del generador', () => {
+  const names = { table: 'domain.payment.Currencies', digits: 'Currencies.minorUnits(code)', fits: 'Currencies.fitsScale(amount, code)', absent: '-1', platform: 'java.util.Currency' };
+  const payments = {
+    charge: { operation: 'requestCharge', amount: 'amount', currency: { parameter: 'currency' } },
+    refund: { operation: 'refundPayment', amount: 'amount' },
+    capture: { operation: 'capturePayment', amount: null }
+  };
+  const charge = currencyNote(payments, 'requestCharge', names);
+  assert.match(charge, /parámetro de despliegue currency/);
+  assert.match(charge, /domain\.payment\.Currencies/);
+  assert.match(charge, /Currencies\.fitsScale\(amount, code\)/);
+  assert.match(charge, /java\.util\.Currency/);
+  assert.match(currencyNote({ ...payments, charge: { ...payments.charge, currency: { input: 'currencyCode' } } }, 'requestCharge', names), /campo currencyCode del mensaje/);
+  assert.match(currencyNote(payments, 'refundPayment', names), /moneda del cobro guardado/);
+  assert.equal(currencyNote(payments, 'capturePayment', names), null, 'la captura sin importe no mueve ninguno');
+  assert.equal(currencyNote(payments, 'getPayment', names), null);
+  assert.equal(currencyNote(null, 'requestCharge', names), null);
 });
 import {
   REFUND_OUTCOME_CASES,
@@ -193,4 +235,43 @@ test('el resumen incompleto quita exactamente su campo y conserva el resto, en c
       assert.equal(bodies[field].id, savedCardResponse(gateway).id);
     }
   }
+});
+
+// ─── G4 y G3 de la evaluación de las corridas payment (2026-11-30) ─────────────────────────────────────────────────
+
+import {
+  IN_DOUBT_ANSWERS,
+  IN_DOUBT_CASES,
+  NOT_FOUND_CASES,
+  isInDoubtAnswer,
+  notFoundAppliesNotReceived,
+  notFoundSweepNote
+} from '../src/lib/gen/payment-gateways.js';
+
+test('G4: cada pasarela del catálogo dice qué respuestas dejan la acción en duda, y tiene casos', () => {
+  for (const gatewayId of Object.keys(PAYMENT_GATEWAYS)) {
+    assert.ok(IN_DOUBT_ANSWERS[gatewayId], `${gatewayId} no tiene IN_DOUBT_ANSWERS`);
+    assert.ok(IN_DOUBT_CASES.some((entry) => entry.gateway === gatewayId && entry.inDoubt), `${gatewayId} no tiene casos`);
+  }
+});
+
+test('G4: la referencia ejecutable cumple sus casos, y un 5xx sigue en duda y un rechazo del emisor no', () => {
+  for (const entry of IN_DOUBT_CASES) {
+    assert.equal(isInDoubtAnswer(entry.gateway, entry.status, JSON.stringify(entry.body)), entry.inDoubt, entry.id);
+  }
+  assert.equal(isInDoubtAnswer('stripe', 503, '{}'), true);
+  assert.equal(isInDoubtAnswer('stripe', 402, JSON.stringify({ error: { type: 'card_error', decline_code: 'insufficient_funds' } })), false);
+  assert.equal(isInDoubtAnswer('mercadopago', 400, JSON.stringify({ errors: [{ code: 'invalid_card_token' }] })), false);
+  // La API clásica de MercadoPago dice el código en `error`, no en `errors[0].code`.
+  assert.equal(isInDoubtAnswer('mercadopago', 409, JSON.stringify({ error: 'refund_in_progress' })), true);
+  // Un cuerpo que no es JSON no convierte una respuesta en una duda, ni rompe.
+  assert.equal(isInDoubtAnswer('mercadopago', 409, '<html>'), false);
+});
+
+test('G3: consult solo da por fallido (notReceived) lo que no tiene id de la pasarela', () => {
+  for (const entry of NOT_FOUND_CASES) assert.equal(notFoundAppliesNotReceived(entry.gatewayPaymentId), entry.appliesNotReceived, entry.id);
+  const payments = { record: { gatewayRef: 'gatewayPaymentId' }, capture: { inFlight: 'capturing' }, void: { inFlight: 'canceling' }, refund: { inFlight: 'refunding' } };
+  const note = notFoundSweepNote(payments);
+  assert.match(note, /En capturing, canceling, refunding la acción no llegó a la pasarela: el cobro vuelve al estado del que salió/);
+  assert.match(note, /cuando no tiene gatewayPaymentId/);
 });

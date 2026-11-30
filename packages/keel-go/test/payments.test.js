@@ -86,8 +86,13 @@ test('la configuración lee solo claves que payments.yaml declara, y lo obligato
 });
 
 test('la tabla de monedas es la de keel-core, entera, y nunca redondea', () => {
-  const money = content(plan('stripe').files, `${PAYMENT_DIR}money.go`);
-  for (const [code, digits] of Object.entries(CURRENCY_MINOR_UNITS)) assert.ok(money.includes(`"${code}": ${digits},`), code);
+  const { files } = plan('stripe');
+  const money = content(files, `${PAYMENT_DIR}money.go`);
+  // G5: la tabla vive en el dominio y money.go la lee; no tiene otra.
+  const currencies = content(files, 'internal/domain/currencies.go');
+  for (const [code, digits] of Object.entries(CURRENCY_MINOR_UNITS)) assert.ok(currencies.includes(`"${code}": ${digits},`), code);
+  assert.doesNotMatch(money, /"EUR"/);
+  assert.match(money, /domain\.CurrencyMinorUnits\(currency\)/);
   assert.match(money, /scaled\.Cmp\(amount\) != 0/, 'el importe que habría que redondear es un error (Cmp, no Equal: 12.5 y 12.50 valen lo mismo)');
 });
 

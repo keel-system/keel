@@ -52,7 +52,19 @@ import { IDEMPOTENCY_STORE_TS, usesRequestIdempotency } from './request-idempote
 import { CALLER_SCOPE_TS, scopedOperation, CALLER_ROLES_TS, roleCheckedOperation } from './security.js';
 import { schedulerPath } from './scheduling.js';
 import { followUpRejectionNote, refundReferenceNote, savedMethodNote } from '@keel-system/keel-core/gen/rejection-notes';
-import { refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { currencyNote, notFoundSweepNote, refundSweepNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+
+/**
+ * Lo que la nota del handler dice de la tabla de monedas (currencyNote de keel-core), con los nombres de TypeScript. Vive
+ * aquí y no en payments.js, que importa este módulo: el ciclo revienta al cargar.
+ */
+export const CURRENCY_NOTE_NAMES = Object.freeze({
+  table: 'src/domain/payment/currencies.ts (Currencies)',
+  digits: 'Currencies.minorUnits(currency)',
+  fits: 'Currencies.fitsScale(amount, currency)',
+  absent: 'null',
+  platform: 'Intl, que discrepa en 25 monedas'
+});
 import { storedInNote } from '@keel-system/keel-core/gen/natural-key-guard';
 import { portPath as clientPortPath } from './http-clients.js';
 import { projectorPath, readerPath, replicaBatchFinder, replicas } from './projections.js';
@@ -562,6 +574,9 @@ function handlerNotes(model, operation) {
     authentication: 'PaymentMethodAuthenticationRequiredException',
     unavailable: 'PaymentGatewayUnavailableException'
   });
+  // La moneda y el importe (G5 de la evaluación de las corridas payment): la tabla del dominio, la misma en los cuatro.
+  const currency = currencyNote(model.payments, operation.name, CURRENCY_NOTE_NAMES);
+  if (currency) notes.push(currency);
   if (saving) notes.push(saving);
   // El barrido de pagos (G11 de la corrida payment de prueba-gelsa): el reclamo lo genera build en el puerto del registro.
   if (model.payments?.reconciliation?.sweep === operation.name) {
@@ -576,6 +591,8 @@ function handlerNotes(model, operation) {
     if (tracksRefundInFlight(model.payments)) {
       notes.push(refundSweepNote(model.payments, 'paymentReconciliation.consultRefund(reference, refundReference, gatewayPaymentId, alreadyRefunded)'));
     }
+    // El cobro que la pasarela no conoce (G3 de la evaluación de las corridas payment): con id, lo decide el handler.
+    notes.push(notFoundSweepNote(model.payments));
   }
   for (const code of operation.errors ?? []) {
     const error = operationError(model, operation.name, code);

@@ -211,6 +211,12 @@ const FIXTURE_SABOTAGES = {
   'payment-refund-key': [`${PAYMENT_DIR}/Stripe/StripePaymentGateway.cs`, 'GatewayKeys.Idempotency(reference, "refund:" + refundReference)', 'GatewayKeys.Idempotency(reference, "refund")'],
   'payment-5xx-pending': [`${PAYMENT_DIR}/Stripe/StripePaymentGateway.cs`, 'throw Unavailable("authorize", answer);', 'return GatewayOutcome.Of(GatewayStatus.Pending, request.Reference, null);'],
   'payment-rounding': [`${PAYMENT_DIR}/MoneyAmounts.cs`, 'if (decimal.Round(amount, digits, MidpointRounding.ToZero) != amount)', 'if (decimal.Round(amount, digits, MidpointRounding.ToZero) != amount && digits < 0)'],
+  // G5: la tabla del dominio deja de mirar la escala (cae LasMonedasDelDominioCumplenLosCasosDeKeelCore, en CU-2).
+  'payment-currency-fits': [
+    'payment-checkout/src/PaymentCheckout.Domain/Payment/Currencies.cs',
+    'MinorUnits(currency) is int digits && decimal.Round(amount, digits, MidpointRounding.ToZero) == amount;',
+    'MinorUnits(currency) is int digits && digits >= 0;'
+  ],
   'payment-window': [`${PAYMENT_DIR}/Stripe/StripeNoticeVerifier.cs`, '> settings.NoticeToleranceSeconds)', '> settings.NoticeToleranceSeconds * 1000L)'],
   // DSL 2.33 y G9 (inc. 6b de PLAN-CORRIDAS-GELSA.md): el resumen leído de otra ruta, y el 3DS al guardar tomado por un rechazo.
   'payment-saved-card': [`${PAYMENT_DIR}/Stripe/StripePaymentGateway.cs`, 'TextOrNull(At(saved, "card", "brand"))', 'TextOrNull(At(saved, "card", "last4"))'],

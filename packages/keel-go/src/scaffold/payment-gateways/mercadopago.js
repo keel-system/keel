@@ -7,6 +7,7 @@
 //   * x-signature: ts=…,v1=…: HMAC-SHA256 del MANIFIESTO `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`, no del cuerpo;
 //     un ts en milisegundos se normaliza a segundos, y se compara en tiempo constante (hmac.Equal).
 
+import { inDoubtFunction, inDoubtTests } from './in-doubt.js';
 import { REFUND_OUTCOME_CASES, REFUND_RESPONSE_CASES, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { alignRows, goString } from '../../lib/go-source.js';
 import { DEFAULT_SAVED_CARD, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
@@ -30,7 +31,7 @@ export function generate(model, infra) {
       path: `${infra.dir}/mercadopago.go`,
       content: packageFile(model, infra, {
         imports: ['cmp', 'context', 'crypto/hmac', 'crypto/sha256', 'encoding/hex', 'fmt', 'net/http', 'net/url', 'strconv', 'strings', 'time', 'internal/domain', 'internal/platform/wire'],
-        body: adapterBody(model) + verifierBody(model)
+        body: adapterBody(model) + inDoubtFunction('mercadopago') + verifierBody(model)
       })
     }
   ];
@@ -162,7 +163,7 @@ ${orderRows}
 	if err != nil {
 		return domain.GatewayOutcome{}, err
 	}
-	if answer.status >= 500 {
+	if mercadopagoInDoubt(answer) {
 		return domain.GatewayOutcome{}, unavailableAnswer("MercadoPago", "authorize", answer)
 	}
 	body, err := decodeObject(answer.text)
@@ -368,7 +369,7 @@ func (g *mercadopagoGateway) followUp(ctx context.Context, path string, body jso
 	if err != nil {
 		return domain.GatewayOutcome{}, err
 	}
-	if answer.status >= 500 {
+	if mercadopagoInDoubt(answer) {
 		return domain.GatewayOutcome{}, unavailableAnswer("MercadoPago", action, answer)
 	}
 	if answer.status >= 400 {
@@ -545,7 +546,7 @@ func (g *mercadopagoGateway) Refund(ctx context.Context, reference, refundRefere
 	if err != nil {
 		return domain.GatewayOutcome{}, err
 	}
-	if answer.status >= 500 {
+	if mercadopagoInDoubt(answer) {
 		return domain.GatewayOutcome{}, unavailableAnswer("MercadoPago", "refund", answer)
 	}
 	if answer.status >= 400 {
@@ -696,7 +697,7 @@ func TestAuthorizeSendsTheKeyOfTheReferenceAndTheMajorUnits(t *testing.T) {
 	}
 }
 
-${tracksRefundInFlight(model.payments) ? refundTestsGo(Boolean(model.payments.refund.amount)) : ''}func TestAServerErrorLeavesTheChargeInDoubtAndIsNotRetried(t *testing.T) {
+${tracksRefundInFlight(model.payments) ? refundTestsGo(Boolean(model.payments.refund.amount)) : ''}${inDoubtTests('mercadopago')}func TestAServerErrorLeavesTheChargeInDoubtAndIsNotRetried(t *testing.T) {
 	gateway, calls, _, _ := fakeMercadopago(t, http.StatusBadGateway, \`{}\`)
 	_, err := gateway.Authorize(t.Context(), charge(t, "12.50"))
 	var unavailable *domain.PaymentGatewayUnavailableError

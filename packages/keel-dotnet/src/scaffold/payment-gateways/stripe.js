@@ -11,6 +11,7 @@
 import { REFUND_OUTCOME_CASES, gatewayTranslation, refundIdempotencyKey, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { DEFAULT_SAVED_CARD, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 import { csFile, csString, located, namespaceOf } from '../render.js';
+import { inDoubtMethod, inDoubtTests } from './in-doubt.js';
 import { PAYMENT_GATEWAY_PORT, NOTICE_VERIFIER_PORT, paymentInfraNamespace, paymentNamespace, reasonMember, savedMethodCs } from '../payments.js';
 
 // La clave de la devolución (corrida payment-go): con `refund.reference`, una por devolución
@@ -80,7 +81,7 @@ function adapterBody(model) {
             form.Add(new("payment_method", request.Source.Value));
         }
         var answer = await Send("authorize", new GatewayRequest("POST", "/v1/payment_intents", GatewayJson.FormBody(form), Key(GatewayKeys.Idempotency(request.Reference, "authorize"))), cancellationToken);
-        if (answer.Status >= 500)
+        if (InDoubt(answer))
         {
             throw Unavailable("authorize", answer);
         }
@@ -126,7 +127,7 @@ function adapterBody(model) {
         // La referencia de ESTA devolución viaja en su metadata: es lo que permite encontrarla si la respuesta se pierde.
         form.Add(new($"metadata[{RefundReferenceKey}]", refundReference));` : ''}
         var answer = await Send("refund", new GatewayRequest("POST", "/v1/refunds", GatewayJson.FormBody(form), Key(${refundKeyCall(p)})), cancellationToken);
-        if (answer.Status >= 500)
+        if (InDoubt(answer))
         {
             throw Unavailable("refund", answer);
         }
@@ -277,7 +278,7 @@ ${methods.join('\n\n')}
     private async Task<GatewayOutcome> FollowUp(string path, List<KeyValuePair<string, string>> form, string reference, string gatewayPaymentId, string action, CancellationToken cancellationToken)
     {
         var answer = await Send(action, new GatewayRequest("POST", path, GatewayJson.FormBody(form), Key(GatewayKeys.Idempotency(reference, action))), cancellationToken);
-        if (answer.Status >= 500)
+        if (InDoubt(answer))
         {
             throw Unavailable(action, answer);
         }
@@ -350,7 +351,7 @@ ${tracksRefundInFlight(p)
 
     private static ${F} ReasonOf(JsonElement error) => Declines.TryGetValue(CodeOf(error), out var reason) ? reason : ${reasonMember(model, 'declined')};
 
-    private static string Upper(string? value) => (value ?? string.Empty).ToUpperInvariant();
+    private static string Upper(string? value) => (value ?? string.Empty).ToUpperInvariant();${inDoubtMethod('stripe')}
 
     private static PaymentGatewayUnavailableException Unavailable(string action, GatewayAnswer answer) =>
         new(string.Create(CultureInfo.InvariantCulture, $"{Gateway} no contestó a {action} (HTTP {answer.Status}): la acción queda en duda"));${
@@ -681,5 +682,7 @@ ${tracksRefundInFlight(p)
         var old = now - Settings.NoticeToleranceSeconds - 1;
         Assert.Throws<InvalidPaymentNoticeException>(() => Verifier().Verify(Signed(body, old, Hmac(string.Create(CultureInfo.InvariantCulture, $"{old}.{body}")))));
     }`);
+  // G4 de la evaluación de las corridas payment: lo que deja la acción en duda sin ser un 5xx.
+  cases.push(...inDoubtTests('stripe'));
   return { body: cases.join('\n'), usings: [] };
 }

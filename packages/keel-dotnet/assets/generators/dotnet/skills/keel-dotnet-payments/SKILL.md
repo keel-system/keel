@@ -100,8 +100,9 @@ mientras el aviso llega antes (envía el aviso sin esperar a la petición; el re
 - Un `Guid.NewGuid()` como clave de idempotencia.
 - Decidir un desenlace leyendo el cuerpo del aviso.
 - Reintentar una escritura a la pasarela tras un timeout o un 5xx.
-- `RegionInfo`/`CultureInfo` para saber los decimales de una moneda: usa `MoneyAmounts`, la tabla que comparten los
-  tres servidores del diseño.
+- `RegionInfo`/`CultureInfo`, o una tabla tuya, para saber si una moneda es vigente o cuántos decimales tiene: usa
+  `Currencies` (`src/<Raíz>.Domain/Payment/Currencies.cs`), la tabla del dominio que comparten los cuatro servidores del
+  diseño y que lee `MoneyAmounts`. Con ella decide el handler la moneda desconocida y los decimales de más.
 
 ## Referencias
 

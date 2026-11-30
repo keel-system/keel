@@ -96,6 +96,9 @@ de una transacción que después se deshace, la pasarela cobró y aquí no queda
 - Un `UUID.randomUUID()` como clave de idempotencia.
 - Decidir un desenlace leyendo el cuerpo del aviso.
 - Reintentar una escritura a la pasarela tras un timeout o un 5xx.
+- `java.util.Currency`, o una tabla tuya, para saber si una moneda es vigente o cuántos decimales tiene: el JDK acepta
+  monedas retiradas y no conoce UYW. Usa `Currencies` (`domain.payment`), la tabla del dominio que comparten los cuatro
+  servidores del diseño y que lee `MoneyAmounts`.
 
 ## Referencias
 

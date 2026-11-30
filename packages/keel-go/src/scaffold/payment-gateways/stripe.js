@@ -8,6 +8,7 @@
 //   * Stripe-Signature: t=…,v1=…[,v1=…]: HMAC-SHA256 de `${t}.${cuerpo}`; solo cuenta v1, puede haber varias durante la
 //     rotación del secreto, y se compara en tiempo constante (hmac.Equal).
 
+import { inDoubtFunction, inDoubtTests } from './in-doubt.js';
 import { REFUND_OUTCOME_CASES, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { goString } from '../../lib/go-source.js';
 import { DEFAULT_SAVED_CARD, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
@@ -32,7 +33,7 @@ export function generate(model, infra) {
       path: `${infra.dir}/stripe.go`,
       content: packageFile(model, infra, {
         imports: ['cmp', 'context', 'crypto/hmac', 'crypto/sha256', 'encoding/hex', 'net/http', 'net/url', 'strconv', 'strings', 'time', 'internal/domain', 'internal/platform/wire'],
-        body: adapterBody(model) + verifierBody(model)
+        body: adapterBody(model) + inDoubtFunction('stripe') + verifierBody(model)
       })
     }
   ];
@@ -126,7 +127,7 @@ func (g *stripeGateway) Authorize(ctx context.Context, request domain.ChargeRequ
 	if err != nil {
 		return domain.GatewayOutcome{}, err
 	}
-	if answer.status >= 500 {
+	if stripeInDoubt(answer) {
 		return domain.GatewayOutcome{}, unavailableAnswer("Stripe", "authorize", answer)
 	}
 	body, err := decodeObject(answer.text)
@@ -162,7 +163,7 @@ func (g *stripeGateway) Refund(ctx context.Context, reference${refundReferencePa
 	if err != nil {
 		return domain.GatewayOutcome{}, err
 	}
-	if answer.status >= 500 {
+	if stripeInDoubt(answer) {
 		return domain.GatewayOutcome{}, unavailableAnswer("Stripe", "refund", answer)
 	}
 	if answer.status >= 400 {
@@ -325,7 +326,7 @@ func (g *stripeGateway) followUp(ctx context.Context, path string, form *formBod
 	if err != nil {
 		return domain.GatewayOutcome{}, err
 	}
-	if answer.status >= 500 {
+	if stripeInDoubt(answer) {
 		return domain.GatewayOutcome{}, unavailableAnswer("Stripe", action, answer)
 	}
 	if answer.status >= 400 {
@@ -587,7 +588,7 @@ func TestAuthorizeSendsTheKeyOfTheReferenceAndTheMinorUnits(t *testing.T) {
 	}
 }
 
-${tracksRefundInFlight(model.payments) ? refundTestsGo() : ''}func TestAServerErrorLeavesTheChargeInDoubtAndIsNotRetried(t *testing.T) {
+${tracksRefundInFlight(model.payments) ? refundTestsGo() : ''}${inDoubtTests('stripe')}func TestAServerErrorLeavesTheChargeInDoubtAndIsNotRetried(t *testing.T) {
 	gateway, calls, _, _ := fakeStripe(t, http.StatusServiceUnavailable, \`{}\`)
 	_, err := gateway.Authorize(t.Context(), charge(t, "12.50"))
 	var unavailable *domain.PaymentGatewayUnavailableError

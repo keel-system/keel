@@ -92,7 +92,8 @@ test('payments.yaml es el de keel-nest y dice lo mismo que el de keel-spring en 
 
 test('la tabla de monedas, la clave de idempotencia y los rechazos son los de keel-core', () => {
   const { files, model } = plans.get('stripe');
-  const money = content(files, '/Payment/MoneyAmounts.cs');
+  const money = content(files, '/Payment/Currencies.cs');
+  assert.doesNotMatch(content(files, '/Payment/MoneyAmounts.cs'), /\["EUR"\]/, 'MoneyAmounts lee la tabla del dominio (G5), no tiene otra');
   const emitted = Object.fromEntries([...money.matchAll(/\["([A-Z]{3})"\] = (\d)/g)].map((match) => [match[1], Number(match[2])]));
   assert.deepEqual(emitted, { ...CURRENCY_MINOR_UNITS });
   assert.equal(emitted.IQD, 3, 'IQD tiene tres decimales');

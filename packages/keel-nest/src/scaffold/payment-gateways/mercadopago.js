@@ -10,6 +10,7 @@
 // Lo marcado VERIFICAR EN SANDBOX es lo que la matriz declara `unverified`: build lo genera con la lectura más
 // probable, avisando.
 
+import { inDoubtFunction } from './in-doubt.js';
 import { gatewayTranslation, paymentIdempotencyKey, refundTranslation, savedMethodIdempotencyKey, SAVED_METHOD_SEPARATOR, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { DIRS, classPath, tsModule, tsString } from '../render.js';
 import { savedMethodTsHelpers } from '../payments.js';
@@ -91,7 +92,7 @@ function adapterTs(model) {
       paymentMethod['token'] = request.source.value;
     }
     const answer = await this.send('authorize', { method: 'POST', path: '/v1/orders', body: jsonBody(order), idempotency: this.key(idempotencyKey(request.reference, 'authorize')) });
-    if (answer.status >= 500) throw unavailable('authorize', answer);
+    if (inDoubt(answer)) throw unavailable('authorize', answer);
     // Un 4xx al crear la order: el token o el medio no sirven.
     if (answer.status >= 400) return GatewayOutcome.failed(request.reference, null, reasonOf(json(answer.text)));
     return this.outcomeOf(json(answer.text), request.reference);
@@ -137,7 +138,7 @@ function adapterTs(model) {
     }` : ''}
     const known = new Set(refundsOf(before).map((refund) => text(refund['id']) ?? ''));
     const answer = await this.send('refund', { method: 'POST', path: \`/v1/orders/\${encodeURIComponent(gatewayPaymentId)}/refund\`, body: jsonBody(body), idempotency: this.key(${refundKeyCall(p)}) });
-    if (answer.status >= 500) throw unavailable('refund', answer);
+    if (inDoubt(answer)) throw unavailable('refund', answer);
     // Rechazada: se pregunta el estado real, que con devoluciones es el cobro capturado.
     if (answer.status >= 400) return this.status(reference, gatewayPaymentId);
     return refundResponse(json(answer.text), known, reference, gatewayPaymentId);
@@ -283,7 +284,7 @@ ${methods.join('\n\n')}
   /** Captura, anulación y devolución: si MercadoPago la rechaza, se devuelve el estado real de la order. */
   private async followUp(path: string, body: Json, reference: string, gatewayPaymentId: string, action: string, key: string = idempotencyKey(reference, action)): Promise<GatewayOutcome> {
     const answer = await this.send(action, { method: 'POST', path, body: jsonBody(body), idempotency: this.key(key) });
-    if (answer.status >= 500) throw unavailable(action, answer);
+    if (inDoubt(answer)) throw unavailable(action, answer);
     if (answer.status >= 400) return this.status(reference, gatewayPaymentId);
     return this.outcomeOf(json(answer.text), reference);
   }
@@ -404,6 +405,7 @@ function requiredCurrency(currency: string | null): string {
   if (currency == null) throw new Error('Un importe parcial necesita la moneda del cobro');
   return currency;
 }
+${inDoubtFunction('mercadopago')}
 
 function unavailable(action: string, answer: GatewayAnswer): PaymentGatewayUnavailableException {
   return new PaymentGatewayUnavailableException(\`MercadoPago no contestó a \${action} (HTTP \${answer.status}): la acción queda en duda\`);

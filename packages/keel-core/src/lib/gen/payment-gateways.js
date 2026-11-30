@@ -451,39 +451,156 @@ export function refundSweepNote(payments, call) {
   );
 }
 
+// ─── Una respuesta que NO es la pasarela diciendo que no (G4, evaluación de las corridas payment, 2026-11-30) ────
+//
+// Los ocho adaptadores tomaban cualquier 4xx por la respuesta de la pasarela sobre la tarjeta o sobre la acción: un
+// cobro con un 401 (las credenciales del comercio mal puestas), un 429 (límite de peticiones) o un 409 de Stripe (otra
+// petición con la misma clave de idempotencia en curso) acababa en failed/declined, que es terminal, y una devolución
+// en «rechazada». Ninguna de las tres es una respuesta del emisor: la acción puede haberse hecho o no, y la resuelve el
+// barrido, como un 5xx. `statuses`: los status que siempre dejan la acción en duda. `codes`: status → los códigos de
+// error que la dejan en duda con ESE status (los demás con ese status son respuestas: MercadoPago contesta con 409 los
+// conflictos de estado del negocio —`cannot_capture_order`, `order_already_refunded`— y con el mismo status el «otra
+// petición en curso, repite»). El código se lee de `errors[0].code` (Orders) o de `error` (la API clásica).
+//
+//   - Stripe (docs.stripe.com/api/errors): 401 sin clave válida, 403 la clave no tiene permiso, 409 conflicto con
+//     otra petición (la misma clave de idempotencia), 424 falló una dependencia externa, 429 demasiadas peticiones.
+//   - MercadoPago (API de Orders): 401 token inválido o sin permiso, 429 cuota agotada; 409 solo con
+//     `idempotency_key_already_used`, `refund_in_progress` y `movement_operations_pending` («espera y repite»).
+
+export const IN_DOUBT_ANSWERS = Object.freeze({
+  stripe: Object.freeze({ statuses: Object.freeze([401, 403, 409, 424, 429]), codes: Object.freeze({}) }),
+  mercadopago: Object.freeze({
+    statuses: Object.freeze([401, 429]),
+    codes: Object.freeze({ 409: Object.freeze(['idempotency_key_already_used', 'refund_in_progress', 'movement_operations_pending']) })
+  })
+});
+
+export function inDoubtAnswers(gatewayId) {
+  const answers = IN_DOUBT_ANSWERS[gatewayId];
+  if (!answers) throw new Error(`payment-gateways: la pasarela '${gatewayId}' no dice qué respuestas dejan la acción en duda`);
+  return answers;
+}
+
+/** El código de error de un cuerpo de respuesta de la pasarela, o '' (la misma lectura que hacen los adaptadores). */
+export function gatewayErrorCode(body) {
+  let parsed;
+  try {
+    parsed = typeof body === 'string' ? JSON.parse(body) : body;
+  } catch {
+    return '';
+  }
+  const first = Array.isArray(parsed?.errors) ? parsed.errors[0] : null;
+  const code = first?.code ?? parsed?.error;
+  return typeof code === 'string' ? code : '';
+}
+
+/**
+ * La referencia ejecutable: ¿la respuesta con este status y este cuerpo deja la acción EN DUDA (como un 5xx o un corte)
+ * en vez de ser la respuesta de la pasarela? Lo que devuelve false sigue el camino de siempre (rechazo traducido,
+ * estado real consultado).
+ */
+export function isInDoubtAnswer(gatewayId, status, body) {
+  if (status >= 500) return true;
+  const answers = inDoubtAnswers(gatewayId);
+  if (answers.statuses.includes(status)) return true;
+  const codes = answers.codes[status];
+  return Boolean(codes && codes.includes(gatewayErrorCode(body)));
+}
+
+/** Los casos que ejecutan las redes de los cuatro generadores contra el adaptador al pedir un cobro (`authorize`). */
+export const IN_DOUBT_CASES = Object.freeze([
+  { id: 'ID-1', gateway: 'stripe', status: 401, body: { error: { type: 'invalid_request_error', message: 'Invalid API Key provided' } }, inDoubt: true, why: 'las credenciales del comercio, no la tarjeta' },
+  { id: 'ID-2', gateway: 'stripe', status: 429, body: { error: { type: 'rate_limit_error', code: 'rate_limit' } }, inDoubt: true, why: 'demasiadas peticiones: hay que repetir' },
+  { id: 'ID-3', gateway: 'stripe', status: 409, body: { error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used for the same request' } }, inDoubt: true, why: 'otra petición con la misma clave' },
+  { id: 'ID-4', gateway: 'mercadopago', status: 401, body: { errors: [{ code: 'unauthorized', message: 'invalid access token' }] }, inDoubt: true, why: 'el token del comercio' },
+  { id: 'ID-5', gateway: 'mercadopago', status: 429, body: { errors: [{ code: 'usage_quota_exceeded' }] }, inDoubt: true, why: 'la cuota de peticiones' },
+  { id: 'ID-6', gateway: 'mercadopago', status: 409, body: { errors: [{ code: 'idempotency_key_already_used' }] }, inDoubt: true, why: 'otra petición con la misma clave' },
+  // El control: un 409 de MercadoPago que ES una respuesta (el estado del negocio no lo permite) sigue siéndolo.
+  { id: 'ID-7', gateway: 'mercadopago', status: 409, body: { errors: [{ code: 'cannot_capture_order' }] }, inDoubt: false, why: 'un conflicto de estado del negocio es una respuesta' }
+]);
+
+/** Los casos de una pasarela. */
+export function inDoubtCasesFor(gatewayId) {
+  return IN_DOUBT_CASES.filter((entry) => entry.gateway === gatewayId);
+}
+
+// ─── Un cobro que la pasarela no conoce (G3, corrida payment-dotnet, 2026-11-28) ─────────────────────────────────────
+//
+// `PaymentReconciliation.consult` daba por fallido (notReceived) cualquier cobro que la pasarela dijera no conocer,
+// estuviera en el estado que estuviera. El diseño (la regla del barrido y REV-PAYMENTS-RECONCILE-INFLIGHT-NOTFOUND) lo
+// limita a la petición que no llegó nunca: un cobro en vuelo de una acción de seguimiento (capturing, canceling,
+// refunding) ya existía en la pasarela. La consulta no conoce el estado del cobro, pero sí si tiene el id de la
+// pasarela: sin él, la petición no llegó y es notReceived; con él, consult devuelve NOT_FOUND SIN aplicar nada y lo
+// decide el handler con su regla (notFoundSweepNote).
+
+/** La referencia ejecutable: ¿consult aplica notReceived ante un NOT_FOUND? Solo sin id de la pasarela. */
+export function notFoundAppliesNotReceived(gatewayPaymentId) {
+  return gatewayPaymentId === null || gatewayPaymentId === undefined || gatewayPaymentId === '';
+}
+
+export const NOT_FOUND_CASES = Object.freeze([
+  { id: 'NF-1', gatewayPaymentId: null, appliesNotReceived: true, why: 'la petición no llegó nunca a la pasarela' },
+  { id: 'NF-2', gatewayPaymentId: 'pi_known', appliesNotReceived: false, why: 'la pasarela lo conoció: lo decide la regla del barrido' }
+]);
+
+/** La nota del handler del barrido sobre un NOT_FOUND con id, con los estados del diseño. */
+export function notFoundSweepNote(payments) {
+  const followUps = ['capture', 'void', 'refund'].map((action) => payments[action]?.inFlight).filter(Boolean);
+  const record = payments.record?.gatewayRef ?? 'gatewayPaymentId';
+  return (
+    'NOT_FOUND: consult solo da el cobro por fallido (notReceived) cuando no tiene ' + record + ', porque entonces la ' +
+    'petición no llegó nunca a la pasarela. Si lo tiene, la pasarela lo conoció y ahora no lo encuentra: consult no aplica ' +
+    'nada y lo decides aquí con las reglas del barrido. ' +
+    (followUps.length > 0
+      ? `En ${followUps.join(', ')} la acción no llegó a la pasarela: el cobro vuelve al estado del que salió, como una acción rechazada. `
+      : '') +
+    'En pending se da por fallido con notReceived, como dice el diseño. En los demás estados, si ninguna regla lo dice, el ' +
+    'cobro se queda como está para la siguiente pasada: no se da por fallido a ciegas un cobro que la pasarela conoció.'
+  );
+}
+
 export function gatewayTranslation(gatewayId) {
   const translation = GATEWAY_TRANSLATIONS[gatewayId];
   if (!translation) throw new Error(`payment-gateways: la pasarela '${gatewayId}' no tiene traducción`);
   return translation;
 }
 
-// ─── Las unidades menores de cada moneda ─────────────────────────────────────
+// ─── Las monedas: la tabla del DOMINIO (G5, evaluación de las corridas payment, 2026-11-30) ───────────────────────────
 //
-// Cuántos decimales tiene la unidad menor de cada moneda ISO 4217: 12.50 EUR son 1250 céntimos y
-// 12.500 IQD son 12500 fils. Es la tabla de `java.util.Currency` (JDK 21), y keel-spring la usa a
-// través del JDK; payment-check comprueba en cada pasada que el JDK sigue diciendo lo mismo que esta
-// tabla. Un generador que no corre sobre el JDK la emite TAL CUAL en vez de preguntarle a su
-// plataforma: `Intl` de JavaScript (CLDR) discrepa en 25 monedas, IQD entre ellas (0 decimales en
-// vez de 3), y con él un cobro de 12.500 IQD saldría como 13 en la unidad de la pasarela.
+// Los decimales de la unidad menor de cada moneda VIGENTE de ISO 4217: 12.50 EUR son 1250 céntimos y 12.500 IQD son
+// 12500 fils. Es la List One de ISO 4217 (la publicada el `CURRENCY_TABLE_PUBLISHED`) sin las trece entradas que no
+// tienen unidad menor (metales, DEG, códigos de prueba: XAU, XDR, XTS, XXX…), que no se cobran.
 //
-// Una moneda que no está aquí no se cobra: el adaptador lo rechaza, como el JDK.
+// Hasta G5 era la tabla entera del JDK (218 códigos): mezclaba 53 monedas retiradas (ESP, DEM, VEF…) y no tenía UYW. El
+// diseño pide «código vigente de ISO 4217» (CURRENCY_UNKNOWN) y que el importe no tenga más decimales que los de la
+// moneda (AMOUNT_SCALE_INVALID), y las dos cosas se deciden en el DOMINIO, adonde no llegaba ninguna tabla: los cuatro
+// agentes escribieron la suya (keel-spring con java.util.Currency, que acepta ESP; keel-dotnet con 158 códigos). Ahora
+// los cuatro generadores la emiten en el dominio (`Currencies`, en el paquete de los pagos) y el `MoneyAmounts` de
+// infraestructura la lee: una sola tabla por servidor, y la misma en los cuatro.
+//
+// Tabla y no plataforma: `Intl` de JavaScript (CLDR) discrepa en 25 monedas, IQD entre ellas (0 decimales en vez de 3),
+// y con él un cobro de 12.500 IQD saldría como 13 en la unidad de la pasarela; el JDK no tiene UYW. payment-check compara
+// en cada pasada el JDK con esta tabla, con `JDK_MISSING_CURRENCIES` como única diferencia admitida.
+//
+// Una moneda que no está aquí no se cobra: el dominio la rechaza y el adaptador también.
+
+/** La fecha de publicación de la List One de ISO 4217 de la que sale la tabla. */
+export const CURRENCY_TABLE_PUBLISHED = '2026-09-17';
 
 const MINOR_UNIT_EXCEPTIONS = {
-  0: 'ADP BEF BIF BYB BYR CLP DJF ESP GNF GRD ISK ITL JPY KMF KRW LUF MGF PTE PYG ROL RWF TPE TRL UGX UYI VND VUV XAF XOF XPF',
+  0: 'BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF',
   3: 'BHD IQD JOD KWD LYD OMR TND',
-  4: 'CLF'
+  4: 'CLF UYW'
 };
 
 const TWO_DIGIT_CURRENCIES =
-  'AED AFA AFN ALL AMD ANG AOA ARS ATS AUD AWG AYM AZM AZN BAM BBD BDT BGL BGN BMD BND BOB BOV BRL BSD BTN BWP ' +
-  'BYN BZD CAD CDF CHE CHF CHW CNY COP COU CRC CSD CUC CUP CVE CYP CZK DEM DKK DOP DZD EEK EGP ERN ETB EUR FIM FJD ' +
-  'FKP FRF GBP GEL GHC GHS GIP GMD GTQ GWP GYD HKD HNL HRK HTG HUF IDR IEP ILS INR IRR JMD KES KGS KHR KPW KYD KZT ' +
-  'LAK LBP LKR LRD LSL LTL LVL MAD MDL MGA MKD MMK MNT MOP MRO MRU MTL MUR MVR MWK MXN MXV MYR MZM MZN NAD NGN NIO ' +
-  'NLG NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR RON RSD RUB RUR SAR SBD SCR SDD SDG SEK SGD SHP SIT SKK SLE SLL SOS ' +
-  'SRD SRG SSP STD STN SVC SYP SZL THB TJS TMM TMT TOP TRY TTD TWD TZS UAH USD USN USS UYU UZS VEB VED VEF VES WST ' +
-  'XAD XCD XCG YER YUM ZAR ZMK ZMW ZWD ZWG ZWL ZWN ZWR';
+  'AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE CHF CHW CNY COP ' +
+  'COU CRC CUP CVE CZK DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GTQ GYD HKD HNL HTG HUF IDR ILS INR IRR ' +
+  'JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN ' +
+  'NIO NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR RON RSD RUB SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL ' +
+  'THB TJS TMT TOP TRY TTD TWD TZS UAH USD USN UYU UZS VED VES WST XAD XCD XCG YER ZAR ZMW ZWG';
 
-/** Código ISO 4217 → decimales de su unidad menor. Ordenado por código. */
+/** Código ISO 4217 vigente → decimales de su unidad menor. Ordenado por código. */
 export const CURRENCY_MINOR_UNITS = Object.freeze(
   Object.fromEntries(
     [
@@ -492,3 +609,75 @@ export const CURRENCY_MINOR_UNITS = Object.freeze(
     ].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
   )
 );
+
+/** Las vigentes que el JDK no conoce: la única diferencia con `java.util.Currency` que admite payment-check. */
+export const JDK_MISSING_CURRENCIES = Object.freeze(['UYW']);
+
+/**
+ * La referencia ejecutable de `Currencies.minorUnits`: los decimales de la moneda, o null si no es un código vigente
+ * (CURRENCY_UNKNOWN). El código se compara tal cual: «eur» no es EUR.
+ */
+export function currencyDigits(code) {
+  return typeof code === 'string' && Object.hasOwn(CURRENCY_MINOR_UNITS, code) ? CURRENCY_MINOR_UNITS[code] : null;
+}
+
+/**
+ * La referencia ejecutable de `Currencies.fitsScale`: ¿el importe (su texto decimal) se escribe en la moneda SIN
+ * redondear? Los ceros a la derecha no cuentan (12.500 EUR son 12.50), que es lo que hace `MoneyAmounts` al convertir:
+ * lo que no cabe es lo que habría que redondear (AMOUNT_SCALE_INVALID). Una moneda que no es vigente no admite ninguno.
+ */
+export function amountFitsCurrency(amount, code) {
+  const digits = currencyDigits(code);
+  if (digits === null) return false;
+  const [, fraction = ''] = String(amount).split('.');
+  return fraction.replace(/0+$/, '').length <= digits;
+}
+
+/** Los casos que ejecutan las redes de los cuatro generadores contra su `Currencies` emitido. */
+export const CURRENCY_CASES = Object.freeze([
+  { id: 'CU-1', currency: 'EUR', amount: '12.50', digits: 2, fits: true, why: 'dos decimales en una moneda de dos' },
+  { id: 'CU-2', currency: 'EUR', amount: '12.505', digits: 2, fits: false, why: 'habría que redondear el tercer decimal' },
+  { id: 'CU-3', currency: 'EUR', amount: '12.500', digits: 2, fits: true, why: 'los ceros a la derecha no cuentan' },
+  { id: 'CU-4', currency: 'JPY', amount: '1250', digits: 0, fits: true, why: 'una moneda sin decimales' },
+  { id: 'CU-5', currency: 'JPY', amount: '12.5', digits: 0, fits: false, why: 'un decimal en una moneda sin ninguno' },
+  { id: 'CU-6', currency: 'IQD', amount: '12.500', digits: 3, fits: true, why: 'tres decimales (Intl diría cero)' },
+  { id: 'CU-7', currency: 'UYW', amount: '1.2345', digits: 4, fits: true, why: 'vigente con cuatro decimales, aunque el JDK no la tenga' },
+  { id: 'CU-8', currency: 'ESP', amount: '10', digits: null, fits: false, why: 'retirada: el JDK la conoce, ISO 4217 ya no' },
+  { id: 'CU-9', currency: 'XAU', amount: '1', digits: null, fits: false, why: 'vigente pero sin unidad menor: no se cobra' },
+  { id: 'CU-10', currency: 'eur', amount: '1', digits: null, fits: false, why: 'el código se compara tal cual' }
+]);
+
+/**
+ * La nota del handler sobre la moneda y el importe, o null si la operación no cobra ni mueve un importe de la capa
+ * payments. Neutral: la escriben igual los cuatro generadores, con sus nombres en `names`
+ * ({ table: dónde está la clase, digits: la llamada que da los decimales, fits: la que dice si cabe, absent: lo que
+ * devuelve `digits` con una moneda que no es vigente, platform: lo que NO hay que usar en ese lenguaje }).
+ */
+export function currencyNote(payments, operationName, names) {
+  if (!payments) return null;
+  const lines = [];
+  if (payments.charge?.operation === operationName) {
+    const currency = payments.charge.currency ?? {};
+    const source = currency.input
+      ? `la moneda es el campo ${currency.input} del mensaje`
+      : currency.parameter
+        ? `la moneda es el parámetro de despliegue ${currency.parameter} (service.parameters)`
+        : 'la moneda es la que declare la capa';
+    lines.push(`${source}; el importe, ${payments.charge.amount ?? 'el de la capa'}`);
+  }
+  for (const action of ['capture', 'refund']) {
+    const spec = payments[action];
+    if (spec?.operation === operationName && spec.amount) {
+      lines.push(`el importe es el campo ${spec.amount} del mensaje, en la moneda del cobro guardado`);
+    }
+  }
+  if (lines.length === 0) return null;
+  return (
+    `MONEDA E IMPORTE: ${lines.join('; ')}. La tabla de las monedas vigentes de ISO 4217 está en ${names.table}: ` +
+    `${names.digits} da los decimales de la moneda (${names.absent} si no es vigente) y ${names.fits} dice si el importe ` +
+    'se escribe en ella sin redondear (los ceros a la derecha no cuentan). Compruébalo ANTES de llamar a la pasarela, con ' +
+    `los errores que el diseño declare para la moneda desconocida y para los decimales de más. No escribas otra tabla ni le ` +
+    `preguntes a la plataforma (${names.platform}): el MoneyAmounts que convierte el importe para la pasarela lee esta ` +
+    'misma, y una moneda que el dominio aceptara y él no rompería el cobro después de registrarlo.'
+  );
+}
