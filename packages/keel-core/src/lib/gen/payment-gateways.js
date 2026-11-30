@@ -552,7 +552,10 @@ export function notFoundSweepNote(payments) {
     'petición no llegó nunca a la pasarela. Si lo tiene, la pasarela lo conoció y ahora no lo encuentra: consult no aplica ' +
     'nada y lo decides aquí con las reglas del barrido. ' +
     (followUps.length > 0
-      ? `En ${followUps.join(', ')} la acción no llegó a la pasarela: el cobro vuelve al estado del que salió, como una acción rechazada. `
+      ? `En ${followUps.join(', ')} la pasarela ya le dio ${record}: que no lo conozca NO es que no recibiera la acción en ` +
+        'vuelo (eso lo contesta conociendo el cobro, y es un desenlace que lo devuelve a su origen como un rechazo). Qué ' +
+        'se hace con un cobro en vuelo que la pasarela no conoce lo dice la regla del barrido del diseño ' +
+        '(REV-PAYMENTS-RECONCILE-INFLIGHT-NOTFOUND); no lo devuelvas a su origen por tu cuenta. '
       : '') +
     'En pending se da por fallido con notReceived, como dice el diseño. En los demás estados, si ninguna regla lo dice, el ' +
     'cobro se queda como está para la siguiente pasada: no se da por fallido a ciegas un cobro que la pasarela conoció.'

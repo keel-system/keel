@@ -273,7 +273,11 @@ test('G3: consult solo da por fallido (notReceived) lo que no tiene id de la pas
   for (const entry of NOT_FOUND_CASES) assert.equal(notFoundAppliesNotReceived(entry.gatewayPaymentId), entry.appliesNotReceived, entry.id);
   const payments = { record: { gatewayRef: 'gatewayPaymentId' }, capture: { inFlight: 'capturing' }, void: { inFlight: 'canceling' }, refund: { inFlight: 'refunding' } };
   const note = notFoundSweepNote(payments);
-  assert.match(note, /En capturing, canceling, refunding la acción no llegó a la pasarela: el cobro vuelve al estado del que salió/);
+  // Corrida payment-spring (2026-11-30): la nota decía que el cobro en vuelo que la pasarela no conoce «vuelve al estado
+  // del que salió», contra el diseño (una anomalía que no cambia). Eso lo decide la regla del barrido, no la nota.
+  assert.match(note, /En capturing, canceling, refunding la pasarela ya le dio gatewayPaymentId: que no lo conozca NO es que no recibiera la acción/);
+  assert.match(note, /REV-PAYMENTS-RECONCILE-INFLIGHT-NOTFOUND/);
+  assert.doesNotMatch(note, /vuelve al estado del que salió/);
   assert.match(note, /cuando no tiene gatewayPaymentId/);
 });
 
