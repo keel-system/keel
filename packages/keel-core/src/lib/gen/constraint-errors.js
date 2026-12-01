@@ -10,7 +10,7 @@
 // filtro de errores.
 
 import { FRAMEWORK_ERRORS, conditionalUniquenessToken } from '../framework-errors.js';
-import { declaredErrorFor, declaredUniquenessErrorFor, declaredReferenceError, errorByCode } from './declared-errors.js';
+import { declaredErrorFor, declaredUniquenessErrorFor, declaredReferenceError, errorByCode, operationError } from './declared-errors.js';
 import { uniqueConstraints, crossAggregateForeignKeys } from './relational.js';
 import { screamingSnake } from './naming.js';
 
@@ -45,7 +45,7 @@ export function constraintErrors(model) {
     // Si el diseño NOMBRA el error (DSL 2.16: `naturalKeyError`, `indexes[].error`), manda él sobre
     // toda deducción —por los campos, por la condición o por la colección—, y deja de ser una
     // carrera: decir qué significa el choque es justo decidir que es un error del cliente.
-    const named = constraint.error ? errorByCode(model, constraint.error) : null;
+    const named = constraint.error ? namedConstraintError(model, constraint) : null;
     if (named) return { ...constraint, conditional: Boolean(constraint.when), raceOnly: null, declared: named, named: true };
     // Unicidad CONDICIONADA (`indexes[].when`): no dice «ya existe uno con esos campos» sino «ya
     // hay uno en ese estado», así que ni su familia ni su mensaje salen de los campos. El code se
@@ -80,6 +80,27 @@ export function constraintErrors(model) {
     .map((fk) => ({ constraint: fk.name, entity: fk.refEntity, fields: [fk.column], reference: fk, declared: fk.declared }));
 
   return [...resolved, ...references].map((entry) => ({ ...entry, message: messageOf(entry), code: codeOf(entry) }));
+}
+
+/**
+ * El error que una constraint NOMBRA (`indexes[].error`, `naturalKeyError`), con el `http` y el `when` de las operaciones
+ * que escriben la raíz de su entidad. Un mismo `code` puede declararse con otro `when` en otra operación, y `errorByCode`
+ * devuelve el de la PRIMERA del servicio: la unicidad del medio preferente del Wallet respondía «El cobro cambió mientras
+ * se procesaba la petición», el `when` de capturePayment, cuando las tres operaciones que escriben Wallet declaran
+ * «El Wallet cambió…» (corrida payment-dotnet, 2026-11-30, G14). Si ninguna operación de esa raíz lo declara, el primero
+ * del servicio, como antes.
+ */
+function namedConstraintError(model, constraint) {
+  const error = errorByCode(model, constraint.error);
+  if (!error) return null;
+  // Los servicios se agrupan por la entidad que escriben, que puede ser una interna (PaymentMethod) de la misma raíz.
+  const rootOf = (name) => (model.entities ?? []).find((candidate) => candidate.name === name)?.rootEntity ?? name;
+  const root = rootOf(constraint.entity);
+  const writer = (model.services ?? [])
+    .filter((service) => rootOf(service.entity) === root)
+    .flatMap((service) => service.operations)
+    .find((operation) => error.whenByOperation?.has(operation.name));
+  return writer ? operationError(model, writer.name, constraint.error) : error;
 }
 
 function messageOf({ entity, fields, declared, raceOnly, conditional, when, description, reference, named }) {
