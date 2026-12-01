@@ -11,7 +11,7 @@
 // Support/HttpStub.cs, y lo ejecuta contra un WireMock real con el adaptador emitido. Los dos helpers que MANDAN el aviso
 // necesitan el Post del flujo, así que van en FlowTest.cs (`paymentNoticeMembers`).
 
-import { DEFAULT_SAVED_CARD, REFUND_KEY_MARKER, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 /** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
 const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
 
@@ -73,6 +73,13 @@ function harnessBody(model) {
   const routes = Object.entries(probes.calls)
     .map(([call, route]) => `        [GatewayCall.${callMember(call)}] = (${csString(route.method)}, ${csString(route.path)}),`)
     .join('\n');
+  // gatewayFails (G13): a qué apunta cada llamada de un cobro, los 4xx que dejan la acción en duda y el cuerpo de cada uno.
+  const failTargets = Object.entries(GATEWAY_FAILS_TARGETS[gateway.id])
+    .map(([call, target]) => `        [GatewayCall.${callMember(call)}] = ${csString(target)},`)
+    .join('\n');
+  const failStatuses = gatewayFailsStatuses(gateway.id);
+  const failBodies = [...failStatuses.map((status) => `        ${status} => ${csString(JSON.stringify(gatewayFailsBody(gateway.id, status)))},`), `        _ => ${csString(JSON.stringify(gatewayFailsBody(gateway.id, 500)))},`].join('\n');
+  const failMessage = gatewayFailsMessage(gateway.id, 0).split(' 0 ');
   const tracks = tracksRefundInFlight(model.payments);
   const specific = gateway.id === 'stripe' ? stripeSpecific(probes, tracks) : mercadopagoSpecific(probes, tracks);
   // La respuesta de guardar con el resumen en las rutas que lee el adaptador (keel-core: savedCardResponse), la MISMA que
@@ -128,6 +135,14 @@ public abstract partial class FlowTest
 
     /// <summary>La pasarela no contesta a esa llamada: corta la conexión. La acción queda EN DUDA.</summary>
     protected static Task GatewayDoesNotAnswer(GatewayCall call) => PaymentGatewayHarness.DoesNotAnswer(call);
+
+    /// <summary>
+    /// La pasarela FALLA a esa llamada del cobro de esa referencia con ese status: un 5xx, o un 4xx que la pasarela usa para
+    /// «no se sabe» (${failStatuses.join(', ')}), sin código de rechazo de negocio. La acción queda EN DUDA, como con
+    /// <c>GatewayDoesNotAnswer</c>, pero con respuesta. Un status que la pasarela usa como respuesta (un 400, un 402) lanza: para
+    /// un rechazo, <c>GatewayRejects</c> o <c>GatewayDeclines</c>. Vale para Charge, Capture, Cancel, Refund, Status y Search.
+    /// </summary>
+    protected static Task GatewayFails(GatewayCall call, string reference, int status) => PaymentGatewayHarness.Fails(call, reference, status);
 
     /// <summary>
     /// Lo que responde la pasarela cuando se le pregunta por el cobro de esa referencia, por su id y por la referencia. Con
@@ -257,6 +272,42 @@ ${routes}
         var (method, path) = Routes[call];
         return HttpStubHarness.MappingAsync(method, path, StubResponse.ConnectionFault());
     }
+
+    // gatewayFails (G13): cómo apunta el doble cada llamada a UN cobro (keel-core: GATEWAY_FAILS_TARGETS).
+    private static readonly Dictionary<GatewayCall, string> FailTargets = new()
+    {
+${failTargets}
+    };
+
+    // Los 4xx que dejan la acción en duda con esta pasarela (keel-core: IN_DOUBT_ANSWERS).
+    private static readonly HashSet<int> InDoubtStatuses = [${failStatuses.join(', ')}];
+
+    public static Task Fails(GatewayCall call, string reference, int status)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        if (status is < 500 or > 599 && !InDoubtStatuses.Contains(status))
+        {
+            throw new ArgumentException(${csString(failMessage[0].replace('gatewayFails', 'GatewayFails'))} + " " + status + " " + ${csString(failMessage[1].replace('gatewayRejects o gatewayDeclines', 'GatewayRejects o GatewayDeclines'))}, nameof(status));
+        }
+        if (!FailTargets.TryGetValue(call, out var target))
+        {
+            throw new ArgumentException($"GatewayFails: {call} no es una llamada sobre un cobro", nameof(call));
+        }
+        var body = JsonNode.Parse(FailureBody(status))!;
+        return target switch
+        {
+            "path" => StubPath(call, IdFor(reference), status, body),
+            "body-reference" => Stub(call, null, reference, status, body),
+            "body-id" => Stub(call, null, IdFor(reference), status, body),
+            _ => Stub(call, reference, null, status, body)
+        };
+    }
+
+    // El cuerpo del fallo, sin código de rechazo de negocio (keel-core: gatewayFailsBody).
+    private static string FailureBody(int status) => status switch
+    {
+${failBodies}
+    };
 
     public static async Task Reports(string reference, string status)
     {

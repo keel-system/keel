@@ -11,7 +11,7 @@
 // stub): por eso se puede EJECUTAR en las pruebas de keel-nest contra un admin falso. `flow.ts` lo reexporta, y los
 // flujos siguen importando solo de `flow.ts`.
 
-import { DEFAULT_SAVED_CARD, REFUND_KEY_MARKER, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 /** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
 const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
 
@@ -42,6 +42,7 @@ const PAYMENT_HARNESS_EXPORTS = [
   'gatewayRequiresAction',
   'gatewayDeclines',
   'gatewayDoesNotAnswer',
+  'gatewayFails',
   'gatewayReports',
   'gatewayReportsRefunded',
   'gatewayCancelFails',
@@ -81,6 +82,11 @@ function paymentGatewayTs(model) {
   const routes = Object.entries(probes.calls)
     .map(([call, route]) => `  ${call}: { method: ${tsString(route.method)}, path: ${tsString(route.path)} }`)
     .join(',\n');
+  // gatewayFails (G13): a qué apunta cada llamada de un cobro, los 4xx que dejan la acción en duda y el cuerpo de cada uno.
+  const failTargets = Object.entries(GATEWAY_FAILS_TARGETS[gateway.id]).map(([call, target]) => `  ${call}: ${tsString(target)}`).join(',\n');
+  const failStatuses = gatewayFailsStatuses(gateway.id);
+  const failBodies = failStatuses.map((status) => `  ${status}: ${JSON.stringify(gatewayFailsBody(gateway.id, status))}`).join(',\n');
+  const failMessage = gatewayFailsMessage(gateway.id, 0).split(' 0 ');
   const tracks = tracksRefundInFlight(model.payments);
   const specific = gateway.id === 'stripe' ? stripeSpecific(probes, tracks) : mercadopagoSpecific(probes, tracks);
   return `/**
@@ -147,6 +153,39 @@ export async function gatewayRequiresAction(reference: string): Promise<void> {
 export async function gatewayDeclines(reference: string, reason: string): Promise<void> {
   await gatewayDecline(reference, reason);
 }
+
+/**
+ * La pasarela FALLA a esa llamada del cobro de esa referencia con ese status: un 5xx, o un 4xx que la pasarela usa
+ * para «no se sabe» (${failStatuses.join(', ')}), sin código de rechazo de negocio. La acción queda EN DUDA, como con
+ * \`gatewayDoesNotAnswer\`, pero con respuesta. Un status que la pasarela usa como respuesta (un 400, un 402) lanza:
+ * para un rechazo, \`gatewayRejects\` o \`gatewayDeclines\`. Vale para CHARGE, CAPTURE, CANCEL, REFUND, STATUS y SEARCH.
+ */
+export async function gatewayFails(call: GatewayCall, reference: string, status: number): Promise<void> {
+  if (!Number.isInteger(status) || ((status < 500 || status > 599) && !GATEWAY_IN_DOUBT_STATUSES.includes(status))) {
+    throw new Error(${tsString(failMessage[0])} + ' ' + status + ' ' + ${tsString(failMessage[1])});
+  }
+  const target = GATEWAY_FAIL_TARGETS[call];
+  const body = GATEWAY_FAILURE_BODIES[status] ?? GATEWAY_FAILURE_BODY;
+  if (target === 'path') await gatewayStubPath(call, gatewayIdFor(reference), status, body);
+  else if (target === 'body-reference') await gatewayStub(call, null, reference, status, body);
+  else if (target === 'body-id') await gatewayStub(call, null, gatewayIdFor(reference), status, body);
+  else if (target === 'query-reference') await gatewayStub(call, reference, null, status, body);
+  else throw new Error(\`gatewayFails: \${call} no es una llamada sobre un cobro\`);
+}
+
+/** Cómo apunta el doble cada llamada a UN cobro (keel-core: GATEWAY_FAILS_TARGETS). */
+const GATEWAY_FAIL_TARGETS: Readonly<Partial<Record<GatewayCall, string>>> = {
+${failTargets}
+};
+
+/** Los 4xx que dejan la acción en duda con esta pasarela (keel-core: IN_DOUBT_ANSWERS). */
+const GATEWAY_IN_DOUBT_STATUSES: readonly number[] = [${failStatuses.join(', ')}];
+
+/** El cuerpo del fallo, sin código de rechazo de negocio (keel-core: gatewayFailsBody). */
+const GATEWAY_FAILURE_BODIES: Readonly<Record<number, unknown>> = {
+${failBodies}
+};
+const GATEWAY_FAILURE_BODY: unknown = ${JSON.stringify(gatewayFailsBody(gateway.id, 500))};
 
 /** La pasarela no contesta a esa llamada: corta la conexión. La acción queda EN DUDA. */
 export async function gatewayDoesNotAnswer(call: GatewayCall): Promise<void> {

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { HTTP_STUB_ENDPOINTS } from '@keel-system/keel-core/gen/http-stub-probes';
-import { DEFAULT_SAVED_CARD } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_CASES } from '@keel-system/keel-core/gen/payment-probes';
 import { PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS } from '@keel-system/keel-core/gen/payment-gateways';
 import { planFixture, transpileTree } from './helpers/emitted.js';
 import { tmpDir } from './helpers/tmp.js';
@@ -200,6 +200,28 @@ for (const gateway of ['stripe', 'mercadopago']) {
     const saved = await adapter.savePaymentMethod('tok_x', 'payer-1');
     assert.match(saved.reference, /\|/);
     assert.deepEqual({ ...saved.card }, { ...DEFAULT_SAVED_CARD }, 'el resumen por defecto del doble es el que lee el adaptador');
+  });
+
+  // G13 (corrida payment-dotnet, 2026-11-30): gatewayFails, los casos GF-* de keel-core. La acción queda en duda solo en
+  // el cobro de esa referencia, con la ruta de cada pasarela; un status que la pasarela usa como respuesta no se admite.
+  test(`${gateway}: gatewayFails deja en duda solo su cobro, y no admite una respuesta de la pasarela (GF-*)`, async () => {
+    await fresh();
+    for (const item of GATEWAY_FAILS_CASES.filter((candidate) => !candidate.accepted)) {
+      await assert.rejects(harness.gatewayFails(harness.GatewayCall[item.call], 'ch-gf0', item.status), /es una respuesta de la pasarela/, item.id);
+    }
+    await harness.gatewayFails(harness.GatewayCall.CAPTURE, 'ch-gf1', 500);
+    await harness.gatewayCaptures('ch-gf2');
+    await assert.rejects(adapter.capture('ch-gf1', harness.gatewayIdFor('ch-gf1')), PaymentGatewayUnavailableException, 'GF-1');
+    assert.equal((await adapter.capture('ch-gf2', harness.gatewayIdFor('ch-gf2'))).status, GatewayStatus.CAPTURED, 'el otro cobro');
+    await harness.gatewayFails(harness.GatewayCall.CHARGE, 'ch-gf3', 503);
+    await harness.gatewayAuthorizes('ch-gf4');
+    await assert.rejects(adapter.authorize(charge('ch-gf3')), PaymentGatewayUnavailableException, 'GF-2');
+    assert.equal((await adapter.authorize(charge('ch-gf4'))).status, GatewayStatus.AUTHORIZED, 'el otro cobro');
+    await harness.gatewayFails(harness.GatewayCall.CAPTURE, 'ch-gf5', 429);
+    await assert.rejects(adapter.capture('ch-gf5', harness.gatewayIdFor('ch-gf5')), PaymentGatewayUnavailableException, 'GF-3');
+    // La devolución: por el id en el cuerpo (Stripe) o por la ruta (MercadoPago).
+    await harness.gatewayFails(harness.GatewayCall.REFUND, 'ch-gf6', 500);
+    await assert.rejects(adapter.refund('ch-gf6', 'rf-gf6', harness.gatewayIdFor('ch-gf6'), Decimal.parse('5.00'), 'BRL'), PaymentGatewayUnavailableException, 'la devolución');
   });
 
   // G12 (corrida payment de prueba-gelsa): las primitivas que faltaban, las mismas que el AbstractFlowIT de keel-spring.

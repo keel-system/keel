@@ -9,7 +9,7 @@
 // el mismo adaptador. Lo que se mide es el servidor. Lo que el stub ENTIENDE de lo que se programa aquí, y que lo que
 // devuelve es lo que lee el adaptador emitido, lo mide `npm run stub-check` (scripts/probes/payment_probe_test.go).
 
-import { DEFAULT_SAVED_CARD, REFUND_KEY_MARKER, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 /** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
 const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
 
@@ -40,6 +40,11 @@ export function paymentHarnessBody(model) {
   const calls = Object.entries(probes.calls);
   const constants = alignRows(calls.map(([call]) => ({ indent: '\t', cells: [gatewayCallConstant(call), `GatewayCall = ${goString(call)}`] }))).join('\n');
   const routes = keyedLiteral(calls.map(([call, route]) => [gatewayCallConstant(call), `{${goString(route.method)}, ${goString(route.path)}}`])).join('\n');
+  // gatewayFails (G13): a qué apunta cada llamada de un cobro, los 4xx que dejan la acción en duda y el cuerpo de cada uno.
+  const failTargets = keyedLiteral(Object.entries(GATEWAY_FAILS_TARGETS[gateway.id]).map(([call, target]) => [gatewayCallConstant(call), goString(target)])).join('\n');
+  const failStatuses = gatewayFailsStatuses(gateway.id);
+  const failCases = failStatuses.map((status) => `\tcase ${status}:\n\t\treturn ${goLiteral(gatewayFailsBody(gateway.id, status), {})}`).join('\n');
+  const failMessage = gatewayFailsMessage(gateway.id, 0).replace('gatewayFails', 'GatewayFails').replace('gatewayRejects o gatewayDeclines', 'GatewayRejects o GatewayDeclines').split(' 0 ');
   const tracks = tracksRefundInFlight(model.payments);
   const specific = gateway.id === 'stripe' ? stripeSpecific(probes, tracks) : mercadopagoSpecific(probes, tracks);
   // La respuesta de guardar con el resumen en las rutas que lee el adaptador (keel-core: savedCardResponse), la MISMA que
@@ -129,6 +134,48 @@ func (s *Scenario) GatewayDoesNotAnswer(call GatewayCall) {
 	s.Helper()
 	route := s.gatewayRoute(call)
 	s.StubConnectionFault(route.method, route.path)
+}
+
+// GatewayFails hace que la pasarela FALLE a esa llamada del cobro de esa referencia con ese status: un 5xx, o un 4xx que
+// la pasarela usa para «no se sabe» (${failStatuses.join(', ')}), sin código de rechazo de negocio. La acción queda EN DUDA,
+// como con GatewayDoesNotAnswer, pero con respuesta. Un status que la pasarela usa como respuesta (un 400, un 402) para el
+// escenario: para un rechazo, GatewayRejects o GatewayDeclines. Vale para CallCharge, CallCapture, CallCancel, CallRefund,
+// CallStatus y CallSearch.
+func (s *Scenario) GatewayFails(call GatewayCall, reference string, status int) {
+	s.Helper()
+	if (status < 500 || status > 599) && !slices.Contains(gatewayInDoubtStatuses, status) {
+		s.Fatalf(${goString(`${failMessage[0]} %d ${failMessage[1]}`)}, status)
+	}
+	body := gatewayFailureBody(status)
+	switch gatewayFailTargets[call] {
+	case "path":
+		s.gatewayStubPath(call, gatewayIDFor(reference), status, body)
+	case "body-reference":
+		s.gatewayStub(call, "", reference, status, body)
+	case "body-id":
+		s.gatewayStub(call, "", gatewayIDFor(reference), status, body)
+	case "query-reference":
+		s.gatewayStub(call, reference, "", status, body)
+	default:
+		s.Fatalf("GatewayFails: %q no es una llamada sobre un cobro", call)
+	}
+}
+
+// gatewayFailTargets es cómo apunta el doble cada llamada a UN cobro (keel-core: GATEWAY_FAILS_TARGETS).
+var gatewayFailTargets = map[GatewayCall]string{
+${failTargets}
+}
+
+// gatewayInDoubtStatuses son los 4xx que dejan la acción en duda con esta pasarela (keel-core: IN_DOUBT_ANSWERS).
+var gatewayInDoubtStatuses = []int{${failStatuses.join(', ')}}
+
+// gatewayFailureBody es el cuerpo del fallo, sin código de rechazo de negocio (keel-core: gatewayFailsBody).
+func gatewayFailureBody(status int) any {
+	switch status {
+${failCases}
+	default:
+		return ${goLiteral(gatewayFailsBody(gateway.id, 500), {})}
+	}
 }
 
 // GatewayReports programa lo que responde la pasarela cuando se le pregunta por el cobro de esa referencia, por su id y
@@ -796,7 +843,8 @@ func gatewayNotice(reference string, forged bool) GatewayNotice {
 function goLiteral(value, placeholders) {
   const placeholder = placeholders[typeof value === 'number' ? String(value) : value];
   if (placeholder) return placeholder;
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
+  if (Array.isArray(value)) return `[]any{${value.map((entry) => goLiteral(entry, placeholders)).join(', ')}}`;
+  if (value && typeof value === 'object') {
     return `map[string]any{${Object.entries(value).map(([key, entry]) => `${goString(key)}: ${goLiteral(entry, placeholders)}`).join(', ')}}`;
   }
   return typeof value === 'string' ? goString(value) : String(value);

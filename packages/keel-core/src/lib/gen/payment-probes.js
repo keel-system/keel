@@ -10,7 +10,7 @@
 // imagen o con la pasarela, no con un lenguaje. Los comentarios cuentan cómo la usa keel-spring,
 // que es la implementación de referencia; un arnés de otro lenguaje la renderiza igual.
 
-import { gatewayTranslation, refundIdempotencyKey } from './payment-gateways.js';
+import { gatewayTranslation, inDoubtAnswers, refundIdempotencyKey } from './payment-gateways.js';
 import { SAVED_CARD_FIELDS } from '../payment-vocabulary.js';
 
 export const PAYMENT_PROBES = {
@@ -179,3 +179,73 @@ export function refundReferenceMessage(helper, refundReference) {
     `campo de payments.refund.reference tal cual (lo que va detrás de '${REFUND_KEY_MARKER}').`
   );
 }
+
+// ─── La pasarela FALLA a una llamada de UN cobro (G13, corrida payment-dotnet, 2026-11-30) ─────────────────────────────
+//
+// FL-REC-002 2b pide que la pasarela responda a la captura de un cobro «un 5xx sin código de rechazo de negocio», y el arnés
+// solo traía el corte de conexión (`gatewayDoesNotAnswer`), el rechazo (`gatewayRejects`) y la anulación fallida. Los agentes
+// de tres generadores escribieron la ruta de Stripe dentro del flujo, y el escenario dejó de ser «un diseño, cualquier
+// pasarela». `gatewayFails(llamada, referencia, status)` lo programa en los cuatro arneses con la ruta de cada pasarela.
+// Solo admite lo que deja la acción EN DUDA (`isInDoubtAnswer`): un 5xx, o un 4xx de IN_DOUBT_ANSWERS; con un status que la
+// pasarela usa como respuesta lanza, para que no sirva de `gatewayRejects` disfrazado.
+
+/** El nombre neutral del helper (cada arnés lo escribe con la caja de su lenguaje). */
+export const GATEWAY_FAILS_HELPER = 'gatewayFails';
+
+/**
+ * Cómo apunta el doble una llamada a UN cobro: por su ruta con el id (`path`), por la referencia en el cuerpo
+ * (`body-reference`), por el id en el cuerpo (`body-id`: la devolución de Stripe lleva el payment_intent) o por la
+ * referencia en el parámetro de búsqueda (`query-reference`). Las llamadas de guardar un medio no son de un cobro.
+ */
+export const GATEWAY_FAILS_TARGETS = Object.freeze({
+  stripe: Object.freeze({ CHARGE: 'body-reference', CAPTURE: 'path', CANCEL: 'path', REFUND: 'body-id', STATUS: 'path', SEARCH: 'query-reference' }),
+  mercadopago: Object.freeze({ CHARGE: 'body-reference', CAPTURE: 'path', CANCEL: 'path', REFUND: 'path', STATUS: 'path', SEARCH: 'query-reference' })
+});
+
+export function gatewayFailsTargets(gatewayId) {
+  const targets = GATEWAY_FAILS_TARGETS[gatewayId];
+  if (!targets) throw new Error(`payment-probes: la pasarela '${gatewayId}' no dice cómo falla a una llamada`);
+  return targets;
+}
+
+/** Los 4xx que el helper admite con esa pasarela: los de IN_DOUBT_ANSWERS, por status o por código. */
+export function gatewayFailsStatuses(gatewayId) {
+  const answers = inDoubtAnswers(gatewayId);
+  return [...new Set([...answers.statuses, ...Object.keys(answers.codes).map(Number)])].sort((a, b) => a - b);
+}
+
+/** ¿Lo admite el helper? Un 5xx, o un 4xx de los de arriba. */
+export function gatewayFailsAccepts(gatewayId, status) {
+  return Number.isInteger(status) && ((status >= 500 && status <= 599) || gatewayFailsStatuses(gatewayId).includes(status));
+}
+
+/**
+ * El cuerpo del fallo, en la forma de la pasarela y SIN código de rechazo de negocio (ni `decline_code` ni un
+ * `status_detail`): un 5xx es un error del servidor, y un 4xx de los admitidos lleva el código que lo deja en duda.
+ */
+export function gatewayFailsBody(gatewayId, status) {
+  if (!gatewayFailsAccepts(gatewayId, status)) throw new Error(gatewayFailsMessage(gatewayId, status));
+  if (gatewayId === 'stripe') {
+    const type = status >= 500 ? 'api_error' : status === 429 ? 'rate_limit_error' : status === 409 ? 'idempotency_error' : 'invalid_request_error';
+    return { error: { type, message: 'keel: fallo de la pasarela de prueba' } };
+  }
+  const code = status >= 500 ? 'internal_error' : inDoubtAnswers(gatewayId).codes[status]?.[0] ?? (status === 429 ? 'usage_quota_exceeded' : 'unauthorized');
+  return { errors: [{ code, message: 'keel: fallo de la pasarela de prueba' }] };
+}
+
+/** El mensaje con el que el helper rechaza un status que la pasarela usa como RESPUESTA. */
+export function gatewayFailsMessage(gatewayId, status) {
+  return (
+    `${GATEWAY_FAILS_HELPER}: con ${gatewayId}, ${status} es una respuesta de la pasarela, no un fallo: solo un 5xx o ` +
+    `${gatewayFailsStatuses(gatewayId).join(', ')} dejan la acción en duda. Para un rechazo, gatewayRejects o gatewayDeclines.`
+  );
+}
+
+/** Los casos que ejecutan los cuatro arneses (stub-check de keel-dotnet y keel-go, la prueba de keel-nest, payment-check). */
+export const GATEWAY_FAILS_CASES = Object.freeze([
+  { id: 'GF-1', call: 'CAPTURE', status: 500, accepted: true, why: 'el 5xx de FL-REC-002 2b: la captura queda en duda' },
+  { id: 'GF-2', call: 'CHARGE', status: 503, accepted: true, why: 'un 5xx al pedir el cobro' },
+  { id: 'GF-3', call: 'CAPTURE', status: 429, accepted: true, why: 'un 4xx que la pasarela usa para «repite»' },
+  { id: 'GF-4', call: 'CAPTURE', status: 400, accepted: false, why: 'un 400 es un rechazo: gatewayRejects' },
+  { id: 'GF-5', call: 'CAPTURE', status: 402, accepted: false, why: 'un 402 es un rechazo de la tarjeta: gatewayDeclines' }
+]);

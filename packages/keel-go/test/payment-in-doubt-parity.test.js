@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
 import { inDoubtAnswers, notFoundSweepNote, sweepIsolationNote } from '@keel-system/keel-core/gen/payment-gateways';
+import { GATEWAY_FAILS_TARGETS, gatewayFailsBody, gatewayFailsStatuses } from '@keel-system/keel-core/gen/payment-probes';
 import { planService as planGo } from '../src/scaffold/index.js';
 import { planService as planDotnet } from '../../keel-dotnet/src/scaffold/index.js';
 import { planService as planNest } from '../../keel-nest/src/scaffold/index.js';
@@ -60,6 +61,36 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
       for (const code of Object.values(codes).flat()) assert.ok(adapter.content.includes(`"${code}"`), `${generator}: falta el código ${code}`);
       // Ningún 5xx suelto delante de un unavailable: el que queda en el predicado es el único.
       assert.doesNotMatch(adapter.content, /(status|Status)\(?\)?\s*>=\s*500\)?\s*\{?\s*\n?\s*(throw|return [^\n]*unavailable)/i);
+    });
+  }
+}
+
+// G13 de PLAN-CORRIDAS-PAYMENT-1130.md: `gatewayFails(llamada, referencia, status)` en el arnés de los cuatro, con el
+// nombre de cada lenguaje, la guarda de los 4xx de IN_DOUBT_ANSWERS, el cuerpo de keel-core y la forma de apuntar cada
+// llamada de GATEWAY_FAILS_TARGETS. Lo EJECUTAN stub-check de keel-dotnet y keel-go (WireMock real), la prueba
+// test/payment-harness.test.js de keel-nest y payment-check y compile-check de keel-spring.
+const GATEWAY_FAILS = {
+  'keel-go': { harness: /tests\/integration\/payment_gateway_test\.go$/, helper: 'func (s *Scenario) GatewayFails(call GatewayCall, reference string, status int)' },
+  'keel-dotnet': { harness: /Support\/PaymentGateway\.cs$/, helper: 'protected static Task GatewayFails(GatewayCall call, string reference, int status)' },
+  'keel-nest': { harness: /support\/payment-gateway\.ts$/, helper: 'export async function gatewayFails(call: GatewayCall, reference: string, status: number)' },
+  'keel-spring': { harness: /AbstractFlowIT\.java$/, helper: 'protected static void gatewayFails(GatewayCall call, String reference, int status)' }
+};
+
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  for (const gateway of ['stripe', 'mercadopago']) {
+    test(`${generator} (${gateway}): el arnés trae gatewayFails con la guarda, los cuerpos y las rutas de keel-core (G13)`, () => {
+      const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'payment-checkout'));
+      const { files } = plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { paymentGateway: gateway, broker: 'rabbitmq' } });
+      const harness = files.find((file) => GATEWAY_FAILS[generator].harness.test(file.path));
+      assert.ok(harness, `${generator}: no se encuentra el arnés de la pasarela`);
+      assert.ok(harness.content.includes(GATEWAY_FAILS[generator].helper), `${generator}: falta el helper`);
+      assert.ok(harness.content.includes(gatewayFailsStatuses(gateway).join(', ')), `${generator}: la guarda no lleva los 4xx de IN_DOUBT_ANSWERS`);
+      for (const status of [...gatewayFailsStatuses(gateway), 500]) {
+        const body = JSON.stringify(gatewayFailsBody(gateway, status));
+        const code = body.match(/"(?:code|type)":"([^"]+)"/)[1];
+        assert.ok(harness.content.includes(code), `${generator}: falta el cuerpo del ${status} (${code})`);
+      }
+      for (const target of new Set(Object.values(GATEWAY_FAILS_TARGETS[gateway]))) assert.ok(harness.content.includes(`"${target}"`) || harness.content.includes(`'${target}'`), `${generator}: falta ${target}`);
     });
   }
 }

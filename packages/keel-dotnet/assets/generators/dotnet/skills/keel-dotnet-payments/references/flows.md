@@ -26,6 +26,10 @@ cobro.
 - `GatewayCaptures`, `GatewayCancels`, `GatewayRefunds(referencia, "5.00")`: las acciones de seguimiento.
 - `GatewayExpiresAuthorization(referencia)`: la autorización caducó antes de capturarse — la captura se rechaza y el cobro
   queda anulado. Ningún escenario puede esperar los días reales.
+- `GatewayFails(GatewayCall.Capture, referencia, 500)`: la pasarela FALLA a esa llamada de ese cobro (un 5xx, o un 4xx
+  que usa para «repite», como 429), sin código de rechazo de negocio: la acción queda EN DUDA. Es «la pasarela responde
+  un 5xx» de un escenario. **No escribas la ruta de la pasarela en el flujo** (`StubFailure("POST", "/v1/…")`): el
+  escenario tiene que valer con cualquier pasarela. Con un status que la pasarela usa como respuesta (400, 402) lanza.
 - `GatewayRejects(GatewayCall.Refund)`: la pasarela rechaza esa llamada (4xx). **Tras rechazar una captura, una
   anulación o una devolución, el servidor le pregunta el estado real del cobro** (el rechazo no lo dice; lo hacen los
   adaptadores de los tres generadores), así que el Given programa las dos cosas:

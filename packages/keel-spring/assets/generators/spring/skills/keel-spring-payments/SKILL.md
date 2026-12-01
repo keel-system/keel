@@ -82,6 +82,7 @@ En los escenarios, sin stubs a mano (la forma de la pasarela la pone el arnés):
 y `gatewaySavesCardWithout("last4")` (o `"brand"`, `"expMonth"`, `"expYear"`) cuando la pasarela acepta el medio pero su resumen de tarjeta viene sin ese campo;
 `gatewayReportsRefunded(referencia, total)` para una consulta que da el cobro devuelto por ese total (solo sin `refund.reference`; con ella, `gatewayReportsRefund(referencia, devolución, desenlace, importe, devueltoAntes)` para lo que la pasarela dice de UNA devolución: `"REFUNDED"`, `"PENDING"`, `"FAILED"` o `"MISSING"`, con lo que ya había devuelto antes);
 `gatewayCancelFails(referencia, "authenticationFailed")` para una anulación que vuelve como cobro fallido;
+`gatewayFails(GatewayCall.CAPTURE, referencia, 500)` para «la pasarela responde un 5xx» a esa llamada de ese cobro (un 5xx, o un 4xx que usa para «repite», como 429): la acción queda EN DUDA, y el escenario sigue valiendo con cualquier pasarela —no escribas su ruta en el flujo—; con 400 o 402 lanza, porque eso es un rechazo;
 `gatewayAnswersLate(GatewayCall.CAPTURE, referencia, "CAPTURED", ms)` para la pasarela que retiene su respuesta
 mientras el aviso llega antes (envía el aviso desde otro hilo).
 `gatewayExpiresAuthorization(referencia)` simula la autorización que caducó

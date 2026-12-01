@@ -6,7 +6,7 @@
 // No es un doble dentro de la JVM: el servidor habla HTTP con WireMock por el mismo socket que con la
 // pasarela real, con el mismo adaptador. Lo que se mide es el servidor.
 
-import { DEFAULT_SAVED_CARD, REFUND_KEY_MARKER, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 /** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
 const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
 
@@ -57,6 +57,12 @@ export function paymentHarnessSection(model) {
     .map(([call, route]) => `            Map.entry(GatewayCall.${call}, new String[] {"${route.method}", "${route.path}"})`)
     .join(',\n');
   const calls = Object.keys(probes.calls).join(', ');
+  // gatewayFails (G13): a qué apunta cada llamada de un cobro, los 4xx que dejan la acción en duda y el cuerpo de cada uno,
+  // como literales Java (JSON.stringify de un texto es un literal Java válido).
+  const failTargets = Object.entries(GATEWAY_FAILS_TARGETS[gateway.id]).map(([call, target]) => `            Map.entry(GatewayCall.${call}, "${target}")`).join(',\n');
+  const failStatuses = gatewayFailsStatuses(gateway.id);
+  const failBodies = failStatuses.map((status) => `            Map.entry(${status}, ${JSON.stringify(JSON.stringify(gatewayFailsBody(gateway.id, status)))})`).join(',\n');
+  const failMessage = gatewayFailsMessage(gateway.id, 0).split(' 0 ');
   const tracks = tracksRefundInFlight(model.payments);
   const specific = gateway.id === 'stripe' ? stripeSpecific(probes, currency, tracks) : mercadopagoSpecific(probes, currency, tracks);
   return `
@@ -231,6 +237,42 @@ ${REFUND_REFERENCE_DOC_LINES.map((line) => `     * ${line.replace('<cobro>', '&l
         String[] route = GATEWAY_ROUTES.get(call);
         stubFor(route[0], route[1], 400, "{\\"error\\": {\\"code\\": \\"rejected_by_test\\"}}");
     }
+
+    /**
+     * La pasarela FALLA a esa llamada del cobro de esa referencia con ese status: un 5xx, o un 4xx que la pasarela usa
+     * para «no se sabe» (${failStatuses.join(', ')}), sin código de rechazo de negocio. La acción queda EN DUDA, como con
+     * {@code gatewayDoesNotAnswer}, pero con respuesta. Un status que la pasarela usa como respuesta (un 400, un 402) lanza:
+     * para un rechazo, {@code gatewayRejects} o {@code gatewayDeclines}. Vale para CHARGE, CAPTURE, CANCEL, REFUND, STATUS
+     * y SEARCH.
+     */
+    protected static void gatewayFails(GatewayCall call, String reference, int status) {
+        if ((status < 500 || status > 599) && !GATEWAY_IN_DOUBT_STATUSES.contains(status)) {
+            throw new IllegalArgumentException(${JSON.stringify(failMessage[0])} + " " + status + " " + ${JSON.stringify(failMessage[1])});
+        }
+        String target = GATEWAY_FAIL_TARGETS.get(call);
+        if (target == null) {
+            throw new IllegalArgumentException("gatewayFails: " + call + " no es una llamada sobre un cobro");
+        }
+        String body = GATEWAY_FAILURE_BODIES.getOrDefault(status, GATEWAY_FAILURE_BODY);
+        switch (target) {
+            case "path" -> gatewayStubPath(call, gatewayIdFor(reference), null, status, body);
+            case "body-reference" -> gatewayStub(call, null, reference, status, body);
+            case "body-id" -> gatewayStub(call, null, gatewayIdFor(reference), status, body);
+            default -> gatewayStub(call, reference, null, status, body);
+        }
+    }
+
+    /** Cómo apunta el doble cada llamada a UN cobro (keel-core: GATEWAY_FAILS_TARGETS). */
+    private static final Map<GatewayCall, String> GATEWAY_FAIL_TARGETS = Map.ofEntries(
+${failTargets});
+
+    /** Los 4xx que dejan la acción en duda con esta pasarela (keel-core: IN_DOUBT_ANSWERS). */
+    private static final List<Integer> GATEWAY_IN_DOUBT_STATUSES = List.of(${failStatuses.join(', ')});
+
+    /** El cuerpo del fallo, sin código de rechazo de negocio (keel-core: gatewayFailsBody). */
+    private static final Map<Integer, String> GATEWAY_FAILURE_BODIES = Map.ofEntries(
+${failBodies});
+    private static final String GATEWAY_FAILURE_BODY = ${JSON.stringify(JSON.stringify(gatewayFailsBody(gateway.id, 500)))};
 
     /** La pasarela guarda el medio de pago que se le pase, con una tarjeta ${card.brand} terminada en ${card.last4} (${card.expMonth}/${card.expYear}). */
     protected static void gatewaySavesPaymentMethod() {

@@ -145,6 +145,44 @@ func TestPaymentProbeSinRespuestaLaAccionQuedaEnDudaYNoSeRepite(t *testing.T) {
 	}
 }
 
+// GatewayFails (G13, GF-1 a GF-3 de keel-core): la pasarela responde un fallo a UNA llamada de UN cobro, con la ruta de
+// cada pasarela, y la acción queda en duda; la misma llamada de otro cobro no se toca. GF-4 y GF-5 (el status que la
+// pasarela usa como respuesta para el escenario) los mide la prueba sin Go (test/payments.test.js), porque Fatalf termina
+// esta misma prueba.
+func TestPaymentProbeGF1GF2GF3UnFalloDejaLaAccionEnDudaSoloEnSuCobro(t *testing.T) {
+	s, gateway, _ := paymentProbe(t)
+	ctx := t.Context()
+	inDoubt := func(what string, err error) {
+		t.Helper()
+		var unavailable *domain.PaymentGatewayUnavailableError
+		if !errors.As(err, &unavailable) {
+			t.Errorf("%s = %v, quiero un *domain.PaymentGatewayUnavailableError", what, err)
+		}
+	}
+	s.GatewayFails(CallCapture, "ch-gf1", 500)
+	s.GatewayCaptures("ch-gf2")
+	_, err := gateway.Capture(ctx, "ch-gf1", s.GatewayIDFor("ch-gf1"))
+	inDoubt("Capture(ch-gf1)", err)
+	if got, err := gateway.Capture(ctx, "ch-gf2", s.GatewayIDFor("ch-gf2")); err != nil || got.Status != domain.GatewayCaptured {
+		t.Errorf("Capture(ch-gf2) = %+v, %v; el fallo de otro cobro no la toca", got, err)
+	}
+	s.GatewayFails(CallCharge, "ch-gf3", 503)
+	s.GatewayAuthorizes("ch-gf4")
+	_, err = gateway.Authorize(ctx, probeCharge(t, "ch-gf3"))
+	inDoubt("Authorize(ch-gf3)", err)
+	if got, err := gateway.Authorize(ctx, probeCharge(t, "ch-gf4")); err != nil || got.Status != domain.GatewayAuthorized {
+		t.Errorf("Authorize(ch-gf4) = %+v, %v; el fallo de otro cobro no lo toca", got, err)
+	}
+	s.GatewayFails(CallCapture, "ch-gf5", 429)
+	_, err = gateway.Capture(ctx, "ch-gf5", s.GatewayIDFor("ch-gf5"))
+	inDoubt("Capture(ch-gf5)", err)
+	// La devolución: por el id en el cuerpo (Stripe) o por la ruta (MercadoPago).
+	s.GatewayFails(CallRefund, "ch-gf6", 500)
+	amount := wire.MustDecimal("5.00")
+	_, err = gateway.Refund(ctx, "ch-gf6", "rf-gf6", s.GatewayIDFor("ch-gf6"), &amount, paymentCurrency)
+	inDoubt("Refund(ch-gf6)", err)
+}
+
 func TestPaymentProbeLaConsultaPorIdYPorReferenciaDicenLoProgramado(t *testing.T) {
 	s, gateway, _ := paymentProbe(t)
 	ctx := t.Context()

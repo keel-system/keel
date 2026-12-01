@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { inDoubtCasesFor } from '@keel-system/keel-core/gen/payment-gateways';
-import { DEFAULT_SAVED_CARD, incompleteSavedCardResponses, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_CASES, gatewayFailsBody, incompleteSavedCardResponses, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 import {
   CURRENCY_CASES,
   CURRENCY_MINOR_UNITS,
@@ -558,7 +558,7 @@ ${model.payments.refund?.amount ? `    @Test
         }
     }
 
-${inDoubtTests(gateway, calls)}${notFoundTests(calls, probes, failure)}${savedMethodTests(model, gateway, calls)}${rawJsonTest(shapes.rawJson)}    @Test
+${inDoubtTests(gateway, calls)}${gatewayFailsTests(model, gateway, calls)}${notFoundTests(calls, probes, failure)}${savedMethodTests(model, gateway, calls)}${rawJsonTest(shapes.rawJson)}    @Test
     void unAvisoFirmadoPorLaPasarelaVerificaYDiceDeQueCobroHabla() {
         Notice notice = notice(SECRET, NOW.getEpochSecond(), "");
         assertEquals(notice.id(), verifier().verify(notice.body(), notice.headers(), notice.query()).orElseThrow());
@@ -763,6 +763,29 @@ ${authentication ? `    @Test
 // G4 (evaluación de las corridas payment, 2026-11-30): los casos ID-* de keel-core contra el adaptador al pedir un cobro.
 // Uno en duda tiene que lanzar PaymentGatewayUnavailableException y llegar UNA sola vez (no se reintenta); el control
 // (un 409 de MercadoPago que es un conflicto de estado del negocio) sigue siendo una respuesta.
+// G13: el fallo que programa gatewayFails (el cuerpo de keel-core, sin código de rechazo de negocio) lo lee el adaptador
+// emitido como duda, con cada status que el helper admite (GF-1 a GF-3). Que el helper apunte la ruta de cada pasarela lo
+// compila compile-check y lo ejecutan los arneses de keel-nest, keel-dotnet y keel-go contra su doble.
+function gatewayFailsTests(model, gateway, calls) {
+  return GATEWAY_FAILS_CASES.filter((entry) => entry.accepted)
+    .filter((entry) => entry.call !== 'CAPTURE' || model.payments.capture)
+    .map((entry) => {
+      const action = entry.call === 'CAPTURE'
+        ? `gateway().capture("ch-${entry.id}", "pay${entry.id.replace('-', '')}"${model.payments.capture?.amount ? ', null, "BRL"' : ''})`
+        : `gateway().authorize(charge("ch-${entry.id}", "10.00"))`;
+      return `    // ${entry.id}: ${entry.status} — ${entry.why}.
+    @Test
+    void ${entry.id.toLowerCase().replace('-', '')}_unFalloDeGatewayFailsDejaLaAccionEnDuda() {
+        route(${q(calls[entry.call].method)}, ${q(calls[entry.call].path)}, ${entry.status}, ${q(JSON.stringify(gatewayFailsBody(gateway, entry.status)))});
+        assertThrows(PaymentGatewayUnavailableException.class, () -> ${action});
+        assertEquals(1, RECORDED.size(), "una acción en duda no se reintenta");
+    }
+
+`;
+    })
+    .join('');
+}
+
 function inDoubtTests(gateway, calls) {
   return inDoubtCasesFor(gateway)
     .map((entry) => {

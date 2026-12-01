@@ -92,6 +92,32 @@ public sealed class PaymentProbes : FlowTest, IAsyncLifetime
         Assert.Equal(1, await GatewayCallCount(GatewayCall.Charge));
     }
 
+    // GatewayFails (G13, GF-* de keel-core): la pasarela responde un fallo a UNA llamada de UN cobro, con la ruta de cada
+    // pasarela, y la acción queda en duda; la misma llamada de otro cobro no se toca.
+    [Fact]
+    public async Task GF1_GF2_GF3_UnFalloDejaLaAccionEnDudaSoloEnSuCobro()
+    {
+        await GatewayFails(GatewayCall.Capture, "ch-gf1", 500);
+        await GatewayCaptures("ch-gf2");
+        await Assert.ThrowsAsync<PaymentGatewayUnavailableException>(() => Gateway.Capture("ch-gf1", GatewayIdFor("ch-gf1"), Cancel));
+        Assert.Equal(GatewayStatus.Captured, (await Gateway.Capture("ch-gf2", GatewayIdFor("ch-gf2"), Cancel)).Status);
+        await GatewayFails(GatewayCall.Charge, "ch-gf3", 503);
+        await GatewayAuthorizes("ch-gf4");
+        await Assert.ThrowsAsync<PaymentGatewayUnavailableException>(() => Gateway.Authorize(Charge("ch-gf3"), Cancel));
+        Assert.Equal(GatewayStatus.Authorized, (await Gateway.Authorize(Charge("ch-gf4"), Cancel)).Status);
+        await GatewayFails(GatewayCall.Capture, "ch-gf5", 429);
+        await Assert.ThrowsAsync<PaymentGatewayUnavailableException>(() => Gateway.Capture("ch-gf5", GatewayIdFor("ch-gf5"), Cancel));
+        // La devolución: por el id en el cuerpo (Stripe) o por la ruta (MercadoPago).
+        await GatewayFails(GatewayCall.Refund, "ch-gf6", 500);
+        await Assert.ThrowsAsync<PaymentGatewayUnavailableException>(() => Gateway.Refund("ch-gf6", "rf-gf6", GatewayIdFor("ch-gf6"), 5.00m, "BRL", Cancel));
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(402)]
+    public async Task GF4_GF5_UnaRespuestaDeLaPasarelaNoEsUnFallo(int status) =>
+        await Assert.ThrowsAsync<ArgumentException>(() => GatewayFails(GatewayCall.Capture, "ch-gf7", status));
+
     [Fact]
     public async Task LaConsultaPorIdYPorReferenciaDicenLoProgramado()
     {
