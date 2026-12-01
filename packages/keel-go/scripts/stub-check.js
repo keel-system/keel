@@ -17,6 +17,7 @@
 //   transport-retry  el transporte reutiliza conexiones, y con ellas vuelve el reenvío propio de net/http
 //   payment-body     el cobro del doble deja de casar por la referencia en el cuerpo (dos cobros a la vez se pisan)
 //   payment-forged   el arnés firma el aviso «falsificado» con el secreto bueno
+//   gateway-currency la devolución de Stripe nombra la moneda de los escenarios y no la de su cobro (G15; solo Stripe)
 //
 // Y la pasarela de pago (incremento 13c): las sondas de scripts/probes/payment_probe_test.go, copiadas a
 // tests/integration de un payment-checkout generado con cada pasarela del catálogo, con el arnés emitido
@@ -67,7 +68,16 @@ const SABOTAGES = {
     'idempotencyKey(reference, "refund")',
     ['TestPaymentProbeDosDevolucionesDelMismoCobroLlevanCadaUnaSuClave']
   ],
-  'payment-forged': [PAYMENT_HARNESS, 'return paymentWebhookSecret + "-falso"', 'return paymentWebhookSecret', ['TestPaymentProbeElAvisoQueFirmaElArnesLoAceptaElVerificadorYElFalsificadoNo']]
+  'payment-forged': [PAYMENT_HARNESS, 'return paymentWebhookSecret + "-falso"', 'return paymentWebhookSecret', ['TestPaymentProbeElAvisoQueFirmaElArnesLoAceptaElVerificadorYElFalsificadoNo']],
+  // La devolución de Stripe vuelve a nombrar la moneda de los escenarios (G15): el adaptador lee 1235 en BRL, no en KWD.
+  // Solo Stripe: MercadoPago viaja en unidades mayores y el adaptador no convierte con la moneda.
+  'gateway-currency': [
+    PAYMENT_HARNESS,
+    '"currency":       strings.ToLower(gatewayCurrencyOf(reference)),',
+    '"currency":       strings.ToLower(paymentCurrency),',
+    ['TestPaymentProbeGC1LaDevolucionEnKwdLlevaTresDecimales', 'TestPaymentProbeGC2GC3SinDecimalesYLaMonedaDeLosEscenarios'],
+    ['stripe']
+  ]
 };
 if (sabotage && !SABOTAGES[sabotage]) {
   console.error(`Sabotaje desconocido: ${sabotage}. Los hay: ${Object.keys(SABOTAGES).join(', ')}.`);
@@ -115,7 +125,10 @@ function runSubject({ name, dir, fixture, stack, probes, prefix, harness }) {
   // Los de la pasarela (su arnés o su adaptador) van a los payment-checkout, y el del adaptador solo al de SU pasarela: la
   // otra no tiene ese archivo y corre sin sabotaje.
   const paymentSabotage = sabotage && (SABOTAGES[sabotage][0] === PAYMENT_HARNESS || SABOTAGES[sabotage][0].startsWith('internal/infrastructure/payment/'));
-  if (sabotage && paymentSabotage === harness && fs.existsSync(path.join(dir, SABOTAGES[sabotage][0]))) {
+  // Un quinto elemento acota el sabotaje a las pasarelas que nombra (el arnés existe con las dos).
+  const onlyGateways = sabotage ? SABOTAGES[sabotage][4] : null;
+  const inScope = !onlyGateways || onlyGateways.includes(stack?.paymentGateway);
+  if (sabotage && inScope && paymentSabotage === harness && fs.existsSync(path.join(dir, SABOTAGES[sabotage][0]))) {
     const [file, from, to, caught] = SABOTAGES[sabotage];
     const target = path.join(dir, file);
     const text = fs.readFileSync(target, 'utf8');

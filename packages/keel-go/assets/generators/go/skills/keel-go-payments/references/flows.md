@@ -31,6 +31,10 @@ el cobro. Las llamadas son las constantes `CallCharge`, `CallCapture`, `CallCanc
   usa para «repite», como 429), sin código de rechazo de negocio: la acción queda EN DUDA. Es «la pasarela responde un
   5xx» de un escenario. **No escribas la ruta de la pasarela en el flujo**: el escenario tiene que valer con cualquier
   pasarela. Con un status que la pasarela usa como respuesta (400, 402) para la prueba.
+- `s.GatewayCurrency(referencia, "KWD")`: el cobro de esa referencia es en esa moneda, y el doble habla de sus importes con
+  SUS decimales (KWD 3, JPY 0) y la nombra en sus respuestas, que es de donde el adaptador la lee. Llámalo antes de
+  programar el cobro cuando el escenario cobra en otra moneda que la de los escenarios. **No parchees el doble** con una
+  tabla tuya ni conviertas los importes a mano. Un código que no es vigente (o en minúsculas) para la prueba.
 - `s.GatewayRejects(CallRefund)`: la pasarela rechaza esa llamada (4xx). **Tras rechazar una captura, una anulación o
   una devolución, el servidor le pregunta el estado real del cobro** (el rechazo no lo dice; lo hacen los adaptadores
   de los cuatro generadores), así que el Given programa las dos cosas:

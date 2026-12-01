@@ -83,6 +83,7 @@ y `gatewaySavesCardWithout("last4")` (o `"brand"`, `"expMonth"`, `"expYear"`) cu
 `gatewayReportsRefunded(referencia, total)` para una consulta que da el cobro devuelto por ese total (solo sin `refund.reference`; con ella, `gatewayReportsRefund(referencia, devolución, desenlace, importe, devueltoAntes)` para lo que la pasarela dice de UNA devolución: `"REFUNDED"`, `"PENDING"`, `"FAILED"` o `"MISSING"`, con lo que ya había devuelto antes);
 `gatewayCancelFails(referencia, "authenticationFailed")` para una anulación que vuelve como cobro fallido;
 `gatewayFails(GatewayCall.CAPTURE, referencia, 500)` para «la pasarela responde un 5xx» a esa llamada de ese cobro (un 5xx, o un 4xx que usa para «repite», como 429): la acción queda EN DUDA, y el escenario sigue valiendo con cualquier pasarela —no escribas su ruta en el flujo—; con 400 o 402 lanza, porque eso es un rechazo;
+`gatewayCurrency(referencia, "KWD")` antes de programar un cobro en otra moneda que la de los escenarios: el doble habla de sus importes con SUS decimales (KWD 3, JPY 0) y la nombra en sus respuestas, que es de donde el adaptador la lee —no parchees el doble con una tabla tuya ni conviertas importes a mano; un código que no es vigente lanza—;
 `gatewayAnswersLate(GatewayCall.CAPTURE, referencia, "CAPTURED", ms)` para la pasarela que retiene su respuesta
 mientras el aviso llega antes (envía el aviso desde otro hilo).
 `gatewayExpiresAuthorization(referencia)` simula la autorización que caducó

@@ -231,6 +231,47 @@ func TestPaymentProbeLaDevolucionParcialSeCompletaPorSuImporte(t *testing.T) {
 	}
 }
 
+// GatewayCurrency (G15, GC-* de keel-core): el doble habla la moneda de CADA cobro, y el adaptador la lee de la respuesta
+// para convertir el importe. Sin el helper, la de los escenarios (BRL en payment-checkout).
+func TestPaymentProbeGC1LaDevolucionEnKwdLlevaTresDecimales(t *testing.T) {
+	s, gateway, _ := paymentProbe(t)
+	s.GatewayCurrency("ch-gc1", "KWD")
+	s.GatewayRefunds("ch-gc1", "1.235")
+	amount := wire.MustDecimal("1.235")
+	outcome, err := gateway.Refund(t.Context(), "ch-gc1", "rf-gc1", s.GatewayIDFor("ch-gc1"), &amount, "KWD")
+	if err != nil || outcome.RefundedAmount == nil || outcome.RefundedAmount.Cmp(amount) != 0 {
+		t.Errorf("Refund en KWD = %+v, %v; quiero devuelto por 1.235", outcome, err)
+	}
+}
+
+func TestPaymentProbeGC2GC3SinDecimalesYLaMonedaDeLosEscenarios(t *testing.T) {
+	s, gateway, _ := paymentProbe(t)
+	s.GatewayCurrency("ch-gc2", "JPY")
+	s.GatewayRefunds("ch-gc2", "500")
+	yen := wire.MustDecimal("500")
+	if outcome, err := gateway.Refund(t.Context(), "ch-gc2", "rf-gc2", s.GatewayIDFor("ch-gc2"), &yen, "JPY"); err != nil || outcome.RefundedAmount == nil || outcome.RefundedAmount.Cmp(yen) != 0 {
+		t.Errorf("Refund en JPY = %+v, %v; quiero devuelto por 500", outcome, err)
+	}
+	s.GatewayRefunds("ch-gc3", "5.00")
+	amount := wire.MustDecimal("5.00")
+	if outcome, err := gateway.Refund(t.Context(), "ch-gc3", "rf-gc3", s.GatewayIDFor("ch-gc3"), &amount, paymentCurrency); err != nil || outcome.RefundedAmount == nil || outcome.RefundedAmount.Cmp(amount) != 0 {
+		t.Errorf("Refund en %s = %+v, %v; quiero devuelto por 5.00", paymentCurrency, outcome, err)
+	}
+}
+
+func TestPaymentProbeGC4GC5GC6LoQueNoCabeEnSuMonedaLanza(t *testing.T) {
+	s, _, _ := paymentProbe(t)
+	s.GatewayCurrency("ch-gc4", "KWD")
+	if _, err := minorUnits("1.2345", "ch-gc4"); err == nil {
+		t.Error("1.2345 KWD: quiero un error, tiene cuatro decimales")
+	}
+	for _, code := range []string{"ZZZ", "kwd"} {
+		if err := useGatewayCurrency("ch-gc5", code); err == nil {
+			t.Errorf("GatewayCurrency(%q): quiero un error, no es un código vigente", code)
+		}
+	}
+}
+
 // Corrida payment-go: con la clave del cobro, la segunda devolución parcial reutilizaba la de la primera y la pasarela la
 // rechazaba (otro importe) o devolvía la respuesta guardada de la primera sin devolver nada (el mismo).
 func TestPaymentProbeDosDevolucionesDelMismoCobroLlevanCadaUnaSuClave(t *testing.T) {

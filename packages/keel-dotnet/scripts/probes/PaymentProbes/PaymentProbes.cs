@@ -153,6 +153,40 @@ public sealed class PaymentProbes : FlowTest, IAsyncLifetime
         Assert.Equal(5.00m, outcome.RefundedAmount);
     }
 
+    // GatewayCurrency (G15, GC-* de keel-core): el doble habla la moneda de CADA cobro, y el adaptador la lee de la respuesta
+    // para convertir el importe. Sin el helper, la de los escenarios (BRL en payment-checkout).
+    [Fact]
+    public async Task GC1_LaDevolucionEnKwdLlevaTresDecimales()
+    {
+        GatewayCurrency("ch-gc1", "KWD");
+        await GatewayRefunds("ch-gc1", "1.235");
+        Assert.Equal(1.235m, (await Gateway.Refund("ch-gc1", "rf-gc1", GatewayIdFor("ch-gc1"), 1.235m, "KWD", Cancel)).RefundedAmount);
+    }
+
+    [Fact]
+    public async Task GC2_GC3_SinDecimalesYLaMonedaDeLosEscenarios()
+    {
+        GatewayCurrency("ch-gc2", "JPY");
+        await GatewayRefunds("ch-gc2", "500");
+        Assert.Equal(500m, (await Gateway.Refund("ch-gc2", "rf-gc2", GatewayIdFor("ch-gc2"), 500m, "JPY", Cancel)).RefundedAmount);
+        await GatewayRefunds("ch-gc3", "5.00");
+        Assert.Equal(5.00m, (await Gateway.Refund("ch-gc3", "rf-gc3", GatewayIdFor("ch-gc3"), 5.00m, "BRL", Cancel)).RefundedAmount);
+    }
+
+    [Fact]
+    public async Task GC4_GC5_GC6_LoQueNoCabeEnSuMonedaLanza()
+    {
+        // GC-4 solo con una pasarela en unidades menores (minorUnitOnly de keel-core): MercadoPago escribe el importe tal
+        // cual. El id del doble de Stripe empieza por pi_.
+        if (GatewayIdFor("ch-gc4").StartsWith("pi_", StringComparison.Ordinal))
+        {
+            GatewayCurrency("ch-gc4", "KWD");
+            await Assert.ThrowsAsync<ArgumentException>(() => GatewayRefunds("ch-gc4", "1.2345"));
+        }
+        Assert.Throws<ArgumentException>(() => GatewayCurrency("ch-gc5", "ZZZ"));
+        Assert.Throws<ArgumentException>(() => GatewayCurrency("ch-gc6", "kwd"));
+    }
+
     [Fact]
     public async Task GuardarUnMedioYSuRechazo()
     {

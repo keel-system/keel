@@ -10,7 +10,7 @@
 // imagen o con la pasarela, no con un lenguaje. Los comentarios cuentan cómo la usa keel-spring,
 // que es la implementación de referencia; un arnés de otro lenguaje la renderiza igual.
 
-import { gatewayTranslation, inDoubtAnswers, refundIdempotencyKey } from './payment-gateways.js';
+import { CURRENCY_MINOR_UNITS, currencyDigits, gatewayTranslation, inDoubtAnswers, refundIdempotencyKey } from './payment-gateways.js';
 import { SAVED_CARD_FIELDS } from '../payment-vocabulary.js';
 
 export const PAYMENT_PROBES = {
@@ -248,4 +248,65 @@ export const GATEWAY_FAILS_CASES = Object.freeze([
   { id: 'GF-3', call: 'CAPTURE', status: 429, accepted: true, why: 'un 4xx que la pasarela usa para «repite»' },
   { id: 'GF-4', call: 'CAPTURE', status: 400, accepted: false, why: 'un 400 es un rechazo: gatewayRejects' },
   { id: 'GF-5', call: 'CAPTURE', status: 402, accepted: false, why: 'un 402 es un rechazo de la tarjeta: gatewayDeclines' }
+]);
+
+// --- gatewayCurrency (G15 de la corrida payment-dotnet del 2026-12-01) -----------------------------------------------------
+// El doble hablaba UNA moneda: la de `paymentTestCurrency` (el testValue del parámetro, o EUR), fija en las respuestas y en la
+// conversión a unidades menores. Pero cuando la moneda del cobro viaja en la ENTRADA (`charge.currency: { input }`), los
+// escenarios cobran en varias, y el adaptador lee la moneda de la RESPUESTA para convertir el importe: el doble que contesta
+// `eur` a un cobro en KWD hace que 1.235 KWD se lean como 12.35, y un importe de tres decimales ni se puede programar. El
+// agente lo parcheó con una tabla de cuatro monedas. `gatewayCurrency(referencia, moneda)` dice, antes de programar el cobro,
+// en qué moneda habla el doble de ESE cobro; los decimales salen de CURRENCY_MINOR_UNITS (la tabla entera de keel-core), y un
+// código que no es vigente lanza, comparado tal cual («kwd» no es KWD), como `currencyDigits`. Se emite siempre: con la moneda
+// en un parámetro nadie lo llama y el doble sigue en la de siempre.
+
+/** El nombre neutral del helper (cada arnés lo escribe con la caja de su lenguaje). */
+export const GATEWAY_CURRENCY_HELPER = 'gatewayCurrency';
+
+/** El mensaje con el que el helper rechaza un código que no es una moneda vigente. */
+export function gatewayCurrencyMessage(currency) {
+  return `${GATEWAY_CURRENCY_HELPER}: '${currency}' no es una moneda vigente de ISO 4217 (en mayúsculas, como la escribe el escenario)`;
+}
+
+/** El mensaje con el que el doble rechaza un importe con más decimales de los que admite la moneda de su cobro. */
+export function gatewayAmountMessage(amount, currency) {
+  return `El importe ${amount} tiene más decimales de los que admite ${currency}`;
+}
+
+/**
+ * La referencia ejecutable de lo que hace el doble con un importe: su texto decimal en la unidad menor de la moneda del
+ * cobro, sin redondear (lanza con más decimales de los que admite). Es lo que viaja en `amount`/`amount_refunded` de Stripe.
+ */
+export function gatewayMinorUnits(amount, currency) {
+  const digits = currencyDigits(currency);
+  if (digits === null) throw new Error(gatewayCurrencyMessage(currency));
+  const [whole, fraction = ''] = String(amount).split('.');
+  if (fraction.length > digits) throw new Error(gatewayAmountMessage(amount, currency));
+  return String(BigInt(whole + fraction.padEnd(digits, '0')));
+}
+
+/**
+ * La tabla que lleva el doble, partida en filas de `perRow` entradas `[código, decimales]` (el arnés de cada lenguaje la
+ * escribe como su diccionario literal): la de keel-core entera, no las monedas de un escenario.
+ */
+export function gatewayCurrencyRows(perRow = 12) {
+  const entries = Object.entries(CURRENCY_MINOR_UNITS);
+  const rows = [];
+  for (let i = 0; i < entries.length; i += perRow) rows.push(entries.slice(i, i + perRow));
+  return rows;
+}
+
+/**
+ * Los casos que ejecutan los cuatro arneses contra su doble (stub-check de keel-dotnet y keel-go, la prueba de keel-nest y
+ * payment-check de keel-spring). `currency: null` es el cobro sin `gatewayCurrency`: la moneda de los escenarios. `minor`
+ * es lo que el doble pone en la devolución (`amount` de Stripe) y `null` que el helper o el importe lanzan. `minorUnitOnly`:
+ * el caso solo existe con una pasarela que cobra en unidades menores (`amountUnit: 'minor'` del catálogo).
+ */
+export const GATEWAY_CURRENCY_CASES = Object.freeze([
+  { id: 'GC-1', currency: 'KWD', amount: '1.235', minor: '1235', why: 'tres decimales: la devolución de FL-STL-005' },
+  { id: 'GC-2', currency: 'JPY', amount: '500', minor: '500', why: 'una moneda sin decimales' },
+  { id: 'GC-3', currency: null, amount: '5.00', minor: '500', why: 'sin gatewayCurrency, la moneda de los escenarios (dos decimales)' },
+  { id: 'GC-4', currency: 'KWD', amount: '1.2345', minor: null, minorUnitOnly: true, why: 'más decimales de los que admite su moneda: lanza al pasarlo a unidades menores (una pasarela en unidades mayores lo escribe tal cual)' },
+  { id: 'GC-5', currency: 'ZZZ', amount: '1.00', minor: null, why: 'un código que no es vigente: lanza el helper' },
+  { id: 'GC-6', currency: 'kwd', amount: '1.00', minor: null, why: 'el código se compara tal cual: «kwd» no es KWD' }
 ]);

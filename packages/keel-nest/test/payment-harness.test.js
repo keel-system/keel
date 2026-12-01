@@ -14,7 +14,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { HTTP_STUB_ENDPOINTS } from '@keel-system/keel-core/gen/http-stub-probes';
-import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_CASES } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_CURRENCY_CASES, GATEWAY_FAILS_CASES } from '@keel-system/keel-core/gen/payment-probes';
 import { PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS } from '@keel-system/keel-core/gen/payment-gateways';
 import { planFixture, transpileTree } from './helpers/emitted.js';
 import { tmpDir } from './helpers/tmp.js';
@@ -222,6 +222,27 @@ for (const gateway of ['stripe', 'mercadopago']) {
     // La devolución: por el id en el cuerpo (Stripe) o por la ruta (MercadoPago).
     await harness.gatewayFails(harness.GatewayCall.REFUND, 'ch-gf6', 500);
     await assert.rejects(adapter.refund('ch-gf6', 'rf-gf6', harness.gatewayIdFor('ch-gf6'), Decimal.parse('5.00'), 'BRL'), PaymentGatewayUnavailableException, 'la devolución');
+  });
+
+  // G15 (corrida payment-dotnet, 2026-12-01): gatewayCurrency, los casos GC-* de keel-core. El doble habla la moneda de CADA
+  // cobro, y el adaptador la lee de la respuesta para convertir el importe; sin el helper, la de los escenarios (BRL).
+  test(`${gateway}: gatewayCurrency, cada cobro en su moneda y con sus decimales (GC-*)`, async () => {
+    await fresh();
+    const cases = Object.fromEntries(GATEWAY_CURRENCY_CASES.map((item) => [item.id, item]));
+    for (const id of ['GC-1', 'GC-2', 'GC-3']) {
+      const { currency, amount } = cases[id];
+      const reference = `ch-${id.toLowerCase()}`;
+      if (currency) harness.gatewayCurrency(reference, currency);
+      await harness.gatewayRefunds(reference, amount);
+      const refund = await adapter.refund(reference, `rf-${id.toLowerCase()}`, harness.gatewayIdFor(reference), Decimal.parse(amount), currency ?? 'BRL');
+      assert.equal(refund.refundedAmount.toString(), amount, id);
+    }
+    if (gateway === 'stripe') {
+      // GC-4 solo con una pasarela en unidades menores (minorUnitOnly): MercadoPago escribe el importe tal cual.
+      harness.gatewayCurrency('ch-gc4', cases['GC-4'].currency);
+      await assert.rejects(harness.gatewayRefunds('ch-gc4', cases['GC-4'].amount), /más decimales/, 'GC-4');
+    }
+    for (const id of ['GC-5', 'GC-6']) assert.throws(() => harness.gatewayCurrency('ch-gc5', cases[id].currency), /no es una moneda vigente/, id);
   });
 
   // G12 (corrida payment de prueba-gelsa): las primitivas que faltaban, las mismas que el AbstractFlowIT de keel-spring.

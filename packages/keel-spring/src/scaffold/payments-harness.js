@@ -6,7 +6,7 @@
 // No es un doble dentro de la JVM: el servidor habla HTTP con WireMock por el mismo socket que con la
 // pasarela real, con el mismo adaptador. Lo que se mide es el servidor.
 
-import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayAmountMessage, gatewayCurrencyMessage, gatewayCurrencyRows, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 /** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
 const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
 
@@ -53,6 +53,13 @@ export function paymentHarnessSection(model) {
     .map(([field, body]) => `            Map.entry("${field}", "${JSON.stringify(body).replace(/"/g, '\\"')}")`)
     .join(',\n');
   const currency = testCurrency(model);
+  // gatewayCurrency (G15): la tabla de keel-core entera, y los mensajes partidos donde va el valor (JSON.stringify de un
+  // texto es un literal Java válido).
+  const currencyEntries = gatewayCurrencyRows(6)
+    .map((row) => `            ${row.map(([code, digits]) => `Map.entry("${code}", ${digits})`).join(', ')}`)
+    .join(',\n');
+  const [unknownBefore, unknownAfter] = gatewayCurrencyMessage('\u0000').split('\u0000').map((part) => JSON.stringify(part));
+  const [amountBefore, amountMiddle] = gatewayAmountMessage('\u0000', '\u0001').split(/\u0000|\u0001/).map((part) => JSON.stringify(part));
   const routes = Object.entries(probes.calls)
     .map(([call, route]) => `            Map.entry(GatewayCall.${call}, new String[] {"${route.method}", "${route.path}"})`)
     .join(',\n');
@@ -80,8 +87,43 @@ ${routes});
     /** El secreto con el que el perfil local verifica los avisos (parameters/local/payments.yaml). */
     private static final String GATEWAY_WEBHOOK_SECRET = "${PAYMENT_TEST_SECRETS.webhookSecret}";
 
-    /** La moneda de los escenarios (testValue del parámetro de despliegue). */
+    /** La moneda de los escenarios (testValue del parámetro de despliegue): la de un cobro sin gatewayCurrency. */
     private static final String GATEWAY_CURRENCY = "${currency}";
+
+    /** Los decimales de la unidad menor de cada moneda vigente (la tabla de keel-core, ISO 4217). */
+    private static final Map<String, Integer> GATEWAY_CURRENCY_DIGITS = Map.ofEntries(
+${currencyEntries});
+
+    /** La moneda de cada cobro que no habla la de los escenarios, por referencia (gatewayCurrency). */
+    private static final Map<String, String> GATEWAY_CURRENCY_BY_REFERENCE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * El cobro de esa referencia es en esa moneda (el código ISO 4217 que pone el escenario: "KWD", "JPY"):
+     * el doble habla de sus importes en la unidad menor de ESA moneda y la nombra en sus respuestas, que es
+     * de donde el servidor la lee. Llámalo antes de programar el cobro. Sin él, la de los escenarios
+     * (${currency}). Un código que no es vigente lanza.
+     */
+    protected static void gatewayCurrency(String reference, String currency) {
+        if (!GATEWAY_CURRENCY_DIGITS.containsKey(currency)) {
+            throw new IllegalArgumentException(${unknownBefore} + currency + ${unknownAfter});
+        }
+        GATEWAY_CURRENCY_BY_REFERENCE.put(reference, currency);
+    }
+
+    /** La moneda del cobro de esa referencia. */
+    private static String gatewayCurrencyOf(String reference) {
+        return GATEWAY_CURRENCY_BY_REFERENCE.getOrDefault(reference, GATEWAY_CURRENCY);
+    }
+
+    /** Un importe en la unidad menor de la moneda del cobro de esa referencia, sin redondear. */
+    private static long gatewayMinorUnits(BigDecimal amount, String reference) {
+        String currency = gatewayCurrencyOf(reference);
+        int digits = GATEWAY_CURRENCY_DIGITS.get(currency);
+        if (amount.scale() > digits) {
+            throw new IllegalArgumentException(${amountBefore} + amount.toPlainString() + ${amountMiddle} + currency);
+        }
+        return amount.movePointRight(digits).longValueExact();
+    }
 
     /**
      * El id que la pasarela de prueba asigna al cobro de esa referencia. Es determinista para que el
@@ -415,7 +457,7 @@ ${declineMap});
     private static String gatewayObject(String reference, String status, String declineCode, BigDecimal refunded) {
         String id = gatewayIdFor(reference);
         StringBuilder json = new StringBuilder("{\\"id\\": \\"" + id + "\\", \\"object\\": \\"payment_intent\\"")
-                .append(", \\"currency\\": \\"").append(GATEWAY_CURRENCY.toLowerCase(Locale.ROOT)).append("\\"")
+                .append(", \\"currency\\": \\"").append(gatewayCurrencyOf(reference).toLowerCase(Locale.ROOT)).append("\\"")
                 .append(", \\"status\\": \\"").append(GATEWAY_STATUSES.get(status)).append("\\"")
                 .append(", \\"metadata\\": {\\"keel_reference\\": \\"").append(reference).append("\\"}")
                 .append(", \\"client_secret\\": \\"").append(id).append("_secret_test\\"");
@@ -427,8 +469,8 @@ ${declineMap});
                     .append(declineCode == null ? "generic_decline" : declineCode).append("\\"}");
         }
         if (refunded != null) {
-            json.append(", \\"latest_charge\\": {\\"amount_refunded\\": ").append(refunded.movePointRight(2).longValueExact())
-                    .append(", \\"currency\\": \\"").append(GATEWAY_CURRENCY.toLowerCase(Locale.ROOT)).append("\\"}");
+            json.append(", \\"latest_charge\\": {\\"amount_refunded\\": ").append(gatewayMinorUnits(refunded, reference))
+                    .append(", \\"currency\\": \\"").append(gatewayCurrencyOf(reference).toLowerCase(Locale.ROOT)).append("\\"}");
         }
         return json.append("}").toString();
     }
@@ -457,8 +499,8 @@ ${declineMap});
     protected static void gatewayRefunds(String reference, BigDecimal amount) {
         gatewayStub(GatewayCall.REFUND, null, gatewayIdFor(reference), 200,
                 "{\\"id\\": \\"re_" + gatewayIdFor(reference) + "\\", \\"status\\": \\"succeeded\\", \\"amount\\": "
-                        + amount.movePointRight(2).longValueExact() + ", \\"currency\\": \\""
-                        + GATEWAY_CURRENCY.toLowerCase(Locale.ROOT) + "\\", \\"payment_intent\\": \\"" + gatewayIdFor(reference) + "\\"}");
+                        + gatewayMinorUnits(amount, reference) + ", \\"currency\\": \\""
+                        + gatewayCurrencyOf(reference).toLowerCase(Locale.ROOT) + "\\", \\"payment_intent\\": \\"" + gatewayIdFor(reference) + "\\"}");
     }
 
 ${tracks
@@ -469,7 +511,7 @@ ${tracks
         String id = gatewayIdFor(reference);
         List<String> refunds = new java.util.ArrayList<>();
         if (previouslyRefunded != null && previouslyRefunded.signum() > 0) {
-            refunds.add(stripeRefund(id + "_previous", "keel-previous-refund", "${refund.succeeded[0]}", previouslyRefunded));
+            refunds.add(stripeRefund(id + "_previous", "keel-previous-refund", "${refund.succeeded[0]}", previouslyRefunded, reference));
         }
         if (!"MISSING".equals(outcome)) {
             String status = switch (outcome) {
@@ -477,7 +519,7 @@ ${tracks
                 case "PENDING" -> "${refund.pending[0]}";
                 default -> "failed";
             };
-            refunds.add(stripeRefund(id + "_" + refundReference.replaceAll("[^A-Za-z0-9]", ""), refundReference, status, amount));
+            refunds.add(stripeRefund(id + "_" + refundReference.replaceAll("[^A-Za-z0-9]", ""), refundReference, status, amount, reference));
         }
         String list = "{\\"object\\": \\"list\\", \\"has_more\\": false, \\"data\\": [" + String.join(", ", refunds) + "]}";
         String request = "{" + quote("method") + ": " + quote("GET") + ", " + quote("urlPath") + ": " + quote("/v1/refunds") + ", "
@@ -487,9 +529,9 @@ ${tracks
         stubAdmin("/mappings", "{" + quote("request") + ": " + request + ", " + quote("response") + ": " + response + "}");
     }
 
-    private static String stripeRefund(String id, String refundReference, String status, BigDecimal amount) {
+    private static String stripeRefund(String id, String refundReference, String status, BigDecimal amount, String reference) {
         return "{\\"id\\": \\"re_" + id + "\\", \\"object\\": \\"refund\\", \\"status\\": \\"" + status + "\\", \\"amount\\": "
-                + amount.movePointRight(2).longValueExact() + ", \\"currency\\": \\"" + GATEWAY_CURRENCY.toLowerCase(Locale.ROOT)
+                + gatewayMinorUnits(amount, reference) + ", \\"currency\\": \\"" + gatewayCurrencyOf(reference).toLowerCase(Locale.ROOT)
                 + "\\", \\"metadata\\": {\\"${refund.referenceKey}\\": \\"" + refundReference + "\\"}}";
     }
 
@@ -527,7 +569,7 @@ ${declineMap});
                 .append(", \\"status\\": \\"").append(state[0]).append("\\"")
                 .append(", \\"status_detail\\": \\"").append(statusDetail).append("\\"")
                 .append(", \\"external_reference\\": \\"").append(reference).append("\\"")
-                .append(", \\"currency\\": \\"").append(GATEWAY_CURRENCY).append("\\"")
+                .append(", \\"currency\\": \\"").append(gatewayCurrencyOf(reference)).append("\\"")
                 .append(", \\"transactions\\": {\\"payments\\": [{\\"id\\": \\"PAY").append(id)
                 .append("\\", \\"status_detail\\": \\"").append(statusDetail)
                 .append("\\", \\"payment_method\\": {\\"type\\": \\"credit_card\\", \\"url\\": \\"https://pasarela.test/3ds/")

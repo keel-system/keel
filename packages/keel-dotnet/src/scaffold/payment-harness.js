@@ -11,11 +11,11 @@
 // Support/HttpStub.cs, y lo ejecuta contra un WireMock real con el adaptador emitido. Los dos helpers que MANDAN el aviso
 // necesitan el Post del flujo, así que van en FlowTest.cs (`paymentNoticeMembers`).
 
-import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayAmountMessage, gatewayCurrencyMessage, gatewayCurrencyRows, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 /** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
 const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
 
-import { CURRENCY_MINOR_UNITS, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { paymentTestCurrency } from '@keel-system/keel-core/gen/payments-config';
 import { csFile, csString, solution } from './render.js';
 
@@ -68,7 +68,12 @@ function harnessBody(model) {
   const gateway = model.payments.gateway;
   const probes = paymentProbesFor(gateway.id);
   const currency = paymentTestCurrency(model);
-  const digits = CURRENCY_MINOR_UNITS[currency] ?? 2;
+  // gatewayCurrency (G15): la tabla de keel-core entera, y los mensajes partidos donde va el valor.
+  const currencyRows = gatewayCurrencyRows(10)
+    .map((row) => `        ${row.map(([code, digits]) => `[${csString(code)}] = ${digits},`).join(' ')}`)
+    .join('\n');
+  const [unknownBefore, unknownAfter] = gatewayCurrencyMessage('\u0000').split('\u0000');
+  const [amountBefore, amountMiddle] = gatewayAmountMessage('\u0000', '\u0001').split(/\u0000|\u0001/);
   const calls = Object.keys(probes.calls);
   const routes = Object.entries(probes.calls)
     .map(([call, route]) => `        [GatewayCall.${callMember(call)}] = (${csString(route.method)}, ${csString(route.path)}),`)
@@ -117,6 +122,13 @@ public abstract partial class FlowTest
     /// nombrarlo antes de pedir el cobro (para un aviso, por ejemplo).
     /// </summary>
     protected static string GatewayIdFor(string reference) => PaymentGatewayHarness.IdFor(reference);
+
+    /// <summary>
+    /// El cobro de esa referencia es en esa moneda (el código ISO 4217 que pone el escenario: "KWD", "JPY"): el doble habla
+    /// de sus importes en la unidad menor de ESA moneda y la nombra en sus respuestas, que es de donde el servidor la lee.
+    /// Llámalo antes de programar el cobro. Sin él, la de los escenarios (${currency}). Un código que no es vigente lanza.
+    /// </summary>
+    protected static void GatewayCurrency(string reference, string currency) => PaymentGatewayHarness.UseCurrency(reference, currency);
 
     /// <summary>El siguiente cobro con esa referencia queda autorizado (importe retenido).</summary>
     protected static Task GatewayAuthorizes(string reference) => PaymentGatewayHarness.ChargeAnswers(reference, "AUTHORIZED");
@@ -253,11 +265,30 @@ ${routes}
     /// <summary>La ruta del aviso en el servidor.</summary>
     private const string NoticePath = ${csString(PAYMENT_NOTICE_PATH)};
 
-    /// <summary>La moneda de los escenarios (el testValue del parámetro de despliegue, o EUR).</summary>
+    /// <summary>La moneda de los escenarios (el testValue del parámetro de despliegue, o EUR): la de un cobro sin GatewayCurrency.</summary>
     private const string Currency = ${csString(currency)};
 
-    /// <summary>Los decimales de su unidad menor (la tabla de keel-core).</summary>
-    private const int CurrencyDigits = ${digits};
+    /// <summary>Los decimales de la unidad menor de cada moneda vigente (la tabla de keel-core, ISO 4217).</summary>
+    private static readonly Dictionary<string, int> CurrencyDigits = new(StringComparer.Ordinal)
+    {
+${currencyRows}
+    };
+
+    /// <summary>La moneda de cada cobro que no habla la de los escenarios, por referencia (GatewayCurrency).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> CurrencyByReference = new(StringComparer.Ordinal);
+
+    public static void UseCurrency(string reference, string currency)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(currency);
+        if (!CurrencyDigits.ContainsKey(currency))
+        {
+            throw new ArgumentException(${csString(unknownBefore)} + currency + ${csString(unknownAfter)}, nameof(currency));
+        }
+        CurrencyByReference[reference] = currency;
+    }
+
+    private static string CurrencyOf(string reference) => CurrencyByReference.TryGetValue(reference, out var currency) ? currency : Currency;
 
     public static string IdFor(string reference)
     {
@@ -469,23 +500,26 @@ ${authentication
 
     private static string Now() => DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>Un importe decimal ("10.00") en la unidad menor de la moneda de los escenarios, sin redondear.</summary>
-    private static long MinorUnits(string amount)
+    /// <summary>Un importe decimal ("10.00") en la unidad menor de la moneda del cobro de esa referencia, sin redondear.</summary>
+    private static long MinorUnits(string amount, string reference)
     {
+        var currency = CurrencyOf(reference);
+        var digits = CurrencyDigits[currency];
         var parts = amount.Split('.');
         var fraction = parts.Length > 1 ? parts[1] : string.Empty;
-        if (fraction.Length > CurrencyDigits)
+        if (fraction.Length > digits)
         {
-            throw new ArgumentException($"El importe {amount} tiene más decimales de los que admite {Currency}", nameof(amount));
+            throw new ArgumentException(${csString(amountBefore)} + amount + ${csString(amountMiddle)} + currency, nameof(amount));
         }
-        return long.Parse(parts[0] + fraction.PadRight(CurrencyDigits, '0'), CultureInfo.InvariantCulture);
+        return long.Parse(parts[0] + fraction.PadRight(digits, '0'), CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Un importe decimal ("10") con la escala de la moneda de los escenarios ("10.00").</summary>
-    private static string MajorUnits(string amount)
+    /// <summary>Un importe decimal ("10") con la escala de la moneda del cobro de esa referencia ("10.00").</summary>
+    private static string MajorUnits(string amount, string reference)
     {
+        var digits = CurrencyDigits[CurrencyOf(reference)];
         var parts = amount.Split('.');
-        return CurrencyDigits == 0 ? parts[0] : parts[0] + "." + (parts.Length > 1 ? parts[1] : string.Empty).PadRight(CurrencyDigits, '0');
+        return digits == 0 ? parts[0] : parts[0] + "." + (parts.Length > 1 ? parts[1] : string.Empty).PadRight(digits, '0');
     }
 
     private static T Known<T>(Dictionary<string, T> table, string key, string what) =>
@@ -521,7 +555,7 @@ ${declines}
         {
             ["id"] = id,
             ["object"] = "payment_intent",
-            ["currency"] = Currency.ToLowerInvariant(),
+            ["currency"] = CurrencyOf(reference).ToLowerInvariant(),
             ["status"] = Known(Statuses, status, "Estado"),
             ["metadata"] = new JsonObject { [${csString(translation.referenceKey)}] = reference },
             ["client_secret"] = id + "_secret_test"
@@ -536,7 +570,7 @@ ${declines}
         }
         if (refunded is not null)
         {
-            intent["latest_charge"] = new JsonObject { ["amount_refunded"] = MinorUnits(refunded), ["currency"] = Currency.ToLowerInvariant() };
+            intent["latest_charge"] = new JsonObject { ["amount_refunded"] = MinorUnits(refunded, reference), ["currency"] = CurrencyOf(reference).ToLowerInvariant() };
         }
         return intent;
     }
@@ -572,8 +606,8 @@ ${declines}
         {
             ["id"] = "re_" + id,
             ["status"] = "succeeded",
-            ["amount"] = MinorUnits(amount),
-            ["currency"] = Currency.ToLowerInvariant(),
+            ["amount"] = MinorUnits(amount, reference),
+            ["currency"] = CurrencyOf(reference).ToLowerInvariant(),
             ["payment_intent"] = id
         });
     }
@@ -587,14 +621,14 @@ ${tracks
     {
         var id = IdFor(reference);
         var refunds = new JsonArray();
-        if (MinorUnits(previouslyRefunded) > 0)
+        if (MinorUnits(previouslyRefunded, reference) > 0)
         {
-            refunds.Add(StripeRefund(id + "_previous", "keel-previous-refund", ${csString(refund.succeeded[0])}, previouslyRefunded));
+            refunds.Add(StripeRefund(id + "_previous", "keel-previous-refund", ${csString(refund.succeeded[0])}, previouslyRefunded, reference));
         }
         if (outcome != "MISSING")
         {
             var status = outcome switch { "REFUNDED" => ${csString(refund.succeeded[0])}, "PENDING" => ${csString(refund.pending[0])}, _ => "failed" };
-            refunds.Add(StripeRefund(id + "_" + NonAlphanumeric().Replace(refundReference, string.Empty), refundReference, status, amount));
+            refunds.Add(StripeRefund(id + "_" + NonAlphanumeric().Replace(refundReference, string.Empty), refundReference, status, amount, reference));
         }
         var request = new JsonObject
         {
@@ -606,13 +640,13 @@ ${tracks
         return HttpStubHarness.RawMappingAsync(request, HttpStubHarness.Response(200, list.ToJsonString(), 0));
     }
 
-    private static JsonObject StripeRefund(string id, string refundReference, string status, string amount) => new()
+    private static JsonObject StripeRefund(string id, string refundReference, string status, string amount, string reference) => new()
     {
         ["id"] = "re_" + id,
         ["object"] = "refund",
         ["status"] = status,
-        ["amount"] = MinorUnits(amount),
-        ["currency"] = Currency.ToLowerInvariant(),
+        ["amount"] = MinorUnits(amount, reference),
+        ["currency"] = CurrencyOf(reference).ToLowerInvariant(),
         ["metadata"] = new JsonObject { [${csString(refund.referenceKey)}] = refundReference }
     };
 
@@ -667,7 +701,7 @@ ${declines}
         };
         if (refunded is not null)
         {
-            transactions["refunds"] = new JsonArray(MercadopagoRefund(id + "-new", ${csString(refund.succeeded[0])}, refunded));
+            transactions["refunds"] = new JsonArray(MercadopagoRefund(id + "-new", ${csString(refund.succeeded[0])}, refunded, reference));
         }
         return new JsonObject
         {
@@ -675,14 +709,14 @@ ${declines}
             ["status"] = state,
             ["status_detail"] = statusDetail,
             [${csString(translation.referenceKey)}] = reference,
-            ["currency"] = Currency,
+            ["currency"] = CurrencyOf(reference),
             ["transactions"] = transactions
         };
     }
 
     /// <summary>Una devolución de la order con la forma que leen el adaptador y su RefundStatus: id, importe y estado.</summary>
-    private static JsonObject MercadopagoRefund(string id, string status, string amount) =>
-        new() { ["id"] = "REF" + id, ["status"] = status, ["amount"] = MajorUnits(amount) };
+    private static JsonObject MercadopagoRefund(string id, string status, string amount, string reference) =>
+        new() { ["id"] = "REF" + id, ["status"] = status, ["amount"] = MajorUnits(amount, reference) };
 ${tracks
   ? `
     /// <summary>
@@ -697,12 +731,12 @@ ${tracks
             var refunds = new JsonArray();
             if (MinorOf(previouslyRefunded) > 0)
             {
-                refunds.Add(MercadopagoRefund(id + "-previous", ${csString(refund.succeeded[0])}, previouslyRefunded));
+                refunds.Add(MercadopagoRefund(id + "-previous", ${csString(refund.succeeded[0])}, previouslyRefunded, reference));
             }
             if (outcome != "MISSING")
             {
                 var status = outcome switch { "REFUNDED" => ${csString(refund.succeeded[0])}, "PENDING" => ${csString(refund.pending[0])}, _ => "failed" };
-                refunds.Add(MercadopagoRefund(id + "-" + NonAlphanumeric().Replace(refundReference, string.Empty), status, amount));
+                refunds.Add(MercadopagoRefund(id + "-" + NonAlphanumeric().Replace(refundReference, string.Empty), status, amount, reference));
             }
             var order = GatewayObject(reference, "CAPTURED", null, null);
             order["transactions"]!["refunds"] = refunds;

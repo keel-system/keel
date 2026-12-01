@@ -59,3 +59,17 @@ test('los casos GF-* son los que mide cada arnés, y el mensaje del rechazo nomb
   }
   assert.match(gatewayFailsMessage('stripe', 400), /gatewayRejects o gatewayDeclines/);
 });
+
+// G15 (corrida payment-dotnet, 2026-12-01): `gatewayCurrency(referencia, moneda)`. El doble habla la moneda de CADA cobro, con
+// los decimales de la tabla de keel-core, y el adaptador la lee de la respuesta para convertir el importe.
+test('gatewayCurrency: los casos GC-* contra la referencia, con la tabla entera de keel-core (G15)', async () => {
+  const { CURRENCY_MINOR_UNITS } = await import('../src/lib/gen/payment-gateways.js');
+  const { GATEWAY_CURRENCY_CASES, gatewayCurrencyRows, gatewayMinorUnits } = await import('../src/lib/gen/payment-probes.js');
+  for (const item of GATEWAY_CURRENCY_CASES) {
+    const currency = item.currency ?? 'EUR';
+    if (item.minor === null) assert.throws(() => gatewayMinorUnits(item.amount, currency), item.id);
+    else assert.equal(gatewayMinorUnits(item.amount, currency), item.minor, item.id);
+  }
+  assert.deepEqual(Object.fromEntries(gatewayCurrencyRows(12).flat()), CURRENCY_MINOR_UNITS, 'las filas son la tabla entera');
+  assert.ok(gatewayCurrencyRows(12).every((row) => row.length <= 12));
+});

@@ -9,11 +9,11 @@
 // el mismo adaptador. Lo que se mide es el servidor. Lo que el stub ENTIENDE de lo que se programa aquí, y que lo que
 // devuelve es lo que lee el adaptador emitido, lo mide `npm run stub-check` (scripts/probes/payment_probe_test.go).
 
-import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayAmountMessage, gatewayCurrencyMessage, gatewayCurrencyRows, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 /** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
 const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
 
-import { CURRENCY_MINOR_UNITS, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { paymentTestCurrency } from '@keel-system/keel-core/gen/payments-config';
 import { HTTP_STUB_ENDPOINTS } from '@keel-system/keel-core/gen/http-stub-probes';
 import { alignRows, goString, keyedLiteral } from '../lib/go-source.js';
@@ -21,7 +21,7 @@ import { alignRows, goString, keyedLiteral } from '../lib/go-source.js';
 /** El archivo del arnés en tests/integration. */
 export const PAYMENT_HARNESS_FILE = 'payment_gateway_test.go';
 
-export const PAYMENT_HARNESS_IMPORTS = ['crypto/hmac', 'crypto/rand', 'crypto/sha256', 'encoding/hex', 'fmt', 'net/http', 'slices', 'strconv', 'strings', 'time'];
+export const PAYMENT_HARNESS_IMPORTS = ['crypto/hmac', 'crypto/rand', 'crypto/sha256', 'encoding/hex', 'fmt', 'net/http', 'slices', 'strconv', 'strings', 'sync', 'time'];
 
 export function usesPaymentHarness(model) {
   return Boolean(model.payments);
@@ -36,7 +36,12 @@ export function paymentHarnessBody(model) {
   const gateway = model.payments.gateway;
   const probes = paymentProbesFor(gateway.id);
   const currency = paymentTestCurrency(model);
-  const digits = CURRENCY_MINOR_UNITS[currency] ?? 2;
+  // gatewayCurrency (G15): la tabla de keel-core entera, y los mensajes partidos donde va el valor.
+  const currencyRows = gatewayCurrencyRows(10)
+    .map((row) => `\t${row.map(([code, digits]) => `${goString(code)}: ${digits},`).join(' ')}`)
+    .join('\n');
+  const [unknownBefore, unknownAfter] = gatewayCurrencyMessage('\u0000').split('\u0000');
+  const [amountBefore, amountMiddle] = gatewayAmountMessage('\u0000', '\u0001').split(/\u0000|\u0001/);
   const calls = Object.entries(probes.calls);
   const constants = alignRows(calls.map(([call]) => ({ indent: '\t', cells: [gatewayCallConstant(call), `GatewayCall = ${goString(call)}`] }))).join('\n');
   const routes = keyedLiteral(calls.map(([call, route]) => [gatewayCallConstant(call), `{${goString(route.method)}, ${goString(route.path)}}`])).join('\n');
@@ -89,11 +94,45 @@ const (
 	paymentWebhookSecret = ${goString(PAYMENT_TEST_SECRETS.webhookSecret)}
 	// paymentNoticePath es la ruta del aviso en el servidor.
 	paymentNoticePath = ${goString(PAYMENT_NOTICE_PATH)}
-	// paymentCurrency es la moneda de los escenarios (el testValue del parámetro de despliegue, o EUR).
+	// paymentCurrency es la moneda de los escenarios (el testValue del parámetro de despliegue, o EUR): la de un cobro sin
+	// GatewayCurrency.
 	paymentCurrency = ${goString(currency)}
-	// paymentCurrencyDigits son los decimales de su unidad menor (la tabla de keel-core).
-	paymentCurrencyDigits = ${digits}
 )
+
+// gatewayCurrencyDigits son los decimales de la unidad menor de cada moneda vigente (la tabla de keel-core, ISO 4217).
+var gatewayCurrencyDigits = map[string]int{
+${currencyRows}
+}
+
+// gatewayCurrencyByReference es la moneda de cada cobro que no habla la de los escenarios, por referencia (GatewayCurrency).
+var gatewayCurrencyByReference sync.Map
+
+// GatewayCurrency dice que el cobro de esa referencia es en esa moneda (el código ISO 4217 que pone el escenario: "KWD",
+// "JPY"): el doble habla de sus importes en la unidad menor de ESA moneda y la nombra en sus respuestas, que es de donde
+// el servidor la lee. Llámalo antes de programar el cobro. Sin él, la de los escenarios (${currency}). Un código que no es
+// vigente para la prueba.
+func (s *Scenario) GatewayCurrency(reference, currency string) {
+	s.Helper()
+	if err := useGatewayCurrency(reference, currency); err != nil {
+		s.Fatal(err)
+	}
+}
+
+func useGatewayCurrency(reference, currency string) error {
+	if _, ok := gatewayCurrencyDigits[currency]; !ok {
+		return fmt.Errorf(${goString(`${unknownBefore}%s${unknownAfter}`)}, currency)
+	}
+	gatewayCurrencyByReference.Store(reference, currency)
+	return nil
+}
+
+// gatewayCurrencyOf es la moneda del cobro de esa referencia.
+func gatewayCurrencyOf(reference string) string {
+	if currency, ok := gatewayCurrencyByReference.Load(reference); ok {
+		return currency.(string)
+	}
+	return paymentCurrency
+}
 
 // GatewayIDFor es el id que la pasarela de prueba asigna al cobro de esa referencia. Es determinista para que el
 // escenario pueda nombrarlo antes de pedir el cobro (para un aviso, por ejemplo).
@@ -491,22 +530,25 @@ func gatewayNow() string {
 	return strconv.FormatInt(time.Now().Unix(), 10)
 }
 
-// minorUnits es un importe decimal ("10.00") en la unidad menor de la moneda de los escenarios, sin redondear.
-func minorUnits(amount string) (int64, error) {
+// minorUnits es un importe decimal ("10.00") en la unidad menor de la moneda del cobro de esa referencia, sin redondear.
+func minorUnits(amount, reference string) (int64, error) {
+	currency := gatewayCurrencyOf(reference)
+	digits := gatewayCurrencyDigits[currency]
 	whole, fraction, _ := strings.Cut(amount, ".")
-	if len(fraction) > paymentCurrencyDigits {
-		return 0, fmt.Errorf("el importe %s tiene más decimales de los que admite %s", amount, paymentCurrency)
+	if len(fraction) > digits {
+		return 0, fmt.Errorf(${goString(`${amountBefore}%s${amountMiddle}%s`)}, amount, currency)
 	}
-	return strconv.ParseInt(whole+fraction+strings.Repeat("0", paymentCurrencyDigits-len(fraction)), 10, 64)
+	return strconv.ParseInt(whole+fraction+strings.Repeat("0", digits-len(fraction)), 10, 64)
 }
 
-// majorUnits es un importe decimal ("10") con la escala de la moneda de los escenarios ("10.00").
-func majorUnits(amount string) string {
+// majorUnits es un importe decimal ("10") con la escala de la moneda del cobro de esa referencia ("10.00").
+func majorUnits(amount, reference string) string {
+	digits := gatewayCurrencyDigits[gatewayCurrencyOf(reference)]
 	whole, fraction, _ := strings.Cut(amount, ".")
-	if paymentCurrencyDigits == 0 {
+	if digits == 0 {
 		return whole
 	}
-	return whole + "." + fraction + strings.Repeat("0", max(0, paymentCurrencyDigits-len(fraction)))
+	return whole + "." + fraction + strings.Repeat("0", max(0, digits-len(fraction)))
 }
 
 // known es table[key], o un error que dice cuáles hay.
@@ -534,7 +576,7 @@ function stripeSpecific(probes, tracks) {
     [
       ['"id"', 'id'],
       ['"object"', '"payment_intent"'],
-      ['"currency"', 'strings.ToLower(paymentCurrency)'],
+      ['"currency"', 'strings.ToLower(gatewayCurrencyOf(reference))'],
       ['"status"', 'state'],
       ['"metadata"', `map[string]any{${goString(translation.referenceKey)}: reference}`],
       ['"client_secret"', 'id + "_secret_test"']
@@ -575,11 +617,11 @@ ${intent}
 		intent["last_payment_error"] = map[string]any{"code": "card_declined", "decline_code": declineCode}
 	}
 	if refunded != "" {
-		minor, err := minorUnits(refunded)
+		minor, err := minorUnits(refunded, reference)
 		if err != nil {
 			return nil, err
 		}
-		intent["latest_charge"] = map[string]any{"amount_refunded": minor, "currency": strings.ToLower(paymentCurrency)}
+		intent["latest_charge"] = map[string]any{"amount_refunded": minor, "currency": strings.ToLower(gatewayCurrencyOf(reference))}
 	}
 	return intent, nil
 }
@@ -614,7 +656,7 @@ func expiredCapture() map[string]any {
 
 func (s *Scenario) gatewayRefunds(reference, amount string) error {
 	s.Helper()
-	minor, err := minorUnits(amount)
+	minor, err := minorUnits(amount, reference)
 	if err != nil {
 		return err
 	}
@@ -623,7 +665,7 @@ func (s *Scenario) gatewayRefunds(reference, amount string) error {
 		"id":             "re_" + id,
 		"status":         "succeeded",
 		"amount":         minor,
-		"currency":       strings.ToLower(paymentCurrency),
+		"currency":       strings.ToLower(gatewayCurrencyOf(reference)),
 		"payment_intent": id,
 	})
 	return nil
@@ -643,14 +685,14 @@ func (s *Scenario) gatewayRefundsAtGateway(reference, refundReference, outcome, 
 	id := gatewayIDFor(reference)
 	refunds := []any{}
 	if previouslyRefunded != "0" && previouslyRefunded != "" {
-		previous, err := stripeRefund(id+"_previous", "keel-previous-refund", gatewayRefundSucceeded, previouslyRefunded)
+		previous, err := stripeRefund(id+"_previous", "keel-previous-refund", gatewayRefundSucceeded, previouslyRefunded, reference)
 		if err != nil {
 			return err
 		}
 		refunds = append(refunds, previous)
 	}
 	if outcome != "MISSING" {
-		current, err := stripeRefund(id+"_"+refundReference, refundReference, gatewayRefundStatus(outcome), amount)
+		current, err := stripeRefund(id+"_"+refundReference, refundReference, gatewayRefundStatus(outcome), amount, reference)
 		if err != nil {
 			return err
 		}
@@ -666,12 +708,12 @@ func (s *Scenario) gatewayRefundsAtGateway(reference, refundReference, outcome, 
 }
 
 // stripeRefund es un Refund de Stripe con la forma que lee el adaptador.
-func stripeRefund(id, refundReference, status, amount string) (map[string]any, error) {
-	minor, err := minorUnits(amount)
+func stripeRefund(id, refundReference, status, amount, reference string) (map[string]any, error) {
+	minor, err := minorUnits(amount, reference)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": "re_" + id, "object": "refund", "status": status, "amount": minor, "currency": strings.ToLower(paymentCurrency), "metadata": map[string]any{${goString(refund.referenceKey)}: refundReference}}, nil
+	return map[string]any{"id": "re_" + id, "object": "refund", "status": status, "amount": minor, "currency": strings.ToLower(gatewayCurrencyOf(reference)), "metadata": map[string]any{${goString(refund.referenceKey)}: refundReference}}, nil
 }
 
 `
@@ -699,7 +741,7 @@ function mercadopagoSpecific(probes, tracks) {
       ['"status"', 'state.status'],
       ['"status_detail"', 'detail'],
       [goString(translation.referenceKey), 'reference'],
-      ['"currency"', 'paymentCurrency'],
+      ['"currency"', 'gatewayCurrencyOf(reference)'],
       ['"transactions"', 'transactions']
     ],
     '\t\t'
@@ -742,7 +784,7 @@ func gatewayObject(reference, status, detail, refunded string) (map[string]any, 
 		}},
 	}
 	if refunded != "" {
-		transactions["refunds"] = []any{mercadopagoRefund(id+"-new", ${goString(refund.succeeded[0])}, refunded)}
+		transactions["refunds"] = []any{mercadopagoRefund(id+"-new", ${goString(refund.succeeded[0])}, refunded, reference)}
 	}
 	return map[string]any{
 ${order}
@@ -764,8 +806,8 @@ func (s *Scenario) gatewayDeclines(reference, reason string) error {
 }
 
 // mercadopagoRefund es una devolución de la order con la forma que leen el adaptador y su RefundStatus: id, importe y estado.
-func mercadopagoRefund(id, status, amount string) map[string]any {
-	return map[string]any{"id": "REF" + id, "status": status, "amount": majorUnits(amount)}
+func mercadopagoRefund(id, status, amount, reference string) map[string]any {
+	return map[string]any{"id": "REF" + id, "status": status, "amount": majorUnits(amount, reference)}
 }
 ${tracks
   ? `
@@ -782,10 +824,10 @@ func (s *Scenario) gatewayRefundsAtGateway(reference, refundReference, outcome, 
 	id := gatewayIDFor(reference)
 	refunds := []any{}
 	if previouslyRefunded != "0" && previouslyRefunded != "" {
-		refunds = append(refunds, mercadopagoRefund(id+"-previous", gatewayRefundSucceeded, previouslyRefunded))
+		refunds = append(refunds, mercadopagoRefund(id+"-previous", gatewayRefundSucceeded, previouslyRefunded, reference))
 	}
 	if outcome != "MISSING" {
-		refunds = append(refunds, mercadopagoRefund(id+"-"+refundReference, gatewayRefundStatus(outcome), amount))
+		refunds = append(refunds, mercadopagoRefund(id+"-"+refundReference, gatewayRefundStatus(outcome), amount, reference))
 	}
 	order, err := gatewayObject(reference, "CAPTURED", "", "")
 	if err != nil {

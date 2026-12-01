@@ -11,11 +11,11 @@
 // stub): por eso se puede EJECUTAR en las pruebas de keel-nest contra un admin falso. `flow.ts` lo reexporta, y los
 // flujos siguen importando solo de `flow.ts`.
 
-import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_TARGETS, REFUND_KEY_MARKER, gatewayAmountMessage, gatewayCurrencyMessage, gatewayCurrencyRows, gatewayFailsBody, gatewayFailsMessage, gatewayFailsStatuses, REFUND_REFERENCE_DOC_LINES, incompleteSavedCardResponses, paymentProbesFor, refundReferenceMessage, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 /** Las dos mitades del rechazo de G7 alrededor del valor recibido (refundReferenceMessage de keel-core). */
 const refundMistake = (helper) => refundReferenceMessage(helper, '\u0000').split('\u0000');
 
-import { CURRENCY_MINOR_UNITS, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, gatewayTranslation, refundTranslation, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { tsString } from './render.js';
 import { paymentTestCurrency } from '@keel-system/keel-core/gen/payments-config';
 
@@ -37,6 +37,7 @@ export function paymentHarnessExports(model) {
 const PAYMENT_HARNESS_EXPORTS = [
   'GatewayCall',
   'gatewayIdFor',
+  'gatewayCurrency',
   'gatewayAuthorizes',
   'gatewayCharges',
   'gatewayRequiresAction',
@@ -73,6 +74,12 @@ function paymentGatewayTs(model) {
   const gateway = model.payments.gateway;
   const probes = paymentProbesFor(gateway.id);
   const currency = testCurrency(model);
+  // gatewayCurrency (G15): la tabla de keel-core entera, y los mensajes partidos donde va el valor.
+  const currencyRows = gatewayCurrencyRows(10)
+    .map((row) => `  ${row.map(([code, digits]) => `${code}: ${digits}`).join(', ')}`)
+    .join(',\n');
+  const [unknownBefore, unknownAfter] = gatewayCurrencyMessage('\u0000').split('\u0000');
+  const [amountBefore, amountMiddle] = gatewayAmountMessage('\u0000', '\u0001').split(/\u0000|\u0001/);
   // La respuesta de guardar con el resumen en las rutas que lee el adaptador (keel-core: savedCardResponse): la MISMA
   // que escribe el AbstractFlowIT de keel-spring.
   const cardTemplate = JSON.stringify(savedCardResponse(gateway.id, { brand: '@B@', last4: '@L@', expMonth: -71, expYear: -72 }))
@@ -112,11 +119,31 @@ ${routes}
 /** El secreto con el que el perfil local verifica los avisos (config/parameters/local/payments.yaml). */
 const GATEWAY_WEBHOOK_SECRET = ${tsString(PAYMENT_TEST_SECRETS.webhookSecret)};
 
-/** La moneda de los escenarios (testValue del parámetro de despliegue). */
+/** La moneda de los escenarios (testValue del parámetro de despliegue): la de un cobro sin gatewayCurrency. */
 const GATEWAY_CURRENCY = ${tsString(currency)};
 
-/** Los decimales de su unidad menor (la tabla de keel-core). */
-const GATEWAY_CURRENCY_DIGITS: number = ${CURRENCY_MINOR_UNITS[currency] ?? 2};
+/** Los decimales de la unidad menor de cada moneda vigente (la tabla de keel-core, ISO 4217). */
+const GATEWAY_CURRENCY_DIGITS: Readonly<Record<string, number>> = {
+${currencyRows}
+};
+
+/** La moneda de cada cobro que no habla la de los escenarios, por referencia (gatewayCurrency). */
+const GATEWAY_CURRENCY_BY_REFERENCE = new Map<string, string>();
+
+/**
+ * El cobro de esa referencia es en esa moneda (el código ISO 4217 que pone el escenario: 'KWD', 'JPY'): el doble habla de
+ * sus importes en la unidad menor de ESA moneda y la nombra en sus respuestas, que es de donde el servidor la lee.
+ * Llámalo antes de programar el cobro. Sin él, la de los escenarios (${currency}). Un código que no es vigente lanza.
+ */
+export function gatewayCurrency(reference: string, currency: string): void {
+  if (!Object.hasOwn(GATEWAY_CURRENCY_DIGITS, currency)) throw new Error(${tsString(unknownBefore)} + currency + ${tsString(unknownAfter)});
+  GATEWAY_CURRENCY_BY_REFERENCE.set(reference, currency);
+}
+
+/** La moneda del cobro de esa referencia. */
+function currencyOf(reference: string): string {
+  return GATEWAY_CURRENCY_BY_REFERENCE.get(reference) ?? GATEWAY_CURRENCY;
+}
 
 /** Lo mínimo del flujo que necesita un aviso: mandar un POST con su cuerpo literal y sus cabeceras. */
 export interface NoticeSender<R> {
@@ -401,17 +428,20 @@ function gatewayHmac(secret: string, payload: string): string {
 ${
     gateway.amountUnit === 'minor'
       ? `
-/** Un importe decimal ('10.00') en la unidad menor de la moneda de los escenarios, sin redondear. */
-function minorUnits(amount: string): number {
+/** Un importe decimal ('10.00') en la unidad menor de la moneda del cobro de esa referencia, sin redondear. */
+function minorUnits(amount: string, reference: string): number {
+  const currency = currencyOf(reference);
+  const digits = GATEWAY_CURRENCY_DIGITS[currency]!;
   const [whole, fraction = ''] = amount.split('.');
-  if (fraction.length > GATEWAY_CURRENCY_DIGITS) throw new Error(\`El importe \${amount} tiene más decimales de los que admite \${GATEWAY_CURRENCY}\`);
-  return Number(\`\${whole}\${fraction.padEnd(GATEWAY_CURRENCY_DIGITS, '0')}\`);
+  if (fraction.length > digits) throw new Error(${tsString(amountBefore)} + amount + ${tsString(amountMiddle)} + currency);
+  return Number(\`\${whole}\${fraction.padEnd(digits, '0')}\`);
 }`
       : `
-/** Un importe decimal ('10') con la escala de la moneda de los escenarios ('10.00'). */
-function majorUnits(amount: string): string {
+/** Un importe decimal ('10') con la escala de la moneda del cobro de esa referencia ('10.00'). */
+function majorUnits(amount: string, reference: string): string {
+  const digits = GATEWAY_CURRENCY_DIGITS[currencyOf(reference)]!;
   const [whole, fraction = ''] = amount.split('.');
-  return GATEWAY_CURRENCY_DIGITS === 0 ? whole! : \`\${whole}.\${fraction.padEnd(GATEWAY_CURRENCY_DIGITS, '0')}\`;
+  return digits === 0 ? whole! : \`\${whole}.\${fraction.padEnd(digits, '0')}\`;
 }`
   }
 ${specific}`;
@@ -437,14 +467,14 @@ function gatewayObject(reference: string, status: string, declineCode: string | 
   const object: Record<string, unknown> = {
     id,
     object: 'payment_intent',
-    currency: GATEWAY_CURRENCY.toLowerCase(),
+    currency: currencyOf(reference).toLowerCase(),
     status: GATEWAY_STATUSES[status],
     metadata: { ${tsString(translation.referenceKey)}: reference },
     client_secret: \`\${id}_secret_test\`
   };
   if (status === 'ACTION_REQUIRED') object.next_action = { type: 'use_stripe_sdk' };
   if (status === 'FAILED') object.last_payment_error = { code: 'card_declined', decline_code: declineCode ?? 'generic_decline' };
-  if (refunded != null) object.latest_charge = { amount_refunded: minorUnits(refunded), currency: GATEWAY_CURRENCY.toLowerCase() };
+  if (refunded != null) object.latest_charge = { amount_refunded: minorUnits(refunded, reference), currency: currencyOf(reference).toLowerCase() };
   return object;
 }
 
@@ -469,7 +499,7 @@ function gatewayExpiredCapture(): unknown {
 /** La devolución del cobro de esa referencia se completa por ese importe ('5.00'). */
 export async function gatewayRefunds(reference: string, amount: string): Promise<void> {
   const id = gatewayIdFor(reference);
-  await gatewayStub('REFUND', null, id, 200, { id: \`re_\${id}\`, status: 'succeeded', amount: minorUnits(amount), currency: GATEWAY_CURRENCY.toLowerCase(), payment_intent: id });
+  await gatewayStub('REFUND', null, id, 200, { id: \`re_\${id}\`, status: 'succeeded', amount: minorUnits(amount, reference), currency: currencyOf(reference).toLowerCase(), payment_intent: id });
 }
 
 ${tracks
@@ -478,10 +508,10 @@ ${tracks
 async function gatewayRefundsAtGateway(reference: string, refundReference: string, outcome: string, amount: string, previouslyRefunded: string): Promise<void> {
   const id = gatewayIdFor(reference);
   const refunds: Record<string, unknown>[] = [];
-  if (minorUnits(previouslyRefunded) > 0) refunds.push(stripeRefund(\`\${id}_previous\`, 'keel-previous-refund', ${tsString(refund.succeeded[0])}, previouslyRefunded));
+  if (minorUnits(previouslyRefunded, reference) > 0) refunds.push(stripeRefund(\`\${id}_previous\`, 'keel-previous-refund', ${tsString(refund.succeeded[0])}, previouslyRefunded, reference));
   if (outcome !== 'MISSING') {
     const status = outcome === 'REFUNDED' ? ${tsString(refund.succeeded[0])} : outcome === 'PENDING' ? ${tsString(refund.pending[0])} : 'failed';
-    refunds.push(stripeRefund(\`\${id}_\${refundReference.replace(/[^A-Za-z0-9]/g, '')}\`, refundReference, status, amount));
+    refunds.push(stripeRefund(\`\${id}_\${refundReference.replace(/[^A-Za-z0-9]/g, '')}\`, refundReference, status, amount, reference));
   }
   await stubRawMapping(
     { method: 'GET', urlPath: '/v1/refunds', queryParameters: { payment_intent: { equalTo: id } } },
@@ -489,8 +519,8 @@ async function gatewayRefundsAtGateway(reference: string, refundReference: strin
   );
 }
 
-function stripeRefund(id: string, refundReference: string, status: string, amount: string): Record<string, unknown> {
-  return { id: \`re_\${id}\`, object: 'refund', status, amount: minorUnits(amount), currency: GATEWAY_CURRENCY.toLowerCase(), metadata: { ${tsString(refund.referenceKey)}: refundReference } };
+function stripeRefund(id: string, refundReference: string, status: string, amount: string, reference: string): Record<string, unknown> {
+  return { id: \`re_\${id}\`, object: 'refund', status, amount: minorUnits(amount, reference), currency: currencyOf(reference).toLowerCase(), metadata: { ${tsString(refund.referenceKey)}: refundReference } };
 }
 
 `
@@ -529,13 +559,13 @@ function gatewayObject(reference: string, status: string, detail: string | null,
   const transactions: Record<string, unknown> = {
     payments: [{ id: \`PAY\${id}\`, status_detail: statusDetail, payment_method: { type: 'credit_card', url: \`https://pasarela.test/3ds/\${id}\` } }]
   };
-  if (refunded != null) transactions.refunds = [mercadopagoRefund(\`\${id}-new\`, ${tsString(refund.succeeded[0])}, refunded)];
-  return { id, status: state, status_detail: statusDetail, ${tsString(translation.referenceKey)}: reference, currency: GATEWAY_CURRENCY, transactions };
+  if (refunded != null) transactions.refunds = [mercadopagoRefund(\`\${id}-new\`, ${tsString(refund.succeeded[0])}, refunded, reference)];
+  return { id, status: state, status_detail: statusDetail, ${tsString(translation.referenceKey)}: reference, currency: currencyOf(reference), transactions };
 }
 
 // Una devolución de la order con la forma que leen el adaptador y su refundStatus: id, importe y estado.
-function mercadopagoRefund(id: string, status: string, amount: string): Record<string, unknown> {
-  return { id: \`REF\${id}\`, status, amount: majorUnits(amount) };
+function mercadopagoRefund(id: string, status: string, amount: string, reference: string): Record<string, unknown> {
+  return { id: \`REF\${id}\`, status, amount: majorUnits(amount, reference) };
 }
 ${tracks
   ? `
@@ -544,10 +574,10 @@ ${tracks
 async function gatewayRefundsAtGateway(reference: string, refundReference: string, outcome: string, amount: string, previouslyRefunded: string): Promise<void> {
   const id = gatewayIdFor(reference);
   const refunds: Record<string, unknown>[] = [];
-  if (Number(previouslyRefunded) > 0) refunds.push(mercadopagoRefund(\`\${id}-previous\`, ${tsString(refund.succeeded[0])}, previouslyRefunded));
+  if (Number(previouslyRefunded) > 0) refunds.push(mercadopagoRefund(\`\${id}-previous\`, ${tsString(refund.succeeded[0])}, previouslyRefunded, reference));
   if (outcome !== 'MISSING') {
     const status = outcome === 'REFUNDED' ? ${tsString(refund.succeeded[0])} : outcome === 'PENDING' ? ${tsString(refund.pending[0])} : 'failed';
-    refunds.push(mercadopagoRefund(\`\${id}-\${refundReference.replace(/[^A-Za-z0-9]/g, '')}\`, status, amount));
+    refunds.push(mercadopagoRefund(\`\${id}-\${refundReference.replace(/[^A-Za-z0-9]/g, '')}\`, status, amount, reference));
   }
   const order = gatewayObject(reference, 'CAPTURED', null, null);
   (order['transactions'] as Record<string, unknown>)['refunds'] = refunds;

@@ -16,6 +16,7 @@
 //   transport-retry  el transporte reutiliza conexiones, y con ellas vuelve el reintento propio de SocketsHttpHandler
 //   payment-body     el cobro del doble deja de casar por la referencia en el cuerpo (dos cobros a la vez se pisan)
 //   payment-forged   el arnés firma el aviso «falsificado» con el secreto bueno
+//   gateway-currency el doble ignora GatewayCurrency y habla siempre la moneda de los escenarios (G15: cae GC-1)
 //
 // Y la pasarela de pago (incremento 13d): las sondas de scripts/probes/PaymentProbes, con el arnés emitido de
 // payment-checkout (Support/HttpStub.cs y Support/PaymentGateway.cs, compilados solos) y su adaptador y su verificador,
@@ -42,7 +43,8 @@ const SABOTAGES = {
   fault: ['tests/StockReservation.IntegrationTests/Support/HttpStub.cs', `"${HTTP_STUB_FAULT}"`, '"CONNECTION_RESET"'],
   'transport-retry': ['src/StockReservation.Infrastructure/Clients/HttpExchange.cs', 'message.Headers.ConnectionClose = true;', 'message.Headers.ConnectionClose = false;'],
   'payment-body': [PAYMENT_HARNESS, 'request["bodyPatterns"] = new JsonArray(new JsonObject { ["contains"] = bodyContains });', '_ = bodyContains;'],
-  'payment-forged': [PAYMENT_HARNESS, 'forged ? WebhookSecret + "-falso" : WebhookSecret', 'forged ? WebhookSecret : WebhookSecret']
+  'payment-forged': [PAYMENT_HARNESS, 'forged ? WebhookSecret + "-falso" : WebhookSecret', 'forged ? WebhookSecret : WebhookSecret'],
+  'gateway-currency': [PAYMENT_HARNESS, 'out var currency) ? currency : Currency;', 'out var currency) ? Currency : Currency;']
 };
 const PAYMENT_GATEWAYS = ['stripe', 'mercadopago'];
 if (sabotage && !SABOTAGES[sabotage]) {

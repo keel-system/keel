@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { inDoubtCasesFor } from '@keel-system/keel-core/gen/payment-gateways';
-import { DEFAULT_SAVED_CARD, GATEWAY_FAILS_CASES, gatewayFailsBody, incompleteSavedCardResponses, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
+import { DEFAULT_SAVED_CARD, GATEWAY_CURRENCY_CASES, GATEWAY_FAILS_CASES, gatewayFailsBody, gatewayMinorUnits, incompleteSavedCardResponses, paymentProbesFor, saveAuthenticationRejection, savedCardResponse } from '@keel-system/keel-core/gen/payment-probes';
 import {
   CURRENCY_CASES,
   CURRENCY_MINOR_UNITS,
@@ -558,7 +558,7 @@ ${model.payments.refund?.amount ? `    @Test
         }
     }
 
-${inDoubtTests(gateway, calls)}${gatewayFailsTests(model, gateway, calls)}${notFoundTests(calls, probes, failure)}${savedMethodTests(model, gateway, calls)}${rawJsonTest(shapes.rawJson)}    @Test
+${inDoubtTests(gateway, calls)}${gatewayFailsTests(model, gateway, calls)}${gatewayCurrencyTests(model, gateway, calls)}${notFoundTests(calls, probes, failure)}${savedMethodTests(model, gateway, calls)}${rawJsonTest(shapes.rawJson)}    @Test
     void unAvisoFirmadoPorLaPasarelaVerificaYDiceDeQueCobroHabla() {
         Notice notice = notice(SECRET, NOW.getEpochSecond(), "");
         assertEquals(notice.id(), verifier().verify(notice.body(), notice.headers(), notice.query()).orElseThrow());
@@ -766,6 +766,25 @@ ${authentication ? `    @Test
 // G13: el fallo que programa gatewayFails (el cuerpo de keel-core, sin código de rechazo de negocio) lo lee el adaptador
 // emitido como duda, con cada status que el helper admite (GF-1 a GF-3). Que el helper apunte la ruta de cada pasarela lo
 // compila compile-check y lo ejecutan los arneses de keel-nest, keel-dotnet y keel-go contra su doble.
+// G15 (corrida payment-dotnet, 2026-12-01): gatewayCurrency. El doble habla la moneda de CADA cobro, en las unidades menores
+// que dice keel-core (gatewayMinorUnits), y el adaptador emitido tiene que leer el importe con la moneda de la RESPUESTA: es
+// lo que el doble de una sola moneda rompía (1.235 KWD leído como 12.35). Solo con una pasarela en unidades menores; que el
+// helper del AbstractFlowIT escriba esas formas lo compila compile-check y lo ejecutan los arneses de los otros tres.
+function gatewayCurrencyTests(model, gateway, calls) {
+  if (gateway !== 'stripe' || !model.payments.refund?.amount) return '';
+  return GATEWAY_CURRENCY_CASES.filter((entry) => entry.currency && entry.minor !== null)
+    .map((entry) => `    // ${entry.id}: ${entry.why}.
+    @Test
+    void ${entry.id.toLowerCase().replace('-', '')}_laDevolucionSeLeeConLaMonedaDeLaRespuesta() {
+        route(${q(calls.REFUND.method)}, ${q(calls.REFUND.path)}, 200, ${q(JSON.stringify({ id: 're_gc', status: 'succeeded', amount: Number(gatewayMinorUnits(entry.amount, entry.currency)), currency: entry.currency.toLowerCase(), payment_intent: 'pi_gc' }))});
+        GatewayOutcome outcome = gateway().refund("ch-gc", ${model.payments.refund.reference ? '"rf-gc", ' : ''}"pi_gc", new BigDecimal(${q(entry.amount)}), ${q(entry.currency)});
+        assertEquals(0, new BigDecimal(${q(entry.amount)}).compareTo(outcome.refundedAmount()), "importe: " + outcome.refundedAmount());
+    }
+
+`)
+    .join('');
+}
+
 function gatewayFailsTests(model, gateway, calls) {
   return GATEWAY_FAILS_CASES.filter((entry) => entry.accepted)
     .filter((entry) => entry.call !== 'CAPTURE' || model.payments.capture)

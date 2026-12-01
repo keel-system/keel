@@ -94,3 +94,31 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
     });
   }
 }
+
+// G15 (corrida payment-dotnet, 2026-12-01): `gatewayCurrency(referencia, moneda)` en el arnés de los cuatro, con la tabla
+// ENTERA de keel-core y el mensaje del código desconocido de keel-core. Lo EJECUTAN stub-check de keel-dotnet y keel-go
+// (WireMock real), test/payment-harness.test.js de keel-nest y, contra el adaptador, payment-check de keel-spring.
+const GATEWAY_CURRENCY = {
+  'keel-go': { harness: /tests\/integration\/payment_gateway_test\.go$/, helper: 'func (s *Scenario) GatewayCurrency(reference, currency string)', entry: (code, digits) => `"${code}": ${digits},` },
+  'keel-dotnet': { harness: /Support\/PaymentGateway\.cs$/, helper: 'protected static void GatewayCurrency(string reference, string currency)', entry: (code, digits) => `["${code}"] = ${digits},` },
+  'keel-nest': { harness: /support\/payment-gateway\.ts$/, helper: 'export function gatewayCurrency(reference: string, currency: string): void', entry: (code, digits) => `${code}: ${digits}` },
+  'keel-spring': { harness: /AbstractFlowIT\.java$/, helper: 'protected static void gatewayCurrency(String reference, String currency)', entry: (code, digits) => `Map.entry("${code}", ${digits})` }
+};
+
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  for (const gateway of ['stripe', 'mercadopago']) {
+    test(`${generator} (${gateway}): el arnés trae gatewayCurrency con la tabla entera de keel-core (G15)`, async () => {
+      const { CURRENCY_MINOR_UNITS } = await import('@keel-system/keel-core/gen/payment-gateways');
+      const { gatewayCurrencyMessage } = await import('@keel-system/keel-core/gen/payment-probes');
+      const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'payment-checkout'));
+      const { files } = plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { paymentGateway: gateway, broker: 'rabbitmq' } });
+      const harness = files.find((file) => GATEWAY_CURRENCY[generator].harness.test(file.path));
+      assert.ok(harness.content.includes(GATEWAY_CURRENCY[generator].helper), `${generator}: falta el helper`);
+      for (const [code, digits] of Object.entries(CURRENCY_MINOR_UNITS)) {
+        assert.ok(harness.content.includes(GATEWAY_CURRENCY[generator].entry(code, digits)), `${generator}: falta ${code}`);
+      }
+      const [before] = gatewayCurrencyMessage('\u0000').split('\u0000');
+      assert.ok(harness.content.includes(before.replace(/'$/, '')), `${generator}: el mensaje del código desconocido no es el de keel-core`);
+    });
+  }
+}
