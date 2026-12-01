@@ -49,6 +49,7 @@ import { realmSpec, tokenUrl, providerInternalUrl } from './identity-realm.js';
 import { kebabCase } from './naming.js';
 import { credentialClientId, identityProvider, realmImportProvider } from './identity-providers.js';
 import { RUNTIME_RESOLUTION, composeResolution, HOSTPATH_HELPER } from './infra-scripts.js';
+import { parameterDeployedValue } from './service-parameters.js';
 
 /**
  * Lo que pone cada generador en `deploy/`:
@@ -400,15 +401,19 @@ function appEnvironment(model, platform) {
   const extraEnv = [];
 
   // Parámetros de DESPLIEGUE del servicio: aquí es donde se ven. El perfil `develop` los lee
-  // con default, así que deploy/ levanta igual sin tocar nada; pero el `.env` los enumera con
-  // su valor de prueba para que el diseñador sepa QUÉ hay que darle al servicio al desplegarlo
-  // de verdad — que es justo el contrato operativo que, mientras esto lo decidió un agente,
-  // no quedaba escrito en ninguna parte.
+  // con default, así que deploy/ levanta igual sin tocar nada; pero el `.env` los enumera para
+  // que el diseñador sepa QUÉ hay que darle al servicio al desplegarlo de verdad — que es justo
+  // el contrato operativo que, mientras esto lo decidió un agente, no quedaba escrito en ninguna
+  // parte. Decidido (G11, corrida payment-dotnet 2026-11-30): el `.env` lleva el valor DESPLEGADO
+  // (el `default` del diseño; el `testValue` solo si no hay default), el mismo que develop. deploy/
+  // es el servicio como se despliega, no los escenarios: con el `testValue` en el `.env`, la
+  // interpolación pisaba el default de develop y deploy/ corría con valores de prueba (un 3DS
+  // anulado a la hora en vez de a las 24). Quien quiera el valor de prueba lo cambia en el `.env`.
   for (const parameter of service.parameters ?? []) {
     environment[parameter.envVar] = `\${${parameter.envVar}}`;
     extraEnv.push({
       name: parameter.envVar,
-      value: String(parameter.testValue ?? parameter.default ?? ''),
+      value: String(parameterDeployedValue(parameter) ?? ''),
       comment: `${parameter.description}${parameter.requiredInProduction ? ' (en producción es obligatorio)' : ''}`
     });
   }

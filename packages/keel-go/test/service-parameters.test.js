@@ -41,6 +41,32 @@ for (const name of ['job-dispatch', 'job-dispatch-cycles']) {
   });
 }
 
+test('G11: con default distinto del testValue, develop y production dan el default en los cuatro, y el .env de deploy/ también', () => {
+  // actionRequiredTimeoutHours { default: 24, testValue: 1 } en la corrida payment-dotnet (2026-11-30): production salía
+  // con el testValue y el barrido anulaba un 3DS a la hora.
+  const base = design('job-dispatch');
+  const manifest = structuredClone(base.manifest);
+  Object.assign(manifest.parameters.abandonAfterMinutes, { default: 24, testValue: 1, requiredInProduction: true });
+  const planWith = (planner) => planner({ ...base, manifest, workspace: FIXTURES_DIR, stack: STACK });
+  const { model, files } = planWith(planService);
+  const nest = planWith(planNest).files;
+  const dotnet = planWith(planDotnet).files;
+  const spring = planWith(planSpring).files;
+  const fragment = `${model.service.artifactId}.yaml`;
+  const expected = { local: 1, test: 1, develop: '${JOB_DISPATCH_ABANDON_AFTER_MINUTES:24}', production: '${JOB_DISPATCH_ABANDON_AFTER_MINUTES:24}' };
+  for (const [profile, value] of Object.entries(expected)) {
+    const file = `config/parameters/${profile}/${fragment}`;
+    assert.equal(content(files, file), content(nest, file), file);
+    assert.equal(content(files, file), content(dotnet, file), file);
+    const springYaml = parseYaml(content(spring, `parameters/${profile}/${fragment}`));
+    assert.deepEqual(parseYaml(content(files, file)), springYaml, profile);
+    assert.equal(springYaml[model.service.artifactId]['abandon-after-minutes'], value, profile);
+  }
+  for (const generated of [files, nest, dotnet, spring]) {
+    assert.match(content(generated, 'deploy/.env'), /^JOB_DISPATCH_ABANDON_AFTER_MINUTES=24$/m);
+  }
+});
+
 test('el value object valida al construirse con las frases de los otros tres, y la prueba emitida lo ejecuta', () => {
   const jobs = plan('job-dispatch').files;
   const domain = content(jobs, 'internal/domain/job_dispatch_parameters.go');

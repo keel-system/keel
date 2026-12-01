@@ -16,7 +16,7 @@ import {
   missingClockCountSql,
   SWEEP_BATCH_DEFAULT
 } from '../src/lib/gen/index.js';
-import { parameterProfileValue } from '../src/lib/gen/service-parameters.js';
+import { parameterDeployedValue, parameterProfileValue } from '../src/lib/gen/service-parameters.js';
 
 const op = (name, extra = {}) => ({ name, schedule: { cron: '* * * * *' }, ...extra });
 const model = (operations, extra = {}) => ({ services: [{ operations }], entities: [], ...extra });
@@ -107,4 +107,20 @@ test('el gradiente de un parámetro: literal en prueba, variable con default en 
   assert.equal(parameterProfileValue(defaulted, 'production'), '${SVC_MINUTES:5}');
   const optional = { envVar: 'SVC_X', testValue: null, default: null, requiredInProduction: false };
   assert.equal(parameterProfileValue(optional, 'production'), '${SVC_X:}');
+});
+
+test('G11: fuera de los perfiles de prueba el respaldo es el default del diseño, no el testValue', () => {
+  // actionRequiredTimeoutHours { default: 24, testValue: 1 } (corrida payment-dotnet, 2026-11-30): production
+  // salía con ${…:1} y el barrido anulaba un 3DS a la hora.
+  const timeout = { envVar: 'SVC_TIMEOUT_HOURS', testValue: 1, default: 24, requiredInProduction: true };
+  assert.equal(parameterProfileValue(timeout, 'local'), '1');
+  assert.equal(parameterProfileValue(timeout, 'test'), '1');
+  assert.equal(parameterProfileValue(timeout, 'develop'), '${SVC_TIMEOUT_HOURS:24}');
+  assert.equal(parameterProfileValue(timeout, 'production'), '${SVC_TIMEOUT_HOURS:24}');
+  assert.equal(parameterDeployedValue(timeout), 24);
+  // Sin default, develop conserva el testValue de respaldo y production obligatorio va pelado.
+  const noDefault = { envVar: 'SVC_CURRENCY', testValue: 'EUR', default: null, requiredInProduction: true };
+  assert.equal(parameterDeployedValue(noDefault), 'EUR');
+  const optional = { envVar: 'SVC_LIMIT', testValue: 3, default: null, requiredInProduction: false };
+  assert.equal(parameterProfileValue(optional, 'production'), '${SVC_LIMIT:3}');
 });
