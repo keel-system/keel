@@ -193,7 +193,12 @@ function dataSourceOptionsFile(model) {
     extra: {
       // mysql2: la espera por una conexión libre del pool y la vida de una ociosa.
       maxIdle: maxSize,
-      idleTimeout: maxLifetimeMs
+      idleTimeout: maxLifetimeMs,
+      // MySQL 8 autentica con caching_sha2_password, y sin TLS el cliente necesita la clave pública del servidor.
+      // mysql2 dejó de pedírsela por defecto en 3.25.0 y el servicio no conectaba al MySQL de infra/. Con esto
+      // hace lo mismo que el driver de keel-go y que hacía mysql2 antes: pedirla. keel-spring y keel-dotnet conectan
+      // a la misma URL negociando TLS sin verificar el certificado. Con TLS configurado no se pide nada.
+      allowPublicKeyRetrieval: true
     },`;
   const body = `/** La configuración de la base, ya resuelta y validada para el perfil activo. */
 export interface DatabaseSettings {

@@ -127,5 +127,8 @@ Pendiente:
 - Pasar a `/keel-evolve` sobre `keel-registry/specs/payment` el hueco `canceling → captured` y la escala de
   `refundedAmount`. Hay que decidir la transición. La escala ya sale en dos corridas, así que es candidata obligatoria a
   id.
-- `db-check` de keel-nest en MySQL no arranca en este entorno. La versión de `mysql2` que instala rechaza
-  `caching_sha2_password` sin TLS (también con `product-catalog`). No es de este plan.
+
+Arreglado fuera del plan (2026-12-01): `mysql2` 3.25.0 dejó de pedir la clave pública del servidor con
+`caching_sha2_password` sin TLS, y todo servicio keel-nest con MySQL dejó de conectar al MySQL de `infra/`. El DataSource
+la pide ahora (`allowPublicKeyRetrieval`, como el driver de keel-go). `db-check` de keel-nest en MySQL: 31 sujetos en
+verde, y G12 medido y falsado también ahí.
