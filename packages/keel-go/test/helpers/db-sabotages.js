@@ -244,6 +244,9 @@ export const DB_SABOTAGES = {
   'actor-subject': { files: AUDIT_ACTOR, from: 'principal.Kind == security.TokenPrincipal && found', to: 'principal.Kind == 0 && found', expect: /_Authorship/, also: /TestAuditActor/ },
   // Las hijas se leen en el orden de su id, no en el de su campo de orden: lo que renumera el agregado sale mal.
   'child-order': { files: REPOSITORY, from: /ORDER BY (?:\\"|`)?position(?:\\"|`)?, id"/g, to: 'ORDER BY id"', expect: /FollowOrdering/ },
+  // Sin el relevo de un índice condicionado sobre una HIJA (G12), con --only=mailer-child-conditional: el upsert de las hijas
+  // va en el orden de la colección, y promover la que va antes choca con la que aún tiene la condición.
+  'child-relief': { files: REPOSITORY, from: /\n\t\/\/ Relevo del índice único condicionado[^\n]*\n\tfor [\s\S]*?\n\t\}(?=\n)/g, to: '', expect: /_Relief/ },
   // El actor sin petición autenticada pierde la correlación: queda `system` a secas.
   'actor-correlation': { files: AUDIT_ACTOR, from: 'return systemActor + ":" + id', to: 'return systemActor + id[:0]', expect: /_Authorship/, also: /TestAuditActor/ },
   // El alta deja de estampar la autoría declarada que llega vacía: la fila guarda el vacío del dominio.

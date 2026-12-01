@@ -17,6 +17,7 @@ import { DATA_LIFECYCLE_DESIGNS } from '../../../keel-core/test/helpers/data-lif
 import { HISTORY_DESIGNS } from '../../../keel-core/test/helpers/history-designs.js';
 import { BATCH_DESIGNS, BATCH_JOB_DESIGNS, BATCH_KEY_DESIGNS } from '../../../keel-core/test/helpers/batch-designs.js';
 import { ENTITY_CHECK_DESIGNS } from '../../../keel-core/test/helpers/entity-check-designs.js';
+import { CHILD_CONDITIONAL_DESIGNS } from '../../../keel-core/test/helpers/child-conditional-designs.js';
 import { INTERNAL_UNIQUE_DESIGNS } from '../../../keel-core/test/helpers/internal-unique-designs.js';
 
 const here = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -263,6 +264,16 @@ export const UNCOVERED_BRANCHES = [
   // La búsqueda de 2.32 (in, ne, search y sortable): catalog-search y su gemelo documental, los MISMOS que miden
   // keel-spring y keel-nest. Los ejecutan db-check y doc-check (FS-* y SO-*).
   ...SEARCH_DESIGNS.map((design) => ({
+    name: design.name,
+    from: design.from,
+    mutate(manifest, layers, name) {
+      manifest.service.name = name;
+      design.mutate(layers);
+    }
+  })),
+  // El relevo de un índice único condicionado sobre una HIJA (G12, corrida payment-dotnet 2026-11-30): el MISMO sujeto que
+  // mide keel-nest. Lo ejecuta db-check (las sondas del relevo, `--sabotage=child-relief`).
+  ...CHILD_CONDITIONAL_DESIGNS.map((design) => ({
     name: design.name,
     from: design.from,
     mutate(manifest, layers, name) {

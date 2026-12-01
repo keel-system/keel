@@ -14,7 +14,7 @@
 //     guardar el grafo; cero filas es otra escritura que ganó (o un borrado), y sale como conflicto;
 //   · la AUDITORÍA: `created_*`/`updated_*` los estampa el adaptador, como el listener de Spring Data.
 
-import { persistedMembers, collectInternalEntities, orderingFieldOf, orderingTieBreakerOf, partialUniqueIndexes, storedWhenValue, LOCK_VERSION, keyShadow, naturalKeyBatchReason, uniqueFields, internalUniqueKeys } from '@keel-system/keel-core/gen';
+import { persistedMembers, collectInternalEntities, orderingFieldOf, orderingTieBreakerOf, partialUniqueIndexes, storedWhenValue, LOCK_VERSION, keyShadow, naturalKeyBatchReason, uniqueFields, internalUniqueKeys, childReliefs, childReliefNote } from '@keel-system/keel-core/gen';
 import { pluralize } from '@keel-system/keel-core/gen/naming';
 import { idBatchReason, listedIdQueries } from '@keel-system/keel-core/gen/ref-targets';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
@@ -799,25 +799,8 @@ ${lines.join('\n')}
   }`;
 }
 
-/**
- * Las hijas DIRECTAS de la raíz con un índice único condicionado sobre un campo propio (`indexes` con `when`): la
- * colección del ORM, la clase, el id, el campo y el valor guardado de la condición. Es la forma en la que el agregado
- * entero se guarda con UN save en cascada, así que el handler no puede ordenar las escrituras de sus hijas.
- */
-export function childReliefs(model, entity) {
-  const out = [];
-  for (const member of persistedMembers(model, entity)) {
-    if (member.kind !== 'relationMany' || member.relation.backReference || member.relation.cardinality === 'many-to-many') continue;
-    const child = model.entities.find((candidate) => candidate.name === member.relation.entity);
-    if (!child?.persisted) continue;
-    for (const index of partialUniqueIndexes(child)) {
-      if (!index.when?.field || index.when.field.includes('.')) continue;
-      const stored = storedWhenValue(model, child, index.when);
-      out.push({ collection: member.name, child, idName: child.idField?.name ?? 'id', field: index.when.field, stored });
-    }
-  }
-  return out;
-}
+// `childReliefs` es neutral (keel-core/gen/relational.js): la reexporta para db-check.
+export { childReliefs };
 
 /**
  * El RELEVO de un índice único condicionado sobre una hija: antes del save en cascada, las hijas que SALEN de la
@@ -827,11 +810,12 @@ export function childReliefs(model, entity) {
  * donde el agente lo escribió a mano). Una hija nueva o que sigue dentro de la condición no toca ninguna fila.
  */
 function childReliefLines(model, entity) {
-  return childReliefs(model, entity).map(({ collection, child, idName, field, stored }) => {
+  return childReliefs(model, entity).map((relief) => {
+    const { collection, child, idName, field, stored } = relief;
     // El valor tal como lo guarda el ORM: la CONSTANTE de un enum (storedWhenValue), un booleano o un número a pelo.
     const inside = typeof stored === 'string' ? tsString(stored) : String(stored);
-    return `      // Relevo del índice único condicionado sobre ${child.name}.${field}: lo que sale de la condición sale ANTES de que
-      // entre lo nuevo (el save en cascada inserta antes de actualizar, y el índice no se puede diferir).
+    // TypeORM inserta las hijas nuevas antes de actualizar las que ya existían.
+    return `      // ${childReliefNote(relief)}
       for (const child of orm.${collection} ?? []) {
         if (child.${field} === ${inside}) continue;
         await manager.createQueryBuilder().update(${ormClass(child.name)}).set({ ${field}: child.${field} }).where({ ${idName}: child.${idName}, ${field}: ${inside} }).execute();

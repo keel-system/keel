@@ -43,7 +43,7 @@ function freshId(field, salt) {
   if (field.csType === 'int') return String(randomInt(1, 2 ** 31 - 1));
   return csString(`id-${salt}`);
 }
-import { constraintErrors, declaredConcurrencyError, foldedShadow, idempotencyOutcomeCode, LOCK_VERSION, persistedMembers, partialUniqueIndexes, indexName } from '@keel-system/keel-core/gen';
+import { constraintErrors, declaredConcurrencyError, foldedShadow, idempotencyOutcomeCode, LOCK_VERSION, persistedMembers, partialUniqueIndexes, indexName, childReliefs, storedWhenValue } from '@keel-system/keel-core/gen';
 import { registryOperations } from '@keel-system/keel-core/gen/request-idempotency';
 import { idempotencyNamespace, usesRequestIdempotency } from '../../src/scaffold/request-idempotency.js';
 import { messagingNamespace, usesBridge, usesDotnetOutbox, usesProcessedEvents } from '../../src/scaffold/messaging.js';
@@ -316,9 +316,12 @@ export function listOf(model, field, ctx, salt) {
  * raíz son parámetros (`refs`): su FK existe en el esquema, así que apuntan a un agregado guardado de verdad. Las
  * opcionales van a null.
  */
-export function sampleState(model, entity, ctx, salt, depth = 0) {
+export function sampleState(model, entity, ctx, salt, depth = 0, { outside = false } = {}) {
   ctx.usings.push(namespaceOf(model, entityPlace(entity)));
   const lines = [];
+  // La SEGUNDA hija de una colección queda fuera de la condición de un índice único condicionado de la hija (como mucho una
+  // preferente por agregado): con las dos dentro, la muestra no se podría guardar. La misma regla que keel-nest.
+  const outsideOf = (member) => (outside ? outsideCondition(model, entity, member) : null);
   // Lo que la guarda rechazaría con todo relleno (un exactlyOne, un forbids, DSL 2.31): a null, la misma regla en los cuatro.
   const blanks = sampleBlanks(entity.checks ?? []);
   for (const member of domainMembers(model, entity)) {
@@ -334,7 +337,7 @@ export function sampleState(model, entity, ctx, salt, depth = 0) {
       if (linked) ctx.refs.add(member.relation.entity);
     } else if (member.kind === 'relationMany') {
       const child = model.entities.find((candidate) => candidate.name === member.relation.entity);
-      value = depth > 2 || !child ? '[]' : `[${[1, 2].map((n) => `new ${child.name}(${sampleState(model, child, ctx, `${salt}${n}`, depth + 1)})`).join(', ')}]`;
+      value = depth > 2 || !child ? '[]' : `[${[1, 2].map((n) => `new ${child.name}(${sampleState(model, child, ctx, `${salt}${n}`, depth + 1, { outside: n === 2 })})`).join(', ')}]`;
     } else if (member.kind === 'relationOne') {
       // En relacional build no la mapea (TODO del agente); en un documento es un subdocumento: se muestrea si es obligatoria.
       const child = model.entities.find((candidate) => candidate.name === member.relation.entity);
@@ -350,6 +353,8 @@ export function sampleState(model, entity, ctx, salt, depth = 0) {
       value = listOf(model, member.field, ctx, salt);
     } else if (member.field.isId) {
       value = freshId(member.field, salt);
+    } else if (outsideOf(member)) {
+      value = outsideOf(member);
     } else {
       value = sampleValue(model, member.field, ctx, salt) ?? (member.type.endsWith('?') ? 'null' : 'default!');
     }
@@ -357,6 +362,96 @@ export function sampleState(model, entity, ctx, salt, depth = 0) {
   }
   if (entity.usesOptimisticLocking && !entity.declaresLockVersion) lines.push(`${csMember(LOCK_VERSION.field)} = null,`);
   return `new ${entity.name}State\n        {\n            ${lines.join('\n            ')}\n        }`;
+}
+
+/** El literal C# que deja FUERA de la condición de un índice único condicionado al campo, o null. */
+function outsideCondition(model, entity, member) {
+  const index = partialUniqueIndexes(entity).find((candidate) => candidate.when?.field === member.name);
+  if (!index) return null;
+  const inside = storedWhenValue(model, entity, index.when);
+  if (member.field?.kind === 'enum') {
+    const enumDef = (model.enums ?? []).find((candidate) => candidate.name === member.field.namedType);
+    const other = enumDef?.values?.find((value) => value.constant !== inside);
+    return other ? `${enumDef.name}.${enumMember(other.literal)}` : null;
+  }
+  return typeof inside === 'boolean' ? String(!inside) : null;
+}
+
+/** El literal C# de los dos lados de la condición de un relevo (`childReliefs`), o null si no se sabe salir de ella. */
+function reliefLiterals(model, relief) {
+  const member = relief.child.fields.find((candidate) => candidate.name === relief.field);
+  if (member?.kind === 'enum') {
+    const enumDef = (model.enums ?? []).find((candidate) => candidate.name === member.namedType);
+    const inside = enumDef?.values?.find((value) => value.constant === relief.stored);
+    const other = enumDef?.values?.find((value) => value.constant !== relief.stored);
+    return inside && other ? { inside: `${enumDef.name}.${enumMember(inside.literal)}`, outside: `${enumDef.name}.${enumMember(other.literal)}` } : null;
+  }
+  return typeof relief.stored === 'boolean' ? { inside: String(relief.stored), outside: String(!relief.stored) } : null;
+}
+
+export function childReliefSampleCount(model, root) {
+  return childReliefs(model, root).some((relief) => reliefLiterals(model, relief)) ? 3 : 0;
+}
+
+/**
+ * El RELEVO de un índice único condicionado sobre una HIJA (G12 de PLAN-CORRIDAS-PAYMENT-1130.md, FL-MTH-003): el agregado
+ * se guarda con UN `SaveChanges`, EF ordena los UPDATE por clave y el índice parcial no se puede diferir. Dos sondas, las
+ * dos de un solo Save: la condición pasa de una hija a la otra y VUELVE (así se promueve una vez la de id menor y otra la
+ * de id mayor, sea cual sea el orden de los dos ids al azar), y entra una hija NUEVA con la condición mientras sale la que
+ * la tenía. Sin el relevo, la de id menor muere con la unicidad del diseño (sabotaje child-relief).
+ */
+export function childReliefProbes(model, root, { state, first, port, id }) {
+  const out = [];
+  const repo = (scope) => `${scope}.GetRequiredService<${port}>()`;
+  const rootNames = [...domainMembers(model, root).map((m) => ({ name: m.name, many: m.kind === 'relationMany' || Boolean(m.field?.list) })), ...(root.usesOptimisticLocking && !root.declaresLockVersion ? [{ name: LOCK_VERSION.field, many: false }] : [])];
+  for (const relief of childReliefs(model, root)) {
+    const literals = reliefLiterals(model, relief);
+    if (!literals) continue;
+    const { child, collection, field, idName } = relief;
+    const prop = csMember(field);
+    const childId = csMember(idName);
+    const childMembers = domainMembers(model, child).map((m) => ({ name: m.name, many: m.kind === 'relationMany' || Boolean(m.field?.list) }));
+    const copy = (source, members, overrides) =>
+      members.map(({ name, many }) => `${csMember(name)} = ${overrides[name] ?? (many ? `[.. ${source}.${csMember(name)}]` : `${source}.${csMember(name)}`)},`).join(' ');
+    const childWith = (source, value) => `new ${child.name}(new ${child.name}State { ${copy(source, childMembers, { [field]: value })} })`;
+    const rootWith = (source, children) => `new ${root.name}(new ${root.name}State { ${copy(source, rootNames, { [collection]: children })} })`;
+    const holders = (local) => `${local}!.${csMember(collection)}.Where(c => c.${prop} == ${literals.inside}).Select(c => c.${childId}).ToList()`;
+    const label = `${root.name}_Relevo${child.name}${prop}`;
+    out.push(`    [Fact]
+    public async Task ${label}_LaCondicionPasaDeUnaHijaAOtraYVuelveEnLosDosOrdenesDeId() =>
+        await InScope(async services =>
+        {
+            var saved = await ${repo('services')}.Save(new ${root.name}(${state(first)}), Cancel);
+            var start = await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel));
+            Assert.Equal(2, start!.${csMember(collection)}.Count);
+            var holder = Assert.Single(${holders('start')});
+            var target = start.${csMember(collection)}.Single(c => c.${childId} != holder).${childId};
+            // Ida (a la otra hija) y vuelta: una de las dos promociones es la de la hija con el id menor.
+            foreach (var next in new[] { target, holder })
+            {
+                var before = await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel));
+                var moved = ${rootWith('before!', `[.. before!.${csMember(collection)}.Select(c => ${childWith('c', `c.${childId} == next ? ${literals.inside} : ${literals.outside}`)})]`)};
+                await InScope(other => ${repo('other')}.Save(moved, Cancel));
+                var after = await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel));
+                Assert.Equal([next], ${holders('after')});
+            }
+        });`);
+    out.push(`    [Fact]
+    public async Task ${label}_EntraUnaHijaNuevaConLaCondicionMientrasSaleLaAnterior() =>
+        await InScope(async services =>
+        {
+            var saved = await ${repo('services')}.Save(new ${root.name}(${state(first + 1)}), Cancel);
+            var before = await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel));
+            // Una muestra que nadie guarda: sus hijas son nuevas en la base.
+            var sample = new ${root.name}(${state(first + 2)});
+            var fresh = ${childWith(`sample.${csMember(collection)}[0]`, literals.inside)};
+            var grown = ${rootWith('before!', `[.. before!.${csMember(collection)}.Select(c => ${childWith('c', literals.outside)}), fresh]`)};
+            await InScope(other => ${repo('other')}.Save(grown, Cancel));
+            var after = await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel));
+            Assert.Equal([fresh.${childId}], ${holders('after')});
+        });`);
+  }
+  return out;
 }
 
 // ─── Las sondas ──────────────────────────────────────────────────────────────────────────────────
@@ -435,7 +530,9 @@ function probesCs(model, namespace, harness = null) {
     const beforeReadScope = beforeConditional + conditionalSampleCount(model, root);
     // Y las del reclamo del barrido de pagos (G11), las últimas de todas.
     const beforePaymentSweep = beforeReadScope + readScopeSampleCount(model, root);
-    const total = beforePaymentSweep + paymentSweepSampleCount(model, root);
+    // Y las del relevo de un índice condicionado sobre una hija (G12), las últimas de todas.
+    const beforeRelief = beforePaymentSweep + paymentSweepSampleCount(model, root);
+    const total = beforeRelief + childReliefSampleCount(model, root);
     for (let n = 1; n <= total; n++) states.push(sampleState(model, root, ctx, `${root.name.toLowerCase()}${n}`));
     const refs = [...ctx.refs];
     for (const ref of refsBefore) ctx.refs.add(ref);
@@ -623,6 +720,7 @@ ${precondition ? `            ${precondition}\n` : ''}            var error = aw
     tests.push(...rankProbes(model, root, { state, first: beforeRank + 1, port, members: allNames, id, usings: ctx.usings }));
     tests.push(...inverseFinderProbes(model, root, { state, first: beforeInverse + 1, port, id, members: allNames, ctx }));
     tests.push(...conditionalWriteProbes(model, root, { state, first: beforeConditional + 1, port, id, concurrency }));
+    tests.push(...childReliefProbes(model, root, { state, first: beforeRelief + 1, port, id }));
     // La lectura acotada (DSL 2.27): RS-1 a RS-8 contra el adaptador, con su siembra.
     const scoped = readScopeProbes(model, root, { state, first: beforeReadScope + 1, port, id, ctx, index: roots.indexOf(root) + 1 });
     tests.push(...scoped.members, ...scoped.tests);

@@ -31,7 +31,7 @@ import { sampleBlanks } from '@keel-system/keel-core/gen/entity-checks';
 import { usesCorrelation } from '../../src/scaffold/correlation.js';
 import { usesHttpSecurity } from '../../src/scaffold/security.js';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
-import { constraintErrors, declaredConcurrencyError, indexName, keyShadow, orderingFieldOf, partialUniqueIndexes } from '@keel-system/keel-core/gen';
+import { childReliefs, constraintErrors, declaredConcurrencyError, indexName, keyShadow, orderingFieldOf, partialUniqueIndexes, storedWhenValue } from '@keel-system/keel-core/gen';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { listsUnscoped, repositoryRoots } from '@keel-system/keel-core/gen/features';
@@ -453,6 +453,18 @@ export function sampleFunction(model, entity, ctx) {
       value = listExpr(model, member.field, ctx, 'n');
     } else if (member.field.isId) {
       value = idExpr(member.field);
+    } else if (!entity.isAggregateRoot && reliefSides(model, entity, member.name)) {
+      // Una HIJA con un índice único condicionado a este campo (como mucho una preferente por agregado): la muestra impar
+      // queda dentro de la condición y la par fuera, así que las dos hijas de una raíz de muestra (10n+1 y 10n+2) se
+      // pueden guardar. La misma regla que keel-nest y keel-dotnet.
+      const { inside, outside } = reliefSides(model, entity, member.name);
+      const pick = (literal) => (member.optional ? `ptr(${literal})` : literal);
+      value = `func() ${member.optional ? '*' : ''}${member.field.goType === 'bool' ? 'bool' : `domain.${member.field.namedType}`} {
+			if n%2 == 1 {
+				return ${pick(inside)}
+			}
+			return ${pick(outside)}
+		}()`;
     } else {
       const expr = sampleExpr(model, member.field, ctx, 'n');
       value = member.optional ? `ptr(${expr})` : expr;
@@ -702,6 +714,7 @@ ${expect('state', 'read')}	if want, got := dump${name}(domain.Rehydrate${name}(s
   tests.push(...conditionalWriteProbes(model, root, { repo, id }));
   tests.push(...clashProbes(model, root, { repo, members }));
   tests.push(...childOrderProbes(model, root, { repo, id, members }));
+  if (!document) tests.push(...childReliefProbes(model, root, { repo, id, lock: versioned ? 'LockVersion' : null }));
 
   // MongoDB no acota el texto: la cota la hace cumplir el dominio.
   const bounded = document ? null : boundedText(root);
@@ -1108,6 +1121,115 @@ function inverseProbes(model, root, { repo }) {
  * agregado renumera sobre él. Se guardan con las posiciones al revés que los ids (nacen crecientes) y en un orden que no es
  * ninguno de los dos, para que ni la inserción ni el orden del id den el resultado por casualidad.
  */
+/**
+ * Los dos lados (literales de Go) de la condición de un índice único condicionado al campo `field` de la entidad, o null:
+ * el booleano y su contrario, o la constante del enum y otra.
+ */
+function reliefSides(model, entity, field) {
+  const index = partialUniqueIndexes(entity).find((candidate) => candidate.when?.field === field);
+  if (!index) return null;
+  const member = entity.fields.find((candidate) => candidate.name === field);
+  const stored = storedWhenValue(model, entity, index.when);
+  if (member?.kind === 'enum') {
+    const enumDef = model.enums.find((candidate) => candidate.name === member.namedType);
+    const inside = enumDef?.values.find((value) => value.constant === stored);
+    const other = enumDef?.values.find((value) => value.constant !== stored);
+    return inside && other ? { inside: `domain.${enumConstant(member.namedType, inside.literal)}`, outside: `domain.${enumConstant(member.namedType, other.literal)}` } : null;
+  }
+  return typeof stored === 'boolean' ? { inside: String(stored), outside: String(!stored) } : null;
+}
+
+/**
+ * El RELEVO de un índice único condicionado sobre una HIJA (G12 de PLAN-CORRIDAS-PAYMENT-1130.md, FL-MTH-003): el Save
+ * escribe las hijas con un upsert por fila en el orden de la colección, y el índice parcial se comprueba fila a fila. Dos
+ * sondas, las dos de un solo Save: la condición pasa de la primera hija a la segunda y VUELVE (así se promueve una vez la
+ * hija que va antes en la colección y otra la que va después), y entra una hija NUEVA con la condición, la primera de la
+ * colección, mientras sale la que la tenía.
+ */
+function childReliefProbes(model, root, { repo, id, lock }) {
+  return childReliefs(model, root).flatMap((relief) => {
+    const sides = reliefSides(model, relief.child, relief.field);
+    if (!sides) return [];
+    const child = relief.child.name;
+    const collection = goExported(relief.collection);
+    const field = goExported(relief.field);
+    const childId = goExported(relief.idName);
+    const member = domainMembers(model, relief.child).find((candidate) => candidate.name === relief.field);
+    const value = (literal) => (member?.optional ? `ptr(${literal})` : literal);
+    const inside = member?.optional ? `(item.${field}() != nil && *item.${field}() == ${sides.inside})` : `item.${field}() == ${sides.inside}`;
+    const label = `Test${root.name}_Relief${collection}${field}`;
+    const save = (what) => `	if _, err := ${repo}.Save(ctx, domain.Rehydrate${root.name}(state)); err != nil {
+		t.Fatalf("Save ${what}: %v", err)
+	}`;
+    const holders = `func(read *domain.${root.name}) []string {
+		var out []string
+		for _, item := range read.${collection}() {
+			if ${inside} {
+				out = append(out, fmt.Sprint(item.${childId}()))
+			}
+		}
+		return out
+	}`;
+    const reread = (what) => `	${lock ? 'read' : '_'}, found, err := ${repo}.FindByID(ctx, state.${id})
+	if err != nil || !found {
+		t.Fatalf("FindByID ${what}: found=%v err=%v", found, err)
+	}${lock ? `
+	state.${lock} = read.${lock}()` : ''}`;
+    return [`func ${label}_MovesBetweenChildrenAndBack(t *testing.T) {
+	ctx := t.Context()
+	holders := ${holders}
+	state := sample${root.name}(t, 180)
+	first, second := sample${child}(t, 1801), sample${child}(t, 1802)
+	first.${field}, second.${field} = ${value(sides.inside)}, ${value(sides.outside)}
+	state.${collection} = []*domain.${child}{domain.Rehydrate${child}(first), domain.Rehydrate${child}(second)}
+${save('del alta')}
+	// Ida (a la segunda hija) y vuelta (a la primera): una de las dos promueve la hija que va antes en la colección.
+	for _, toFirst := range []bool{false, true} {
+${reread('antes del paso').replace(/^/gm, '	')}
+		if toFirst {
+			first.${field}, second.${field} = ${value(sides.inside)}, ${value(sides.outside)}
+		} else {
+			first.${field}, second.${field} = ${value(sides.outside)}, ${value(sides.inside)}
+		}
+		state.${collection} = []*domain.${child}{domain.Rehydrate${child}(first), domain.Rehydrate${child}(second)}
+${save('del paso').replace(/^/gm, '	')}
+		after, _, err := ${repo}.FindByID(ctx, state.${id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprint(second.${childId})
+		if toFirst {
+			want = fmt.Sprint(first.${childId})
+		}
+		if got := holders(after); len(got) != 1 || got[0] != want {
+			t.Errorf("tras el paso tienen la condición %v, no solo %s", got, want)
+		}
+	}
+}`, `func ${label}_NewChildEntersWhileTheOldLeaves(t *testing.T) {
+	ctx := t.Context()
+	holders := ${holders}
+	state := sample${root.name}(t, 181)
+	first, second := sample${child}(t, 1811), sample${child}(t, 1812)
+	first.${field}, second.${field} = ${value(sides.inside)}, ${value(sides.outside)}
+	state.${collection} = []*domain.${child}{domain.Rehydrate${child}(first), domain.Rehydrate${child}(second)}
+${save('del alta')}
+${reread('antes del paso')}
+	fresh := sample${child}(t, 1813)
+	fresh.${field}, first.${field} = ${value(sides.inside)}, ${value(sides.outside)}
+	// La nueva, la PRIMERA de la colección: se escribe antes que la que sale.
+	state.${collection} = []*domain.${child}{domain.Rehydrate${child}(fresh), domain.Rehydrate${child}(first), domain.Rehydrate${child}(second)}
+${save('de la nueva')}
+	after, _, err := ${repo}.FindByID(ctx, state.${id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := holders(after); len(got) != 1 || got[0] != fmt.Sprint(fresh.${childId}) {
+		t.Errorf("tras entrar la nueva tienen la condición %v, no solo %v", got, fresh.${childId})
+	}
+}`];
+  });
+}
+
 function childOrderProbes(model, root, { repo, id, members }) {
   return members
     .filter((member) => member.kind === 'relationMany')

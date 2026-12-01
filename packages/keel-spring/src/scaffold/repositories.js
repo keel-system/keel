@@ -25,6 +25,7 @@ import { listsUnscoped } from '@keel-system/keel-core/gen/features';
 import { partialUniqueIndexes } from './persistence-members.js';
 import { collectInternalEntities, keyShadow, naturalKeyBatchReason, naturalKeyIsIdentity, uniqueFields } from '@keel-system/keel-core/gen/relational';
 import { internalUniqueKeys } from '@keel-system/keel-core/gen/internal-unique';
+import { childReliefs, childReliefNote } from '@keel-system/keel-core/gen';
 import * as lifecycle from './data-lifecycle.js';
 import * as history from './history.js';
 import { persistenceErrorsImport } from './persistence-errors.js';
@@ -609,6 +610,42 @@ ${graph}    @Override
 
 // Adaptador: implementa el puerto delegando en Spring Data y mapeando
 // domain↔JPA de forma explícita (sin reflexión ni mappers externos).
+/**
+ * El RELEVO de un índice único condicionado sobre una HIJA (`childReliefs` de keel-core, G12 de la corrida payment-dotnet):
+ * antes de volcar el agregado sobre la instancia gestionada, cada hija escribe su campo de la condición con un UPDATE JPQL
+ * que solo toca la fila si aún la tenía. Va ANTES de `applyToJpa` a propósito: con el contexto de persistencia todavía sin
+ * cambios, el flush automático que Hibernate hace antes de una consulta no escribe nada, y el UPDATE deja en la base las que
+ * SALEN de la condición antes de que el flush del save escriba las que entran. Sin esto, cambiar el medio preferente de un
+ * Wallet muere con la unicidad del diseño en el camino feliz (medido con relief-check, `--sabotage=child-relief`). El
+ * UPDATE masivo no toca la instancia gestionada: el flush del save escribe después el mismo valor.
+ */
+function reliefLines(model, entity, imports) {
+  return childReliefs(model, entity)
+    .map((relief) => {
+      const field = relief.child.fields.find((candidate) => candidate.name === relief.field);
+      let inside;
+      if (field?.kind === 'enum') {
+        imports.add(domainTypeImport(model, field));
+        inside = `${field.javaType}.${relief.stored}`;
+      } else {
+        inside = typeof relief.stored === 'string' ? JSON.stringify(relief.stored) : String(relief.stored);
+      }
+      const idGetter = `get${capitalize(entity.idField?.name ?? 'id')}`;
+      return `        // ${childReliefNote(relief)}
+        if (jpa.${idGetter}() != null) {
+            for (var child : entity.get${capitalize(relief.collection)}()) {
+                entityManager.createQuery("update ${relief.child.name}Jpa c set c.${relief.field} = :kept where c.${relief.idName} = :id and c.${relief.field} = :inside")
+                        .setParameter("kept", child.get${capitalize(relief.field)}())
+                        .setParameter("id", child.get${capitalize(relief.idName)}())
+                        .setParameter("inside", ${inside})
+                        .executeUpdate();
+            }
+        }
+`;
+    })
+    .join('');
+}
+
 function renderAdapter(model, entity, paginated, batchLookup, listed = paginated) {
   const imports = new Set([
     `${subPackage(model, PORT_PKG)}.${entity.name}Repository`,
@@ -761,7 +798,7 @@ function renderAdapter(model, entity, paginated, batchLookup, listed = paginated
   const loadManaged = `        ${entity.name}Jpa jpa = entity.${id.getter}() != null
                 ? ${jpaField}.findById(entity.${id.getter}()).orElseGet(${entity.name}Jpa::new)
                 : new ${entity.name}Jpa();
-${arming ? `${arming.before}\n` : ''}${versionCheck}        applyToJpa(entity, jpa);`;
+${arming ? `${arming.before}\n` : ''}${versionCheck}${reliefLines(model, entity, imports)}        applyToJpa(entity, jpa);`;
   // El listener de auditoría escribe @LastModifiedDate/@LastModifiedBy en el FLUSH,
   // no en el save: sobre una instancia gestionada, save() no fuerza flush y el
   // toDomain() de vuelta devolvería los valores anteriores. Solo importa cuando el
@@ -922,7 +959,9 @@ ${history.historyRecordLine(model, entity, 'deleted', id.name, imports, '       
     ctorParams.push(...arming.params);
     ctorAssigns.push(...arming.assigns);
   }
-  if (versioned) {
+  // El EntityManager: lo usan la versión forzada de la escritura condicional y el relevo de un índice condicionado de una hija.
+  if (versioned || childReliefs(model, entity).length > 0) {
+    imports.add('jakarta.persistence.EntityManager');
     fields.push('    private final EntityManager entityManager;');
     ctorParams.push('EntityManager entityManager');
     ctorAssigns.push('        this.entityManager = entityManager;');

@@ -122,7 +122,8 @@ Lo miden `test/entity-checks.test.js`, que EJECUTA la entidad transpilada contra
 ## El save de la raíz (corrida payment-nest, 2026-11-27)
 
 Dos cosas que el agente escribía a mano en el adaptador y en el puerto. **El relevo de un índice único condicionado
-sobre una HIJA** (`childReliefs` en `src/scaffold/repositories.js`): el agregado se guarda con UN save en cascada y
+sobre una HIJA** (`childReliefLines` en `src/scaffold/repositories.js`, sobre `childReliefs`/`childReliefNote`, NEUTRALES en
+`keel-core/gen/relational.js` desde G12 de la corrida payment-dotnet: los cuatro lo emiten): el agregado se guarda con UN save en cascada y
 TypeORM inserta la hija nueva antes de actualizar las demás, así que antes de la cascada el adaptador deja en la base lo
 que sale de la condición (el valor de `storedWhenValue`), después de leer el «antes» del historial. Solo relacional (en
 documental el agregado es una sola escritura), y la condición sobre la RAÍZ la sigue relevando el handler con su nota.

@@ -25,8 +25,11 @@ import {
   LOCK_VERSION,
   claimsForEntity,
   naturalKeyBatchReason,
-  internalUniqueKeys
+  internalUniqueKeys,
+  childReliefs,
+  childReliefNote
 } from '@keel-system/keel-core/gen';
+import { memberOf } from './enums.js';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { csFile, csLocal, csMember, csString, isNullable, located, namespaceOf, typeUsings, xmlDoc, entityPlace } from './render.js';
 import { loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
@@ -703,6 +706,37 @@ ${entries.join('\n')}
     }`;
 }
 
+/**
+ * El RELEVO de un índice único condicionado sobre una HIJA (`childReliefs` de keel-core): antes del `SaveChanges`, las
+ * hijas que SALEN de la condición la dejan en la base, con un UPDATE que solo toca la fila si aún la tenía. EF ordena los
+ * UPDATE por clave y el índice parcial se comprueba fila a fila: sin esto, promover una hija cuyo id va antes que el de la
+ * que tenía la condición muere con la unicidad del diseño en el camino feliz (corrida payment-dotnet, FL-MTH-003, donde el
+ * agente lo escribió a mano en el adaptador). Un agregado nuevo no tiene filas que relevar.
+ */
+function childReliefLines(model, entity) {
+  return childReliefs(model, entity).map((relief) => {
+    const { collection, child, idName, field, stored } = relief;
+    const member = child.fields.find((candidate) => candidate.name === field);
+    const inside = member?.kind === 'enum' && member.namedType
+      ? `${member.namedType}.${memberOf(model, member.namedType, stored)}`
+      : typeof stored === 'string' ? csString(stored) : String(stored);
+    const prop = csMember(field);
+    const id = csMember(idName);
+    return `                // ${childReliefNote(relief)}
+                if (db.Entry(row).State != EntityState.Added)
+                {
+                    foreach (var leaving in row.${csMember(collection)})
+                    {
+                        if (leaving.${prop} == ${inside}) { continue; }
+                        var kept = leaving.${prop};
+                        await db.Set<${rowClass(child.name)}>()
+                            .Where(c => c.${id} == leaving.${id} && c.${prop} == ${inside})
+                            .ExecuteUpdateAsync(set => set.SetProperty(c => c.${prop}, kept), cancellationToken);
+                    }
+                }`;
+  });
+}
+
 /** Lo que recibe el adaptador relacional además del contexto y la transacción. */
 function adapterExtras(model, entity) {
   const others = [...claimDependencies(model, entity), ...reconciliationDependencies(model, entity), ...guardDependencies(model, entity)];
@@ -764,6 +798,7 @@ function saveMethodBody(model, entity, helpers) {
   if (helpers.now) lines.push('                var now = DateTimeOffset.UtcNow;');
   if (helpers.actor) lines.push('                var actor = AuditActor.Current();');
   lines.push(...stamps.map((line) => `                ${line}`));
+  lines.push(...childReliefLines(model, entity));
   // Los eventos que la raíz acumuló salen por el puente ANTES de SaveChanges: con outbox, la fila del evento se confirma
   // con el cambio en el MISMO SaveChanges; con best-effort, el puente los deja para después del commit. Sin mensajería
   // nadie los escucha, pero se vacían igual para que el buffer no crezca con cada escritura.

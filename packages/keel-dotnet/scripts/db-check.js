@@ -102,6 +102,7 @@ import { RELAY_WAKE_SABOTAGES, isRelayWakeSabotage, relayWakeSabotageVerdict } f
 import { timerSchedules } from '@keel-system/keel-core/gen/timer-plan';
 import { PURGE_TIMER_SABOTAGES, TIMER_SABOTAGES, isPurgeTimerSabotage, isTimerSabotage, purgeTimerSabotageVerdict, timerProbePatch, timerSabotageVerdict, timerSubject } from './lib/timer-probes.js';
 import { timerPurges } from '@keel-system/keel-core/gen/timer-plan';
+import { CHILD_CONDITIONAL_DESIGNS } from '../../keel-core/test/helpers/child-conditional-designs.js';
 import { READ_SCOPE_SABOTAGE_SPECS, READ_SCOPE_SUBJECTS, isReadScopeSabotage, readScopeSabotageVerdict } from './lib/read-scope-probes.js';
 import { LIFECYCLE_SABOTAGE_SPECS, LIFECYCLE_SUBJECTS, isLifecycleSabotage, lifecycleSabotageVerdict } from './lib/lifecycle-probes.js';
 import { HISTORY_SABOTAGE_SPECS, HISTORY_SUBJECTS, isHistorySabotage, historySabotageVerdict } from './lib/history-probes.js';
@@ -127,6 +128,8 @@ if (requested && !ENGINES.includes(requested)) {
 
 // Los sabotajes: [archivo (sufijo, en todos los sujetos), texto, sustituto], o uno por motor cuando lo emitido cambia.
 const SABOTAGES = {
+  // El relevo de un índice condicionado sobre una HIJA (G12): con --only=mailer-child-conditional caen sus sondas de relevo.
+  'child-relief': ['Repositories/TemplateRepository.cs', /\n {16}\/\/ Relevo del índice único condicionado[\s\S]*?\n {16}\}(?=\n)/, ''],
   // La escritura condicional (api.concurrency): con --only=catalog-conditional, cada uno cae en su caso CW.
   'cw-ignore-expected': ['Repositories/ProductRepository.cs', 'expectedVersions.Contains(version)', 'expectedVersions.Count >= 0'],
   // Una actualización devuelve el agregado que cargó (con la versión de antes); el alta, el guardado.
@@ -297,7 +300,10 @@ const DERIVED = {
   // La guarda del agregado (DSL 2.31): IC-1 a IC-11 y CP-1 a CP-5 (scripts/lib/invariant-probes.js).
   ...uncoveredBranch('catalog-invariants'),
   // La búsqueda de 2.32: FS-* y SO-* (scripts/lib/search-probes.js).
-  ...uncoveredBranch('catalog-search')
+  ...uncoveredBranch('catalog-search'),
+  // El relevo de un índice condicionado sobre una HIJA (corrida payment-dotnet, 2026-11-30, G12): el MISMO diseño que mide
+  // keel-nest (keel-core/test/helpers/child-conditional-designs.js).
+  ...Object.assign({}, ...CHILD_CONDITIONAL_DESIGNS.map((design) => uncoveredBranch(design.name)))
 };
 
 function uncoveredBranch(name) {
@@ -490,6 +496,15 @@ async function checkEngine(engine) {
         step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && failed.join() === want.join(), `esperaba [${want.join(', ')}], cayeron [${failed.join(', ')}]`);
         continue;
       }
+      if (sabotage === 'child-relief' && CHILD_CONDITIONAL_DESIGNS.some((design) => design.name === subject.name)) {
+        // Solo la del paso entre dos hijas que ya existían. Medido en PostgreSQL y MySQL: EF escribe los UPDATE antes que los
+        // INSERT, así que la hija NUEVA entra bien sin el relevo (en keel-nest cae, porque TypeORM inserta antes): esa
+        // sonda se queda como guarda y no la falsa este sabotaje.
+        const failed = [...new Set(mine.map((line) => /_Relevo\w+_(\w+)/.exec(line)?.[1] ?? line))].sort();
+        const want = ['LaCondicionPasaDeUnaHijaAOtraYVuelveEnLosDosOrdenesDeId'];
+        step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && failed.join() === want.join(), `esperaba [${want.join(', ')}], cayeron [${failed.join(', ')}]`);
+        continue;
+      }
       if (isTimerSabotage(sabotage) && timerSubject(subject.model)) {
         const verdict = timerSabotageVerdict(mine, sabotage, 'relational');
         step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
@@ -612,7 +627,10 @@ function postgresqlSchemaCheck(database, { model, files }) {
   for (const spec of partialIndexSpecs(model, 'postgresql')) {
     const def = indexes.get(spec.name) ?? '';
     // Con borrado lógico (DSL 2.28, D4) el predicado lleva además la vida; sin `when`, solo la vida.
-    const wants = [...(spec.when ? [`'${spec.stored}'`] : []), ...(spec.live ? ['deleted_at IS NULL'] : [])];
+    // El valor como lo escribe el catálogo: un enum o un texto entre comillas, un booleano o un número a pelo (`= true`,
+    // en minúscula; el sujeto mailer-child-conditional es el primero con un booleano).
+    const stored = typeof spec.stored === 'string' ? `'${spec.stored}'` : `= ${String(spec.stored).toLowerCase()}`;
+    const wants = [...(spec.when ? [stored] : []), ...(spec.live ? ['deleted_at IS NULL'] : [])];
     if (!/ WHERE /.test(def) || !wants.every((piece) => def.includes(piece))) problems.push(`${spec.name}: sin el predicado ${spec.predicate} (${def || 'no existe'})`);
   }
   problems.push(...nameProblems(model, live, names));

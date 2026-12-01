@@ -412,6 +412,37 @@ export function storedWhenValue(model, entity, when) {
 }
 
 /**
+ * Las hijas DIRECTAS de la raíz con un índice único condicionado sobre un campo propio (`indexes` con `when`): la
+ * colección (el nombre del miembro en la raíz), la entidad hija, su id, el campo de la condición y el valor GUARDADO de
+ * la condición (`storedWhenValue`). Es la forma en la que el agregado entero se guarda de una vez (el save en cascada de
+ * TypeORM, el `SaveChanges` de EF, el flush de Hibernate, el upsert de las hijas de keel-go), así que ningún handler
+ * puede ordenar las escrituras de sus hijas y el RELEVO lo tiene que hacer el adaptador: antes de guardar las hijas, las
+ * que SALEN de la condición la dejan en la base. Un índice parcial se comprueba fila a fila y no se puede diferir: sin el
+ * relevo, promover una hija cuyo id va antes que el de la que tenía la condición muere con la unicidad del diseño en el
+ * camino feliz (corridas payment-nest, 2026-11-27, y payment-dotnet, 2026-11-30, FL-MTH-003). Solo relacional: en el
+ * documento el agregado es una sola escritura.
+ */
+export function childReliefs(model, entity) {
+  const out = [];
+  for (const member of persistedMembers(model, entity)) {
+    if (member.kind !== 'relationMany' || member.relation.backReference || member.relation.cardinality === 'many-to-many') continue;
+    const child = model.entities.find((candidate) => candidate.name === member.relation.entity);
+    if (!child?.persisted) continue;
+    for (const index of partialUniqueIndexes(child)) {
+      if (!index.when?.field || index.when.field.includes('.')) continue;
+      const stored = storedWhenValue(model, child, index.when);
+      out.push({ collection: member.name, child, idName: child.idField?.name ?? 'id', field: index.when.field, stored, index });
+    }
+  }
+  return out;
+}
+
+/** El comentario del relevo, el MISMO en los cuatro generadores (lo compara la paridad). */
+export function childReliefNote({ child, field }) {
+  return `Relevo del índice único condicionado sobre ${child.name}.${field}: lo que sale de la condición sale ANTES de que entre lo nuevo (el agregado se guarda de una vez y el índice no se puede diferir).`;
+}
+
+/**
  * Las FK entre AGREGADOS. Una referencia a otra raíz es una columna plana SIN asociación —una
  * asociación navegable entre raíces rompe la frontera del agregado—, así que su integridad
  * referencial no la conoce el ORM: la emite build con nombre estable para que el baseline la

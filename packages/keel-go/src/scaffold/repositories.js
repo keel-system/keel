@@ -32,7 +32,9 @@ import {
   partialUniqueIndexes,
   persistedMembers,
   uniqueFields,
-  internalUniqueKeys
+  internalUniqueKeys,
+  childReliefs,
+  childReliefNote
 } from '@keel-system/keel-core/gen';
 import { SYSTEM_ACTOR } from '@keel-system/keel-core/gen/relational';
 import { listsUnscoped, repositoryRoots, resolvedByOf, usesPersistence, usesRelational } from '@keel-system/keel-core/gen/features';
@@ -1086,6 +1088,36 @@ func write${name}${list.method}(ctx context.Context, q DBTX, owner ${idType}, it
   return [read, write];
 }
 
+/**
+ * El RELEVO de un índice único condicionado sobre una HIJA (`childReliefs` de keel-core, G12 de la corrida payment-dotnet):
+ * antes del upsert de las hijas, que va fila a fila en el orden de la colección, cada hija escribe su campo de la condición
+ * con un UPDATE que solo toca la fila si aún la tenía. Así las que SALEN de la condición la dejan en la base antes de que
+ * entre ninguna, y el índice parcial, que no se puede diferir, no ve dos a la vez. Para la que sigue dentro o entra, el
+ * UPDATE no cambia nada. Medido en db-check sobre mailer-child-conditional (`--sabotage=child-relief`).
+ */
+function reliefLines(model, parent, child, uses) {
+  const reliefs = childReliefs(model, parent).filter((relief) => relief.collection === child.member.name);
+  return reliefs
+    .map((relief) => {
+      const field = relief.child.fields.find((candidate) => candidate.name === relief.field);
+      const method = goExported(field.name);
+      const optional = !(field.required || field.isId || field.generated);
+      const value = writeValue(field, `child.${method}()`, optional);
+      const childTable = sq(model, relief.child.tableName);
+      const column = sq(model, field.columns.name);
+      const idColumn = sq(model, relief.child.idField?.columns?.name ?? 'id');
+      const stored = typeof relief.stored === 'string' ? goString(relief.stored) : String(relief.stored);
+      return `
+	// ${childReliefNote(relief)}
+	for _, child := range ${lower(child.method)} {
+		if _, err := q.ExecContext(ctx, ${goString(`UPDATE ${childTable} SET ${column} = ${ph(model, 1)} WHERE ${idColumn} = ${ph(model, 2)} AND ${column} = ${ph(model, 3)}`)}, ${value}, ${writeValue(relief.child.idField, `child.${goExported(relief.idName)}()`, false)}, ${stored}); err != nil {
+			return err
+		}
+	}`;
+    })
+    .join('');
+}
+
 /** La función que escribe la fila de una entidad (y después sus hijas y sus listas). */
 function writeFunction(model, table, uses) {
   const name = table.entity.name;
@@ -1189,7 +1221,7 @@ function writeFunction(model, table, uses) {
 	for _, child := range ${lower(child.method)} {
 		${kept} = append(${kept}, child.${goExported(child.entity.idField?.name ?? 'id')}())
 	}
-${prune}
+${prune}${reliefLines(model, table.entity, child, uses)}
 	for _, child := range ${lower(child.method)} {
 		if err := write${child.entity.name}(ctx, q, child, ${idExpr}); err != nil {
 			return err

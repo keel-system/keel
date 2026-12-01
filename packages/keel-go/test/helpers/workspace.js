@@ -16,6 +16,7 @@ import { DATA_LIFECYCLE_DESIGNS } from '../../../keel-core/test/helpers/data-lif
 import { HISTORY_DESIGNS } from '../../../keel-core/test/helpers/history-designs.js';
 import { BATCH_DESIGNS, BATCH_JOB_DESIGNS, BATCH_KEY_DESIGNS, withoutBatches } from '../../../keel-core/test/helpers/batch-designs.js';
 import { ENTITY_CHECK_DESIGNS } from '../../../keel-core/test/helpers/entity-check-designs.js';
+import { CHILD_CONDITIONAL_DESIGNS } from '../../../keel-core/test/helpers/child-conditional-designs.js';
 import { INTERNAL_UNIQUE_DESIGNS } from '../../../keel-core/test/helpers/internal-unique-designs.js';
 
 const here = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -318,6 +319,16 @@ export const UNCOVERED_BRANCHES = [
   // Una hija con una clave única GLOBAL (keel-core/gen/internal-unique.js), relacional y documental: `ExistsBy<Campo>` en
   // el puerto de la raíz (corrida payment-dotnet, 2026-11-27). Los MISMOS diseños que los otros tres.
   ...INTERNAL_UNIQUE_DESIGNS.map((design) => ({
+    name: design.name,
+    from: design.from,
+    mutate(manifest, layers) {
+      manifest.service.name = design.name;
+      design.mutate(layers);
+    }
+  })),
+  // El relevo de un índice único condicionado sobre una HIJA (G12, corrida payment-dotnet 2026-11-30): el MISMO sujeto que
+  // miden keel-nest y keel-dotnet. Lo ejecuta db-check (las sondas del relevo, `--sabotage=child-relief`).
+  ...CHILD_CONDITIONAL_DESIGNS.map((design) => ({
     name: design.name,
     from: design.from,
     mutate(manifest, layers) {

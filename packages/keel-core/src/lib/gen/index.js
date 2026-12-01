@@ -196,6 +196,8 @@ export {
   discriminatorColumn,
   partialIndexSpecs,
   relievingOperations,
+  childReliefs,
+  childReliefNote,
   DELETED_AT,
   ANONYMIZED_AT,
   isLogicallyDeleted,
