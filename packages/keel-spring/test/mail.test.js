@@ -189,6 +189,9 @@ test('el gradiente de configuración va de literal en local a variable obligator
   const production = read('src/main/resources/parameters/production/mail.yaml');
   assert.ok(production.includes('${MAIL_HOST}'));
   assert.ok(production.includes('${MAIL_PASSWORD}'));
+  // Y el README las describe como lo que son: por el patrón genérico salían «de un cliente HTTP saliente».
+  assert.match(read('README.md'), /\| `MAIL_HOST` \| Host del relay SMTP/);
+  assert.match(read('README.md'), /\| `MAIL_USERNAME` \| [^|]*relay SMTP/);
   // Los defaults de JavaMail son SIN timeout: un proveedor caído deja el hilo
   // esperando para siempre.
   assert.ok(production.includes('connectiontimeout:'));

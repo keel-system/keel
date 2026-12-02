@@ -77,10 +77,15 @@ export function naturalKeyParams(model, entity) {
       // Un miembro escalar ENVUELVE al campo resuelto, y los imports del tipo
       // (java.time.LocalDate, java.math.BigDecimal…) viven ahí dentro: tomarlos
       // solo del miembro deja el finder citando un tipo que nadie importa.
+      //
+      // Y un enum no trae import propio (lo pone el paquete del proyecto): sin él, el finder de una clave natural
+      // enum no compilaba en el puerto, en Spring Data ni en el adaptador (corrida notifications-spring, 2026-12-02).
+      const typeImport = member.field ? domainTypeImport(model, member.field) : null;
+      const imports = member.imports ?? member.field?.imports ?? [];
       return {
         name: member.name,
         javaType: member.javaType,
-        imports: member.imports ?? member.field?.imports ?? [],
+        imports: typeImport && !imports.includes(typeImport) ? [...imports, typeImport] : imports,
         fold: member.field ? keyShadow(member.field) : null
       };
     }
@@ -213,13 +218,7 @@ export function occupantFinders(model, entity) {
   const finders = [];
   for (const index of partialUniqueIndexes(entity)) {
     if (!index.when?.field || index.when.field.includes('.')) continue;
-    // El campo del `when` es casi siempre un enum de estado, y el miembro no trae su import
-    // (compile-check: «cannot find symbol TemplateStatus» en puerto, Spring Data y adaptador).
-    const params = naturalKeyParams(model, { ...entity, naturalKey: [...index.fields, index.when.field] }).map((param) => {
-      const field = entity.fields.find((candidate) => candidate.name === param.name);
-      const typeImport = field ? domainTypeImport(model, field) : null;
-      return typeImport && !param.imports.includes(typeImport) ? { ...param, imports: [...param.imports, typeImport] } : param;
-    });
+    const params = naturalKeyParams(model, { ...entity, naturalKey: [...index.fields, index.when.field] });
     const name = 'findBy' + params.map((p) => capitalize(p.name)).join('And');
     if (seen.has(name)) continue;
     seen.add(name);
@@ -252,10 +251,7 @@ export function uniqueFieldFinders(model, entity) {
   const finders = [];
   for (const field of uniqueFields(entity)) {
     if (field.list) continue;
-    const params = naturalKeyParams(model, { ...entity, naturalKey: [field.name] }).map((param) => {
-      const typeImport = domainTypeImport(model, field);
-      return typeImport && !param.imports.includes(typeImport) ? { ...param, imports: [...param.imports, typeImport] } : param;
-    });
+    const params = naturalKeyParams(model, { ...entity, naturalKey: [field.name] });
     const name = 'findBy' + params.map((p) => capitalize(p.name)).join('And');
     if (seen.has(name)) continue;
     seen.add(name);

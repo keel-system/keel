@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import { CONDITIONAL_WRITE_DESIGNS } from '../../../keel-core/test/helpers/conditional-write-designs.js';
 import { BATCH_DESIGNS, BATCH_JOB_DESIGNS, BATCH_KEY_DESIGNS } from '../../../keel-core/test/helpers/batch-designs.js';
+import { ENUM_KEY_DESIGNS } from '../../../keel-core/test/helpers/enum-key-designs.js';
 import { INTERNAL_UNIQUE_DESIGNS } from '../../../keel-core/test/helpers/internal-unique-designs.js';
 import { CHILD_CONDITIONAL_DESIGNS } from '../../../keel-core/test/helpers/child-conditional-designs.js';
 import { DATA_LIFECYCLE_DESIGNS } from '../../../keel-core/test/helpers/data-lifecycle-designs.js';
@@ -168,7 +169,8 @@ export const DERIVED_SILHOUETTES = [
   ...[...BATCH_DESIGNS, ...BATCH_JOB_DESIGNS, ...BATCH_KEY_DESIGNS].map((design) => ({ name: design.name, fixture: design.from, withoutLayers: [], mutate: design.mutate })),
   // Una hija con una clave única GLOBAL (keel-core/gen/internal-unique.js), relacional y documental: `existsBy<Campo>` en
   // el puerto de la raíz (corrida payment-dotnet, 2026-11-27). Los MISMOS diseños que los otros tres.
-  ...INTERNAL_UNIQUE_DESIGNS.map((design) => ({ name: design.name, fixture: design.from, withoutLayers: [], mutate: design.mutate })),
+  // Y una raíz con clave natural ENUM (enum-key-designs.js; corrida notifications-spring, 2026-12-02).
+  ...[...INTERNAL_UNIQUE_DESIGNS, ...ENUM_KEY_DESIGNS].map((design) => ({ name: design.name, fixture: design.from, withoutLayers: [], mutate: design.mutate })),
   // Un índice único condicionado sobre una HIJA (keel-core/test/helpers/child-conditional-designs.js): el relevo en el save
   // en cascada del adaptador (corrida payment-nest, 2026-11-27).
   ...CHILD_CONDITIONAL_DESIGNS.map((design) => ({ name: design.name, fixture: design.from, withoutLayers: [], mutate: design.mutate }))

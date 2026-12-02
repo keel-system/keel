@@ -17,6 +17,7 @@ import { HISTORY_DESIGNS } from '../../../keel-core/test/helpers/history-designs
 import { BATCH_DESIGNS, BATCH_JOB_DESIGNS, BATCH_KEY_DESIGNS, withoutBatches } from '../../../keel-core/test/helpers/batch-designs.js';
 import { ENTITY_CHECK_DESIGNS } from '../../../keel-core/test/helpers/entity-check-designs.js';
 import { CHILD_CONDITIONAL_DESIGNS } from '../../../keel-core/test/helpers/child-conditional-designs.js';
+import { ENUM_KEY_DESIGNS } from '../../../keel-core/test/helpers/enum-key-designs.js';
 import { INTERNAL_UNIQUE_DESIGNS } from '../../../keel-core/test/helpers/internal-unique-designs.js';
 
 const here = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -318,7 +319,8 @@ export const UNCOVERED_BRANCHES = [
   })),
   // Una hija con una clave única GLOBAL (keel-core/gen/internal-unique.js), relacional y documental: `ExistsBy<Campo>` en
   // el puerto de la raíz (corrida payment-dotnet, 2026-11-27). Los MISMOS diseños que los otros tres.
-  ...INTERNAL_UNIQUE_DESIGNS.map((design) => ({
+  // Y una raíz con clave natural ENUM (enum-key-designs.js; corrida notifications-spring, 2026-12-02).
+  ...[...INTERNAL_UNIQUE_DESIGNS, ...ENUM_KEY_DESIGNS].map((design) => ({
     name: design.name,
     from: design.from,
     mutate(manifest, layers) {
