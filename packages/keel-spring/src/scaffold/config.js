@@ -1508,7 +1508,11 @@ function mailYaml(model, profile) {
   if (mail.replyTo?.source === 'fixed') {
     settings.push(`  reply-to: ${envFor('MAIL_REPLY_TO', profile, mail.replyTo.address)}`);
   }
-  if (settings.length > 0) lines.push('', 'mail:', ...settings);
+  settings.push(
+    '  # Dominio del Message-ID que pone el servicio (MailMessage.messageId); vacío: el del remitente.',
+    `  message-id-domain: ${envFor('MAIL_MESSAGE_ID_DOMAIN', profile)}`
+  );
+  lines.push('', 'mail:', ...settings);
   return lines.join('\n') + '\n';
 }
 

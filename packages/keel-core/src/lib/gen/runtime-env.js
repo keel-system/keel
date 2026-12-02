@@ -76,6 +76,8 @@ export const RUNTIME_ENV = {
   MAIL_SENDER: { gradient: 'value' },
   MAIL_SENDER_FALLBACK: { gradient: 'value' },
   MAIL_REPLY_TO: { gradient: 'value' },
+  // El dominio del Message-ID propio; vacío: el del remitente.
+  MAIL_MESSAGE_ID_DOMAIN: { gradient: 'default', default: '' },
 
   // Seguridad.
   OAUTH2_ISSUER_URI: { gradient: 'value' },

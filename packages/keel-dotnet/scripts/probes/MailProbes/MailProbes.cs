@@ -90,6 +90,35 @@ public sealed class MailProbes : FlowTest
     }
 
     [Fact]
+    public async Task ElMessageIdPropioLlevaSuParteLocalYElDominioDelRemitenteODelDespliegue()
+    {
+        await Send(new MailMessage(["gema@ejemplo.com"], "x", text: "t", from: "App <app@remitente.test>", messageId: "id-0001"));
+        Assert.Equal("id-0001@remitente.test", (await LastMailTo("gema@ejemplo.com")).GetProperty("MessageID").GetString());
+        var deployed = new SmtpMailSender(
+            new MailSettings(
+                "127.0.0.1",
+                int.Parse(Environment.GetEnvironmentVariable("MAIL_CHECK_SMTP_PORT")!, System.Globalization.CultureInfo.InvariantCulture),
+                string.Empty,
+                string.Empty,
+                Auth: false,
+                Starttls: false,
+                ConnectTimeoutMs: 5000,
+                ReadTimeoutMs: 5000,
+                WriteTimeoutMs: 5000,
+                Sender: null,
+                SenderFallback: null,
+                ReplyTo: null,
+                MessageIdDomain: "despliegue.test"),
+            NullLogger<SmtpMailSender>.Instance);
+        await deployed.Send(new MailMessage(["hugo@ejemplo.com"], "x", text: "t", from: "app@remitente.test", messageId: "id-0002"), Cancel);
+        Assert.Equal("id-0002@despliegue.test", (await LastMailTo("hugo@ejemplo.com")).GetProperty("MessageID").GetString());
+        foreach (var invalid in new[] { "a@b", "a b", "a\r\nBcc: x", "a\n", string.Empty })
+        {
+            Assert.Throws<ArgumentException>(() => new MailMessage([], "x", messageId: invalid));
+        }
+    }
+
+    [Fact]
     public async Task ElAsuntoLlegaSaneadoEnUnaSolaLinea()
     {
         await Send(new MailMessage(["carla@ejemplo.com"], "Hola\r\nBcc: espia@ejemplo.com", text: "t", from: "app@ejemplo.com"));

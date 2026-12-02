@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { MAIL_SINK } from '@keel-system/keel-core/gen/infra-catalog';
 import { HTTP_PORT, SMTP_PORT, ROUTES } from '@keel-system/keel-core/gen/mail-probes';
 import { run, resolveRuntime, freePort } from '../../keel-nest/scripts/lib/database-container.js';
+import { MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
 import { planFixture, makeWorkspace } from '../test/helpers/workspace.js';
 
 const keep = process.argv.includes('--keep');
@@ -34,6 +35,9 @@ const SABOTAGES = {
   subject: ['src/NotificationMailer.Domain/Mail/MailMessage.cs', 'value is null ? null : LineBreaks().Replace(value, " ").Trim();', 'value;'],
   escape: [`${MAIL}/HandlebarsTemplateRenderer.cs`, 'new HandlebarsConfiguration { TextEncoder = new HtmlFiveEncoder() }', 'new HandlebarsConfiguration()'],
   partial: [`${MAIL}/SmtpMailSender.cs`, 'if (client.Rejected.Count > 0)', 'if (client.Rejected.Count < 0)'],
+  // Una llave justo detrás de un marcador, como la daba el renderizador de antes: la plantilla no compila.
+  'marker-brace': [`${MAIL}/HandlebarsTemplateRenderer.cs`, '"]~}} }"', '"]}}}"'],
+  'message-id': [`${MAIL}/SmtpMailSender.cs`, 'if (message.MessageId is not null)', 'if (message.MessageId is "nadie")'],
   fallback: [`${MAIL}/SmtpMailSender.cs`, 'var from = HasText(message.From) ? message.From : settings.SenderFallback;', 'var from = message.From;']
 };
 if (sabotage && !SABOTAGES[sabotage]) {
@@ -91,6 +95,30 @@ try {
   }
   const probes = path.join(path.dirname(fileURLToPath(import.meta.url)), 'probes', 'MailProbes');
   fs.cpSync(probes, path.join(root, 'MailProbes'), { recursive: true });
+  // Los casos de los marcadores son DATOS de keel-core: la sonda se escribe de ellos.
+  const literal = (text) => JSON.stringify(text);
+  fs.writeFileSync(
+    path.join(root, 'MailProbes', 'MarkerProbes.cs'),
+    `using NotificationMailer.Application.Ports;
+using NotificationMailer.Infrastructure.Mail;
+using Xunit;
+
+namespace MailProbes;
+
+public sealed class MarkerProbes
+{
+    [Theory]
+${MARKER_CASES.map((entry) => `    [InlineData(${[entry.id, entry.source, entry.text].map(literal).join(', ')})]`).join('\n')}
+    public void UnaLlaveTrasElMarcadorEsTexto(string id, string source, string text)
+    {
+        var renderer = new HandlebarsTemplateRenderer();
+        renderer.Compile(source);
+        var variables = new Dictionary<string, object?> { ${Object.entries(MARKER_VARIABLES).map(([name, value]) => `[${literal(name)}] = ${literal(value)}`).join(', ')} };
+        Assert.Equal(text, renderer.Render(TemplatePart.Text, id, source, variables));
+    }
+}
+`
+  );
   if (sabotage) {
     const [file, from, to] = SABOTAGES[sabotage];
     const target = path.join(root, 'notification-mailer', file);

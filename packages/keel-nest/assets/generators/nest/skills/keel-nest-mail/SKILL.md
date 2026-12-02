@@ -54,6 +54,9 @@ await this.mailSender.send(
 
 - **Las cabeceras propias** van en `headers`. El constructor las sanea y **rechaza** las que el mensaje ya
   compone (`From`, `To`, `Bcc`, `Subject`, `Content-*`…): no las añadas en el adaptador.
+- **Un Message-ID propio** (el diseño pide que su parte local sea el id del agregado, para asociar un rebote) va en
+  `messageId`: solo la parte local. El dominio lo pone el adaptador: `mail.message-id-domain` (`MAIL_MESSAGE_ID_DOMAIN`)
+  o, sin él, el del remitente. No toques el transporte para ponerlo.
 - **Un fallo puede ser PARCIAL.** Si el relay rechaza a un destinatario y acepta a otro, el correo sale para los
   aceptados y `send` lanza igualmente `MailDeliveryException`. Decide con lo que trae: `partial()` (¿salió para
   alguno?), `accepted`, `rejected` y `detail`. Tratarla siempre como «no salió» da por fallido un correo que llegó.

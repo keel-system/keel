@@ -9,7 +9,9 @@ Build genera **también** el adaptador y el renderizador, con la cabecera de có
 dos defensas cuya ausencia no rompe ninguna prueba.
 
 - `internal/domain/mail.go`: `domain.NewMailMessage(domain.MailParts{...})` sanea el asunto y el valor de las cabeceras
-  (un salto de línea abriría otra cabecera SMTP) y rechaza el nombre de una cabecera reservada; `*domain.MailDeliveryError`
+  (un salto de línea abriría otra cabecera SMTP) y rechaza el nombre de una cabecera reservada. Un Message-ID propio (el diseño pide que su parte local sea el id
+  del agregado, para asociar un rebote) va en `MessageID`, solo la parte local: el dominio lo pone el adaptador
+  (`mail.message-id-domain`, `MAIL_MESSAGE_ID_DOMAIN`) o, sin él, el del remitente; `*domain.MailDeliveryError`
   con `Accepted`, `Rejected`, `Detail` y `Partial()`; los puertos `domain.MailSender` y `domain.TemplateRenderer`.
 - `internal/infrastructure/smtp`: `Sender` (SMTP destinatario a destinatario: un rechazado se apunta y el correo sale
   para los demás) y `Renderer` (Handlebars; en la parte HTML las variables se escapan con la tabla cerrada

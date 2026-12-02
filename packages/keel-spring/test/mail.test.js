@@ -572,10 +572,10 @@ test('un marcador simple se compila como segmento literal: el nombre nunca compi
   const impl = scaffoldMailer().read(`${JAVA}/infrastructure/mail/HandlebarsTemplateRenderer.java`);
   assert.ok(impl.includes('engine.compileInline(literalMarkers(source))'), 'compile/render no pasan por literalMarkers');
   assert.ok(
-    impl.includes(String.raw`Pattern.compile("(?<!\\{)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*}}(?!})")`),
+    impl.includes(String.raw`Pattern.compile("(?<!\\{)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*}}(}?)")`),
     'el patrón del marcador cambió'
   );
-  assert.match(impl, /"\{\{\[" \+ name \+ "\]\}\}"/);
+  assert.match(impl, /"\{\{\[" \+ name \+ \(match\.group\(2\)\.isEmpty\(\) \? "\]\}\}" : "\]~\}\} \}"\)/);
   // Con bloques, else y this son sintaxis del bloque: se respetan.
   assert.match(impl, /blocks && \(name\.equals\("else"\) \|\| name\.equals\("this"\)\)/);
 });
@@ -586,7 +586,9 @@ test('el mensaje admite cabeceras propias, saneadas y validadas en su constructo
   assert.match(message, /String text, List<Attachment> attachments, Map<String, String> headers\) \{/);
   assert.match(message, /headers = sanitizeHeaders\(headers\);/);
   // La forma sin cabeceras sigue existiendo: el código del agente que ya compone mensajes compila.
-  assert.match(message, /this\(from, replyTo, to, cc, subject, html, text, attachments, Map\.of\(\)\);/);
+  assert.match(message, /this\(from, replyTo, to, cc, subject, html, text, attachments, Map\.of\(\), null\);/);
+  // Y la de cabeceras sin Message-ID propio: la que compone hoy el código ya generado.
+  assert.match(message, /this\(from, replyTo, to, cc, subject, html, text, attachments, headers, null\);/);
   assert.match(message, /"bcc"/);
   assert.match(message, /lower\.startsWith\("content-"\)/);
 

@@ -24,7 +24,7 @@
 // de gradle.js). Eso tampoco se delega.
 
 import { javaFile, javaPath } from './render.js';
-import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
+import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
 
 const DOMAIN_PKG = 'domain.mail';
 const PORT_PKG = 'application.port.out';
@@ -86,9 +86,11 @@ function renderMailMessage(model) {
  * @param text    cuerpo en texto plano${mail.hasText ? '' : ' (el diseño no lo declara: siempre null)'}
  * @param headers cabeceras propias (p. ej. un {@code X-…} con el id del envío, que el proveedor
  *                devuelve con el rebote), ya saneadas; vacío si no hay ninguna
+ * @param messageId parte local del Message-ID (el id del agregado, para asociar un rebote), o null para el habitual; el
+ *                dominio lo pone el adaptador
  */
 public record MailMessage(String from, String replyTo, List<String> to, List<String> cc, String subject, String html,
-        String text${attachmentsField}, Map<String, String> headers) {
+        String text${attachmentsField}, Map<String, String> headers, String messageId) {
 
     /**
      * Cabeceras que este record ya gobierna con sus propios campos, o que compone el
@@ -101,17 +103,29 @@ ${javaStringList(RESERVED_MAIL_HEADERS, '            ')});
     /** Nombre de cabecera (RFC 5322): imprimibles sin espacio ni dos puntos. */
     private static final Pattern HEADER_NAME = Pattern.compile("${MAIL_HEADER_NAME_CLASS}");
 
+    /** Parte local de un Message-ID: se valida, no se sanea, porque la pone quien compone el mensaje. */
+    private static final Pattern MESSAGE_ID = Pattern.compile("${MESSAGE_ID_LOCAL_CLASS}");
+
     public MailMessage {
         to = to == null ? List.of() : List.copyOf(to);
         cc = cc == null ? List.of() : List.copyOf(cc);
         subject = sanitizeSubject(subject);${attachmentsNormalize}
         headers = sanitizeHeaders(headers);
+        if (messageId != null && !MESSAGE_ID.matcher(messageId).matches()) {
+            throw new IllegalArgumentException("Parte local de Message-ID no válida: " + messageId);
+        }
+    }
+
+    /** Con cabeceras propias y el Message-ID habitual. */
+    public MailMessage(String from, String replyTo, List<String> to, List<String> cc, String subject, String html,
+            String text${attachmentsField}, Map<String, String> headers) {
+        this(from, replyTo, to, cc, subject, html, text${attachmentsArg}, headers, null);
     }
 
     /** Sin cabeceras propias: la forma habitual. */
     public MailMessage(String from, String replyTo, List<String> to, List<String> cc, String subject, String html,
             String text${attachmentsField}) {
-        this(from, replyTo, to, cc, subject, html, text${attachmentsArg}, Map.of());
+        this(from, replyTo, to, cc, subject, html, text${attachmentsArg}, Map.of(), null);
     }
 
     /**
@@ -304,6 +318,8 @@ function renderSmtpMailSender(model) {
     params.push({ prop: 'mail.reply-to', field: 'configuredReplyTo', optional: true });
   }
 
+  params.push({ prop: 'mail.message-id-domain', field: 'messageIdDomain', optional: true });
+
   const paramFields = params.map(({ field }) => `
     private final String ${field};`).join('');
   const ctorParams = params
@@ -406,6 +422,10 @@ ${fromGuard}
             for (var header : message.headers().entrySet()) {
                 mime.addHeader(header.getKey(), header.getValue());
             }
+            if (message.messageId() != null) {
+                // JavaMailSender conserva el Message-ID que el mensaje ya trae; sin él, pone el habitual.
+                mime.setHeader("Message-ID", "<" + message.messageId() + "@" + messageIdDomain(from) + ">");
+            }
 ${bodyBlock}${attachmentsBlock}
             javaMailSender.send(mime);
             log.info("Correo entregado al proveedor: destinatarios={} asunto=\\"{}\\"",
@@ -428,6 +448,11 @@ ${bodyBlock}${attachmentsBlock}
                     accepted.isEmpty() ? "El proveedor no aceptó el mensaje" : "El proveedor rechazó a parte de los destinatarios",
                     e, accepted, rejected, detail);
         }
+    }
+
+    /** El dominio del Message-ID propio: el del despliegue o, sin él, el del remitente. */
+    private String messageIdDomain(String from) {
+        return hasText(messageIdDomain) ? messageIdDomain.trim() : from.substring(from.lastIndexOf('@') + 1).replace(">", "").trim();
     }
 
     /**
@@ -613,9 +638,12 @@ public class HandlebarsTemplateRenderer implements TemplateRenderer {
      *
      * <p>Si la plantilla usa bloques ({@code {{#…}}}, {@code {{^…}}}), {@code else} y {@code this}
      * conservan su sentido de Handlebars: ahí son sintaxis del bloque, no variables.
+     *
+     * <p>Una llave justo detrás del marcador es texto, pero el motor la leería como el cierre de una triple y la plantilla
+     * no compilaría: se separa con un espacio que el {@code ~} se come.
      */
     private static final Pattern SIMPLE_MARKER =
-            Pattern.compile("(?<!\\\\{)\\\\{\\\\{\\\\s*([A-Za-z_][A-Za-z0-9_-]*)\\\\s*}}(?!})");
+            Pattern.compile("(?<!\\\\{)\\\\{\\\\{\\\\s*([A-Za-z_][A-Za-z0-9_-]*)\\\\s*}}(}?)");
 
     static String literalMarkers(String source) {
         if (source == null) {
@@ -627,7 +655,7 @@ public class HandlebarsTemplateRenderer implements TemplateRenderer {
             if (blocks && (name.equals("else") || name.equals("this"))) {
                 return Matcher.quoteReplacement(match.group());
             }
-            return Matcher.quoteReplacement("{{[" + name + "]}}");
+            return Matcher.quoteReplacement("{{[" + name + (match.group(2).isEmpty() ? "]}}" : "]~}} }"));
         });
     }
 

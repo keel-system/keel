@@ -18,9 +18,11 @@
 //   subject   MailMessage deja el asunto sin sanear
 //   escape    el renderizador deja el escapado por defecto de Handlebars (&#x27;)
 //   partial   el adaptador da por bueno un envío con destinatarios rechazados
+//   marker-brace  una llave justo detrás de un marcador vuelve a pegarse, y la plantilla no compila
 //   fallback  el adaptador ignora el remitente de respaldo
 
 import { MAIL_SINK } from '@keel-system/keel-core/gen/infra-catalog';
+import { MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
 import { HTTP_PORT, SMTP_PORT, ROUTES } from '@keel-system/keel-core/gen/mail-probes';
 import { run, resolveRuntime, freePort } from './lib/database-container.js';
 import { planFixture, transpileTree } from '../test/helpers/emitted.js';
@@ -53,6 +55,8 @@ const SABOTAGES = {
     'void escapeHtmlFive;'
   ],
   partial: ['src/infrastructure/mail/smtp-mail-sender.ts', 'if (rejected.length > 0) {', 'if (rejected.length > 0 && rejected.length < 0) {'],
+  'message-id': ['src/infrastructure/mail/smtp-mail-sender.ts', 'messageId: message.messageId == null ? undefined :', 'messageId: message.messageId == null || message.messageId != null ? undefined :'],
+  'marker-brace': ['src/infrastructure/mail/handlebars-template-renderer.ts', '~}} }`', '}}}`'],
   fallback: ['src/infrastructure/mail/smtp-mail-sender.ts', 'const from = hasText(message.from) ? message.from : this.settings.senderFallback;', 'const from = message.from;']
 };
 
@@ -154,10 +158,40 @@ try {
   step('el asunto no se escapa', mail.mailSubject(escaped) === "Pedido & O'Hara", mail.mailSubject(escaped));
   step('el remitente del dato manda sobre el de respaldo', mail.mailFrom(escaped) === 'app@ejemplo.com', mail.mailFrom(escaped));
 
+  current = 'marcadores';
+  for (const { id, source, text: expected } of MARKER_CASES) {
+    let written;
+    try {
+      written = renderer.render(TemplatePart.TEXT, id, source, MARKER_VARIABLES);
+    } catch (error) {
+      written = error.message;
+    }
+    step(`${id} el renderizador compila y escribe ${source}`, written === expected, JSON.stringify(written).slice(0, 120));
+  }
+
   current = 'asunto';
   await sender.send(new MailMessage({ from: 'app@ejemplo.com', to: ['carla@ejemplo.com'], subject: 'Hola\r\nBcc: espia@ejemplo.com', text: 't' }));
   const injected = await mail.lastMailTo('carla@ejemplo.com');
   step('el asunto llega saneado en una sola línea', mail.mailSubject(injected) === 'Hola  Bcc: espia@ejemplo.com', JSON.stringify(mail.mailSubject(injected)));
+
+  current = 'Message-ID propio';
+  await sender.send(new MailMessage({ from: 'App <app@remitente.test>', to: ['gema@ejemplo.com'], subject: 'x', text: 't', messageId: 'id-0001' }));
+  const own = await mail.lastMailTo('gema@ejemplo.com');
+  step('el Message-ID lleva la parte local del mensaje y el dominio del remitente', own.MessageID === 'id-0001@remitente.test', own.MessageID);
+  await new SmtpMailSender({ ...sender.settings, messageIdDomain: 'despliegue.test' }).send(
+    new MailMessage({ from: 'app@remitente.test', to: ['hugo@ejemplo.com'], subject: 'x', text: 't', messageId: 'id-0002' })
+  );
+  const deployed = await mail.lastMailTo('hugo@ejemplo.com');
+  step('con mail.message-id-domain, el dominio es el del despliegue', deployed.MessageID === 'id-0002@despliegue.test', deployed.MessageID);
+  const invalid = ['a@b', 'a b', 'a\r\nBcc: x', ''].filter((messageId) => {
+    try {
+      new MailMessage({ to: [], subject: 'x', messageId });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  step('una parte local inválida se rechaza al construir', invalid.length === 0, JSON.stringify(invalid));
 
   current = 'rechazo parcial';
   const partial = await sender

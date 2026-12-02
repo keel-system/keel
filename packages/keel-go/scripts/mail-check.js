@@ -33,6 +33,11 @@ const SABOTAGES = {
     to: '\t\t\treturn []string{recipient}, []string{err.Error()}, err\n',
     expect: /Partial/
   },
+  // El Message-ID propio se ignora: sale el habitual.
+  'message-id': { file: 'internal/infrastructure/smtp/sender.go', from: 'if id := message.MessageID(); id != "" {', to: 'if id := message.MessageID(); id == "nadie" {', expect: /MessageID/ },
+  // Una llave justo detrás del marcador vuelve a pegarse: el motor lee una triple y la plantilla no compila. Lo ve la
+  // prueba EMITIDA del renderizador (MARKER_CASES de keel-core).
+  'marker-brace': { file: 'internal/infrastructure/smtp/renderer.go', from: '"]~}} ")', to: '"]}}")', expect: /ABraceAfterAMarker/ },
   // Sin el remitente de respaldo: un dato sin remitente deja de enviarse.
   fallback: { file: 'internal/infrastructure/smtp/sender.go', from: '\tfrom := s.settings.SenderFallback\n', to: '\tfrom := ""\n', expect: /Fallback/ }
 };
@@ -95,7 +100,7 @@ try {
   const binary = path.join(dir, process.platform === 'win32' ? 'mail-probe.test.exe' : 'mail-probe.test');
   const built = run('go', ['test', '-c', '-o', binary, './internal/infrastructure/smtp/'], { cwd: dir });
   if (!step('la prueba del correo compila', built.ok, built.ok ? '' : built.output.slice(-2000))) process.exit(1);
-  const tested = await runAsync(binary, ['-test.count=1', '-test.v', '-test.run', 'Probe'], { cwd: path.join(dir, 'internal/infrastructure/smtp'), env: { ...process.env, MAIL_CHECK_SMTP: String(smtpPort), MAIL_CHECK_API: api } });
+  const tested = await runAsync(binary, ['-test.count=1', '-test.v', '-test.run', 'Probe|ABraceAfterAMarker'], { cwd: path.join(dir, 'internal/infrastructure/smtp'), env: { ...process.env, MAIL_CHECK_SMTP: String(smtpPort), MAIL_CHECK_API: api } });
   const failed = [...tested.output.matchAll(/^\s*--- FAIL: (\S+)/gm)].map((m) => m[1]);
   const passed = [...tested.output.matchAll(/^\s*--- PASS: (\S+)/gm)].map((m) => m[1]);
   if (!sabotage) {
@@ -270,6 +275,35 @@ func TestProbeEscapeTableInTheMailbox(t *testing.T) {
 	}
 	if got := text(last(t, to), "HTML"); got != "<p>O&#39;Hara &amp; &quot;&lt;b&gt;&quot;</p>" {
 		t.Errorf("el HTML del buzón no lleva la tabla del contrato: %q", got)
+	}
+}
+
+func TestProbeOwnMessageID(t *testing.T) {
+	stamp := strconv.FormatInt(time.Now().UnixNano(), 36)
+	parts := domain.MailParts{To: []string{"id-" + stamp + "@keel.test"}, Subject: "x", Text: ptr("x"), HTML: ptr("x"), From: ptr("app@remitente.test"), MessageID: "id-0001"}
+	if err := send(t, parts); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if got := text(last(t, parts.To[0]), "MessageID"); got != "id-0001@remitente.test" {
+		t.Errorf("Message-ID = %q, quiero el dominio del remitente", got)
+	}
+	deployed := settings(t)
+	deployed.MessageIDDomain = "despliegue.test"
+	parts.To = []string{"id2-" + stamp + "@keel.test"}
+	message, err := domain.NewMailMessage(parts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := smtp.NewSender(deployed, slog.New(slog.DiscardHandler)).Send(context.Background(), message); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if got := text(last(t, parts.To[0]), "MessageID"); got != "id-0001@despliegue.test" {
+		t.Errorf("Message-ID = %q, quiero el dominio del despliegue", got)
+	}
+	for _, invalid := range []string{"a@b", "a b", "a\\r\\nBcc: x"} {
+		if _, err := domain.NewMailMessage(domain.MailParts{MessageID: invalid}); err == nil {
+			t.Errorf("la parte local %q no se rechaza", invalid)
+		}
 	}
 }
 

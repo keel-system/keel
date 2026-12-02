@@ -29,3 +29,27 @@ export const HTML_ESCAPES = [
 
 /** Plantillas compiladas que el renderizador conserva en memoria (la clave es la plantilla). */
 export const COMPILED_TEMPLATES_LIMIT = 500;
+
+/**
+ * Los marcadores simples del renderizador y el texto que les sigue, como DATOS: los ejecutan las redes del correo de los
+ * cuatro generadores. Una llave justo detrás de `}}` es texto, pero Handlebars la lee como el cierre de una triple y la
+ * plantilla no compila, en los cuatro motores: el diseño la aceptaba al publicar y el correo acababa en fallo (corrida
+ * notifications-spring, 2026-12-02). El renderizador compila ese marcador como `{{…~}} }`: el `~` se come el espacio que
+ * separa las llaves. Con `--sabotage=marker-brace` caen los tres que llevan llave detrás.
+ */
+export const MARKER_VARIABLES = { amount: '5', log: 'L' };
+export const MARKER_CASES = [
+  { id: 'MK-1', source: 'Total {{amount}}} y fin }}', text: 'Total 5} y fin }}' },
+  { id: 'MK-2', source: '{{ log }}}}', text: 'L}}' },
+  { id: 'MK-3', source: '{"x":{{amount}}}', text: '{"x":5}' },
+  { id: 'MK-4', source: '{{amount}}{{log}} {{ amount }}', text: '5L 5' }
+];
+
+/**
+ * La parte local de un Message-ID propio (el `messageId` de MailMessage): un subconjunto del dot-atom de RFC 5322 que no
+ * hay que escapar en ningún lenguaje y en el que cabe un uuid. La cabecera sigue reservada; el dominio lo pone el adaptador:
+ * `mail.message-id-domain` (MAIL_MESSAGE_ID_DOMAIN), y sin él, el del remitente. Lo pide el diseño que asocia el rebote del
+ * proveedor con el agregado (corrida notifications-spring, 2026-12-02: el agente sustituyó el JavaMailSender entero para
+ * poder ponerlo). Con `--sabotage=message-id` el adaptador lo ignora.
+ */
+export const MESSAGE_ID_LOCAL_CLASS = '[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*';

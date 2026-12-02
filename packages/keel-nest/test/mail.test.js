@@ -21,6 +21,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
 import { planService as planSpring } from '../../keel-spring/src/scaffold/index.js';
+import { MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
 import { planFixture, transpileTree } from './helpers/emitted.js';
 import { FIXTURES_DIR } from './helpers/workspace.js';
 
@@ -78,6 +79,17 @@ test('el renderizador: las palabras del motor son variables, no helpers', async 
   assert.equal(renderer.render(TemplatePart.TEXT, 'words', source, variables), 'si|esto|L|G|E|EA|W|U|T');
   // Con bloques, else y this conservan su sentido de Handlebars.
   assert.equal(renderer.render(TemplatePart.TEXT, 'block', '{{#if vip}}VIP{{else}}normal{{/if}}', { vip: false }), 'normal');
+});
+
+test('el renderizador: una llave justo detrás de un marcador es texto (MARKER_CASES)', async () => {
+  const t = await tree();
+  const { HandlebarsTemplateRenderer } = await t.load('src/infrastructure/mail/handlebars-template-renderer.ts');
+  const { TemplatePart } = await t.load('src/application/port/out/template-renderer.ts');
+  const renderer = new HandlebarsTemplateRenderer();
+  for (const { id, source, text } of MARKER_CASES) {
+    assert.doesNotThrow(() => renderer.compile(source), id);
+    assert.equal(renderer.render(TemplatePart.TEXT, id, source, MARKER_VARIABLES), text, id);
+  }
 });
 
 test('el renderizador: compile() falla al compilar, no al renderizar; y un error de plantilla es TemplateRenderException', async () => {

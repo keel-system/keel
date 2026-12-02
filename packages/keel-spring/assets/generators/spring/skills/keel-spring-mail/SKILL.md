@@ -51,6 +51,11 @@ devuelve con el rebote), van en el último argumento: `new MailMessage(…, text
 id))`. El constructor las sanea y rechaza las que el mensaje ya compone (`From`, `To`, `Bcc`,
 `Subject`, `Content-*`…): no las añadas en el adaptador.
 
+Si el diseño pide un **Message-ID propio** (que su parte local sea el id del agregado, para asociar un rebote), va detrás
+de las cabeceras: `new MailMessage(…, text, Map.of(), id.toString())`, solo la parte local. El dominio lo pone el
+adaptador: `mail.message-id-domain` (`MAIL_MESSAGE_ID_DOMAIN`) o, sin él, el del remitente. No sustituyas el
+`JavaMailSender` para ponerlo.
+
 **Un fallo de envío puede ser PARCIAL.** El transporte va con `sendpartial=true`: si el relay
 rechaza a un destinatario y acepta a otro, el correo sale para los aceptados y `send` lanza
 igualmente `MailDeliveryException`. Decide con lo que trae, sin desenvolver la causa ni escribir

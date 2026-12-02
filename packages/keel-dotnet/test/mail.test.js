@@ -31,7 +31,7 @@ test('MailMessage y el renderizador llevan el dato de keel-core: las cabeceras r
   for (const [from, to] of HTML_ESCAPES) assert.ok(renderer.includes(`target.Write("${to}")`), `${from} → ${to}`);
   assert.match(renderer, new RegExp(`MaxCompiled = ${COMPILED_TEMPLATES_LIMIT};`));
   assert.match(renderer, /Handlebars\.Create\(new HandlebarsConfiguration \{ TextEncoder = new HtmlFiveEncoder\(\) \}\)/);
-  assert.match(renderer, /"\{\{this\.\[" \+ name \+ "\]\}\}"/, 'los marcadores simples como segmento literal');
+  assert.match(renderer, /"\{\{this\.\[" \+ name \+ \(match\.Groups\[2\]\.Length == 0 \? "\]\}\}" : "\]~\}\} \}"\)/, 'los marcadores simples como segmento literal');
   assert.doesNotMatch(renderer, /RegisterHelper|RegisterTemplate/, 'sin helpers ni partials');
 });
 

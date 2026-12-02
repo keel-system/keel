@@ -19,7 +19,7 @@
 // (MAIL_HOST, MAIL_PORT…): el mismo .env sirve para los tres servidores del diseño.
 
 import { envFor } from '@keel-system/keel-core/gen/runtime-env';
-import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
+import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
 import { csFile, csString, csVerbatim, located, namespaceOf } from './render.js';
 import { configNamespace } from './config.js';
 import { observedMailFile, observedRegistration, telemetryNamespace, usesTelemetry } from './telemetry.js';
@@ -117,6 +117,7 @@ public sealed partial class MailMessage
     /// <param name="headers">Cabeceras propias (p. ej. un X-… con el id del envío, que el proveedor devuelve con el rebote): se validan los nombres y se sanean los valores.</param>${
       mail.attachments ? '\n    /// <param name="attachments">Adjuntos.</param>' : ''
     }
+    /// <param name="messageId">Parte local del Message-ID (el id del agregado, para asociar un rebote), o null para el habitual; el dominio lo pone el adaptador.</param>
     public MailMessage(
         IReadOnlyList<string> to,
         string? subject,
@@ -125,7 +126,8 @@ public sealed partial class MailMessage
         string? from = null,
         string? replyTo = null,
         IReadOnlyList<string>? cc = null,
-        IReadOnlyDictionary<string, string?>? headers = null${mail.attachments ? ',\n        IReadOnlyList<MailAttachment>? attachments = null' : ''})
+        IReadOnlyDictionary<string, string?>? headers = null${mail.attachments ? ',\n        IReadOnlyList<MailAttachment>? attachments = null' : ''},
+        string? messageId = null)
     {
         ArgumentNullException.ThrowIfNull(to);
         To = [.. to];
@@ -135,6 +137,11 @@ public sealed partial class MailMessage
         Text = text;
         From = from;
         ReplyTo = replyTo;
+        if (messageId is not null && !MessageIdLocalPart().IsMatch(messageId))
+        {
+            throw new ArgumentException($"Parte local de Message-ID no válida: {messageId}", nameof(messageId));
+        }
+        MessageId = messageId;
         Headers = SanitizeHeaders(headers);${mail.attachments ? '\n        Attachments = [.. attachments ?? []];' : ''}
     }
 
@@ -153,6 +160,8 @@ public sealed partial class MailMessage
     public string? Text { get; }
 ${mail.attachments ? '\n    public IReadOnlyList<MailAttachment> Attachments { get; }\n' : ''}
     public IReadOnlyDictionary<string, string> Headers { get; }
+
+    public string? MessageId { get; }
 
     /// <summary>Quita los saltos de línea del asunto. No es cosmética: con ellos, una variable cierra Subject: y abre otra.</summary>
     private static string? SanitizeSubject(string? value) => value is null ? null : LineBreaks().Replace(value, " ").Trim();
@@ -185,6 +194,10 @@ ${mail.attachments ? '\n    public IReadOnlyList<MailAttachment> Attachments { g
     /// <summary>Nombre de cabecera (RFC 5322): imprimibles sin espacio ni dos puntos.</summary>
     [GeneratedRegex(${csVerbatim(`^${MAIL_HEADER_NAME_CLASS}$`)})]
     private static partial Regex HeaderName();
+
+    /// <summary>Parte local de un Message-ID: se valida, no se sanea, porque la pone quien compone el mensaje.</summary>
+    [GeneratedRegex(${csVerbatim(`^${MESSAGE_ID_LOCAL_CLASS}\\z`)})]
+    private static partial Regex MessageIdLocalPart();
 }`;
 }
 
@@ -374,6 +387,10 @@ ${resolveFrom}
         {
             mime.Headers.Add(name, value);
         }
+        if (message.MessageId is not null)
+        {
+            mime.MessageId = $"{message.MessageId}@{MessageIdDomain(from)}";
+        }
 ${bodyLines}${attachments}
         mime.Body = body.ToMessageBody();
 
@@ -413,6 +430,10 @@ ${bodyLines}${attachments}
         }
         LogDelivered(message.To.Count, message.Subject ?? string.Empty);
     }
+
+    /// <summary>El dominio del Message-ID propio: el del despliegue o, sin él, el del remitente.</summary>
+    private string MessageIdDomain(string from) =>
+        HasText(settings.MessageIdDomain) ? settings.MessageIdDomain.Trim() : from[(from.LastIndexOf('@') + 1)..].Replace(">", string.Empty, StringComparison.Ordinal).Trim();
 
     private static string? DetailOf(Exception error) => error is SmtpCommandException command ? $"{(int)command.StatusCode} {command.Message}" : error.Message;
 
@@ -533,7 +554,9 @@ public sealed partial class HandlebarsTemplateRenderer : ${TEMPLATE_RENDERER_POR
     /// SIEMPRE como variable del contexto. Sin esto, el nombre de la variable compite con el motor: else no compila; if,
     /// each, with, unless y log se resuelven como helpers; y this o lookup vuelcan el mapa entero de variables en el
     /// correo. El diseño no conoce esas palabras y no tiene por qué: el motor es mecánica del generador. Si la plantilla
-    /// usa bloques ({{#…}}, {{^…}}), else y this conservan su sentido: ahí son sintaxis del bloque.
+    /// usa bloques ({{#…}}, {{^…}}), else y this conservan su sentido: ahí son sintaxis del bloque. Una llave justo detrás del
+    /// marcador es texto, pero el motor la leería como el cierre de una triple y la plantilla no compilaría: se separa con
+    /// un espacio que el ~ se come.
     /// </summary>
     public static string LiteralMarkers(string source)
     {
@@ -542,11 +565,11 @@ public sealed partial class HandlebarsTemplateRenderer : ${TEMPLATE_RENDERER_POR
         return SimpleMarker().Replace(source, match =>
         {
             var name = match.Groups[1].Value;
-            return blocks && name is "else" or "this" ? match.Value : "{{this.[" + name + "]}}";
+            return blocks && name is "else" or "this" ? match.Value : "{{this.[" + name + (match.Groups[2].Length == 0 ? "]}}" : "]~}} }");
         });
     }
 
-    [GeneratedRegex(@"(?<!\\{)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*\\}\\}(?!\\})")]
+    [GeneratedRegex(@"(?<!\\{)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*\\}\\}(\\}?)")]
     private static partial Regex SimpleMarker();
 
     /// <summary>
@@ -612,7 +635,8 @@ public sealed record MailSettings(
     int WriteTimeoutMs,
     string? Sender,
     string? SenderFallback,
-    string? ReplyTo)
+    string? ReplyTo,
+    string? MessageIdDomain = null)
 {
     /// <summary>Los defaults, sin configuración: los de un contenedor que no la tiene (las pruebas de build).</summary>
     public static MailSettings Defaults { get; } = new("localhost", 1025, string.Empty, string.Empty, false, false, 5000, 5000, 5000, null, null, null);
@@ -632,7 +656,8 @@ public sealed record MailSettings(
             Number(configuration, "mail:smtp:write-timeout-ms", 5000),
             ${mail.sender.source === 'fixed' ? 'Text(configuration, "mail:sender")' : 'null'},
             ${mail.sender.source !== 'fixed' && mail.sender.fallback ? 'Text(configuration, "mail:sender-fallback")' : 'null'},
-            ${mail.replyTo?.source === 'fixed' ? 'Text(configuration, "mail:reply-to")' : 'null'});
+            ${mail.replyTo?.source === 'fixed' ? 'Text(configuration, "mail:reply-to")' : 'null'},
+            Text(configuration, "mail:message-id-domain"));
     }
 
     private static string? Text(ServiceConfiguration configuration, string key) =>
@@ -704,6 +729,8 @@ export function mailYaml(model, profile) {
     lines.push('  # Remitente de respaldo: se usa cuando el dato del servicio no lo resuelve.', `  sender-fallback: ${envFor('MAIL_SENDER_FALLBACK', profile, mail.sender.fallback)}`);
   }
   if (mail.replyTo?.source === 'fixed') lines.push(`  reply-to: ${envFor('MAIL_REPLY_TO', profile, mail.replyTo.address)}`);
+  const messageIdDomain = envFor('MAIL_MESSAGE_ID_DOMAIN', profile);
+  lines.push('  # Dominio del Message-ID que pone el servicio (MailMessage.messageId); vacío: el del remitente.', `  message-id-domain: ${messageIdDomain === '' ? "''" : messageIdDomain}`);
   return `${lines.join('\n')}\n`;
 }
 

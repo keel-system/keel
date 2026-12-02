@@ -21,7 +21,11 @@
 // sondeo y su purga. Un runner con rutas propias comprobaría que Mailpit responde,
 // no que el generador acierta.
 //
-//   node packages/keel-spring/scripts/mail-check.js [fixture] [--keep]
+// Y el adaptador y el renderizador EMITIDOS, ejecutados con una prueba JUnit escrita en el proyecto (JDK y Gradle): MK-* los
+// marcadores con una llave detrás (MARKER_CASES de keel-core) y MID-* el Message-ID propio, leído del buzón. Dos sabotajes,
+// y con ellos el verde es que caigan EXACTAMENTE sus casos: `marker-brace` y `message-id`.
+//
+//   node packages/keel-spring/scripts/mail-check.js [fixture] [--keep] [--sabotage=<id>]
 //   npm run mail-check --workspace packages/keel-spring
 //
 // Salidas: 0 todo OK · 1 hay fallos · 2 la infraestructura no levantó (sin veredicto).
@@ -32,6 +36,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadService } from '@keel-system/keel-core';
+import { MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
 import { scaffoldService } from '../src/scaffold/index.js';
 import { tmpDir } from '../test/helpers/tmp.js';
 import {
@@ -54,6 +59,17 @@ const fixturesDir = path.join(here, '..', '..', '..', 'fixtures', 'designs');
 const args = process.argv.slice(2);
 const fixture = args.find((arg) => !arg.startsWith('--')) ?? 'notification-mailer';
 const keep = args.includes('--keep');
+
+// [archivo, texto, sustituto, casos que tienen que caer]. Conservan la forma: el proyecto sigue compilando.
+const SABOTAGES = {
+  'marker-brace': ['HandlebarsTemplateRenderer.java', '"]~}} }"', '"]}}}"', ['MK-1', 'MK-2', 'MK-3']],
+  'message-id': ['SmtpMailSender.java', 'if (message.messageId() != null) {', 'if ("nadie".equals(message.messageId())) {', ['MID-1', 'MID-2']]
+};
+const sabotage = args.find((arg) => arg.startsWith('--sabotage='))?.split('=')[1] ?? null;
+if (sabotage && !SABOTAGES[sabotage]) {
+  console.error(`Sabotaje desconocido: ${sabotage}. Los hay: ${Object.keys(SABOTAGES).join(', ')}.`);
+  process.exit(2);
+}
 
 const API = `http://localhost:${HTTP_PORT}/api/v1`;
 
@@ -449,6 +465,115 @@ async function scenarios() {
   return results;
 }
 
+// ─── Lo emitido, EJECUTADO ───────────────────────────────────────────────────
+
+const ADAPTER_TEST = 'MailAdapterCheckTest';
+const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]));
+
+/** La prueba JUnit: los marcadores se afirman en Java; los correos del Message-ID se mandan y los lee el runner del buzón. */
+function adapterTest(sources) {
+  const of = (name) => {
+    const file = sources.find((candidate) => path.basename(candidate) === `${name}.java`);
+    if (!file) throw new Error(`mail-check: no encuentro ${name}.java en el proyecto generado`);
+    return fs.readFileSync(file, 'utf8');
+  };
+  const qualified = (name) => `${/^package\s+([\w.]+);/m.exec(of(name))[1]}.${name}`;
+  // Los parámetros del adaptador, en el orden en que los emite build: el dominio del Message-ID lo pone cada caso.
+  const params = [...of('SmtpMailSender').matchAll(/@Value\("[^"]*"\) String (\w+)/g)].map((match) => match[1]);
+  const ctorArgs = params.map((name) => (name === 'messageIdDomain' ? 'domain' : name === 'configuredReplyTo' ? '"soporte@ejemplo.com"' : '"no-reply@ejemplo.com"'));
+  const attachments = /List<Attachment> attachments/.test(of('MailMessage')) ? 'List.of(), ' : '';
+  const message = (to, id) => `new MailMessage("app@remitente.test", null, List.of(${to}), List.of(), "x", "<p>x</p>", "x", ${attachments}Map.of(), ${id})`;
+  const text = (value) => JSON.stringify(value);
+  const marker = (entry) => `
+    @Test
+    void ${entry.id.replace('-', '')}() {
+        renderer.compile(${text(entry.source)});
+        assertEquals(${text(entry.text)}, renderer.render(TemplateRenderer.Part.TEXT, ${text(entry.id)}, ${text(entry.source)}, Map.of(${Object.entries(MARKER_VARIABLES).flat().map(text).join(', ')})));
+    }
+`;
+  return `package mailcheck;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import ${qualified('MailMessage')};
+import ${qualified('TemplateRenderer')};
+import ${qualified('HandlebarsTemplateRenderer')};
+import ${qualified('SmtpMailSender')};
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
+
+class ${ADAPTER_TEST} {
+
+    private final TemplateRenderer renderer = new HandlebarsTemplateRenderer();
+
+    private static SmtpMailSender sender(String domain) {
+        JavaMailSenderImpl javaMailSender = new JavaMailSenderImpl();
+        javaMailSender.setHost("localhost");
+        javaMailSender.setPort(${SMTP_PORT});
+        return new SmtpMailSender(${['javaMailSender', ...ctorArgs].join(', ')});
+    }
+${MARKER_CASES.map(marker).join('')}
+    @Test
+    void envia() {
+        sender("").send(${message('"mid1@ejemplo.com"', '"id-0001"')});
+        sender("despliegue.test").send(${message('"mid2@ejemplo.com"', '"id-0002"')});
+    }
+
+    @Test
+    void MID3() {
+        for (String invalid : List.of("a@b", "a b", "a\\r\\nBcc: x", "")) {
+            assertThrows(IllegalArgumentException.class, () -> ${message('"x@ejemplo.com"', 'invalid')});
+        }
+    }
+}
+`;
+}
+
+/** Ejecuta la prueba y devuelve los casos MK-* y MID-* con la forma de los escenarios. */
+async function adapterScenarios(projectDir) {
+  const sources = walk(path.join(projectDir, 'src/main/java'));
+  if (sabotage) {
+    const [name, from, to] = SABOTAGES[sabotage];
+    const file = sources.find((candidate) => path.basename(candidate) === name);
+    const source = fs.readFileSync(file, 'utf8');
+    if (!source.includes(from)) throw new Error(`sabotaje ${sabotage}: ${name} ya no tiene la forma que rompe`);
+    fs.writeFileSync(file, source.replace(from, to));
+  }
+  const dir = path.join(projectDir, 'src/test/java/mailcheck');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${ADAPTER_TEST}.java`), adapterTest(sources));
+  const gradle = run('sh', ['gradlew', 'test', '--tests', `*${ADAPTER_TEST}`, '--console=plain', '--no-daemon'], { cwd: projectDir });
+  const reports = path.join(projectDir, 'build/test-results/test');
+  const report = fs.existsSync(reports) ? fs.readdirSync(reports).find((name) => name.includes(ADAPTER_TEST)) : null;
+  if (!report) throw new Error(`la prueba del adaptador no se ejecutó:\n${(gradle.stdout + gradle.stderr).split('\n').slice(-30).join('\n')}`);
+  const xml = fs.readFileSync(path.join(reports, report), 'utf8');
+  const failure = (name) => {
+    const body = new RegExp(`<testcase name="${name}\\(\\)"[^>]*?(/>|>([\\s\\S]*?)</testcase>)`).exec(xml);
+    if (!body) return 'no se ejecutó';
+    return /<failure message="([^"]*)"/.exec(body[2] ?? '')?.[1].slice(0, 200) ?? null;
+  };
+  const found = [];
+  const add = (id, title, detail) => {
+    found.push({ id, title, ok: !detail, detail: detail ?? '' });
+    console.log(`  ${detail ? 'KO  ' : 'OK  '} ${id} ${title}${detail ? ` — ${detail}` : ''}`);
+  };
+  for (const { id, source } of MARKER_CASES) add(id, `el renderizador compila y escribe ${source}`, failure(id.replace('-', '')));
+  const sent = failure('envia');
+  for (const [id, title, address, expected] of [
+    ['MID-1', 'el Message-ID propio lleva el dominio del remitente', 'mid1@ejemplo.com', 'id-0001@remitente.test'],
+    ['MID-2', 'con mail.message-id-domain, el dominio es el del despliegue', 'mid2@ejemplo.com', 'id-0002@despliegue.test']
+  ]) {
+    const ids = sent ? [] : (read(await search(address), FIELDS.searchIds) ?? []);
+    const actual = ids.length === 0 ? (sent ?? 'no llegó el correo') : (await api(ROUTES.message(ids[0]))).MessageID;
+    add(id, title, actual === expected ? null : `esperaba ${expected}, llegó ${actual}`);
+  }
+  add('MID-3', 'una parte local inválida se rechaza al construir', failure('MID3'));
+  return found;
+}
+
 // ─── Entrada ─────────────────────────────────────────────────────────────────
 
 if (!fs.existsSync(path.join(fixturesDir, fixture, 'service.keel.yaml'))) {
@@ -499,6 +624,7 @@ try {
     fatal = 'la API del buzón no arrancó';
   } else {
     results = await scenarios();
+    results.push(...(await adapterScenarios(projectDir)));
   }
 } finally {
   if (frontend && projectDir && !keep) composeDown(frontend, projectDir);
@@ -515,4 +641,10 @@ fs.writeFileSync(
 );
 
 if (fatal) process.exit(2);
+if (sabotage) {
+  const expected = [...SABOTAGES[sabotage][3]].sort().join(', ');
+  const red = results.filter((result) => !result.ok).map((result) => result.id).sort().join(', ');
+  console.log(`  sabotaje ${sabotage}: ${expected === red ? 'cae exactamente en' : 'NO cae exactamente en'} ${expected}${expected === red ? '' : ` (cayeron: ${red || 'ninguno'})`}`);
+  process.exit(expected === red ? 0 : 1);
+}
 process.exit(results.some((result) => !result.ok) ? 1 : 0);

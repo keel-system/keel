@@ -19,7 +19,7 @@
 import { DIRS, classPath, tsModule, tsString } from './render.js';
 import { TELEMETRY_TS, instrumentationFor } from './telemetry.js';
 import { envFor } from '@keel-system/keel-core/gen/runtime-env';
-import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
+import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
 import { usesMail, sendsMail } from '@keel-system/keel-core/gen/features';
 export { usesMail, sendsMail };
 
@@ -95,6 +95,11 @@ export interface MailMessageProps {
    * los nombres y se sanean los valores al construir.
    */
   readonly headers?: Readonly<Record<string, string | null>> | null;
+  /**
+   * Parte local del Message-ID (el id del agregado, para asociar un rebote), o null para el habitual. El dominio lo pone el
+   * adaptador.
+   */
+  readonly messageId?: string | null;
 }
 
 /**
@@ -105,6 +110,9 @@ const RESERVED_HEADERS = new Set([${RESERVED_MAIL_HEADERS.map(tsString).join(', 
 
 /** Nombre de cabecera (RFC 5322): imprimibles sin espacio ni dos puntos. */
 const HEADER_NAME = /^${MAIL_HEADER_NAME_CLASS}$/;
+
+/** Parte local de un Message-ID: se valida, no se sanea, porque la pone quien compone el mensaje. */
+const MESSAGE_ID = /^${MESSAGE_ID_LOCAL_CLASS}$/;
 
 /**
  * Un correo listo para salir: destinatarios, asunto y cuerpo ya renderizados.
@@ -125,6 +133,7 @@ export class MailMessage {
   readonly html: string | null;
   readonly text: string | null;${mail.attachments ? '\n  readonly attachments: readonly MailAttachment[];' : ''}
   readonly headers: Readonly<Record<string, string>>;
+  readonly messageId: string | null;
 
   constructor(props: MailMessageProps) {
     this.from = props.from ?? null;
@@ -135,6 +144,8 @@ export class MailMessage {
     this.html = props.html ?? null;
     this.text = props.text ?? null;${mail.attachments ? '\n    this.attachments = Object.freeze([...(props.attachments ?? [])]);' : ''}
     this.headers = sanitizeHeaders(props.headers);
+    this.messageId = props.messageId ?? null;
+    if (this.messageId != null && !MESSAGE_ID.test(this.messageId)) throw new Error(\`Parte local de Message-ID no válida: \${this.messageId}\`);
     Object.freeze(this);
   }
 }
@@ -358,7 +369,8 @@ ${resolveFrom}
         cc: message.cc.length > 0 ? [...message.cc] : undefined,
         subject: message.subject ?? '',${replyTo}
         // Cabeceras propias: nombre y valor ya vienen validados y saneados por MailMessage.
-        headers: { ...message.headers },${bodyLines}${attachments}
+        headers: { ...message.headers },
+        messageId: message.messageId == null ? undefined : \`<\${message.messageId}@\${this.messageIdDomain(from!)}>\`,${bodyLines}${attachments}
       });
     } catch (error) {
       // Se envuelve y se relanza: un envío que falla en silencio es un correo que nadie recibe. Con TODOS los
@@ -380,6 +392,13 @@ ${resolveFrom}
       );
     }
     this.logger.log(\`Correo entregado al proveedor: destinatarios=\${message.to.length} asunto="\${message.subject ?? ''}"\`);
+  }
+
+  /** El dominio del Message-ID propio: el del despliegue o, sin él, el del remitente. */
+  private messageIdDomain(from: string): string {
+    return hasText(this.settings.messageIdDomain)
+      ? this.settings.messageIdDomain!.trim()
+      : from.slice(from.lastIndexOf('@') + 1).replace('>', '').trim();
   }
 }
 
@@ -450,14 +469,17 @@ function escapeHtmlFive(value: unknown): string {
  * this. delante. El diseño no conoce esas palabras y no tiene por qué: el motor es mecánica del generador.
  *
  * Si la plantilla usa bloques ({{#…}}, {{^…}}), else y this conservan su sentido: ahí son sintaxis del bloque.
+ *
+ * Una llave justo detrás del marcador es texto, pero el motor la leería como el cierre de una triple y la plantilla
+ * no compilaría: se separa con un espacio que el ~ se come.
  */
-const SIMPLE_MARKER = /(?<!\\{)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*\\}\\}(?!\\})/g;
+const SIMPLE_MARKER = /(?<!\\{)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*\\}\\}(\\}?)/g;
 
 export function literalMarkers(source: string): string {
   const blocks = source.includes('{{#') || source.includes('{{^');
-  return source.replace(SIMPLE_MARKER, (match, name: string) => {
+  return source.replace(SIMPLE_MARKER, (match, name: string, brace: string) => {
     if (blocks && (name === 'else' || name === 'this')) return match;
-    return \`{{this.[\${name}]}}\`;
+    return brace === '' ? \`{{this.[\${name}]}}\` : \`{{this.[\${name}]~}} }\`;
   });
 }
 
@@ -549,6 +571,7 @@ function mailSettingsTs(model) {
     "    readTimeoutMs: number(configuration, 'mail.smtp.read-timeout-ms', 5000),",
     "    writeTimeoutMs: number(configuration, 'mail.smtp.write-timeout-ms', 5000),",
     `    sender: ${mail.sender.source === 'fixed' ? "text(configuration, 'mail.sender')" : 'null'},`,
+    `    messageIdDomain: text(configuration, 'mail.message-id-domain'),`,
     `    senderFallback: ${mail.sender.source !== 'fixed' && mail.sender.fallback ? "text(configuration, 'mail.sender-fallback')" : 'null'},`,
     `    replyTo: ${mail.replyTo?.source === 'fixed' ? "text(configuration, 'mail.reply-to')" : 'null'}`
   ];
@@ -570,6 +593,8 @@ export interface MailSettings {
   readonly sender: string | null;
   /** Remitente de respaldo cuando el dato del servicio no lo resuelve, o null. */
   readonly senderFallback: string | null;
+  /** Dominio del Message-ID propio; sin él, el del remitente. */
+  readonly messageIdDomain?: string | null;
   /** Reply-To fijo (mail.replyTo.source: fixed), o null. */
   readonly replyTo: string | null;
 }
@@ -675,6 +700,8 @@ function mailYaml(model, profile) {
     lines.push('  # Remitente de respaldo: se usa cuando el dato del servicio no lo resuelve.', `  sender-fallback: ${envFor('MAIL_SENDER_FALLBACK', profile, mail.sender.fallback)}`);
   }
   if (mail.replyTo?.source === 'fixed') lines.push(`  reply-to: ${envFor('MAIL_REPLY_TO', profile, mail.replyTo.address)}`);
+  const messageIdDomain = envFor('MAIL_MESSAGE_ID_DOMAIN', profile);
+  lines.push('  # Dominio del Message-ID que pone el servicio (MailMessage.messageId); vacío: el del remitente.', `  message-id-domain: ${messageIdDomain === '' ? "''" : messageIdDomain}`);
   return `${lines.join('\n')}\n`;
 }
 

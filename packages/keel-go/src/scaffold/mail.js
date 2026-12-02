@@ -15,7 +15,7 @@
 //     con transacción PROPIA: un correo que sale no lo deshace ningún rollback.
 
 import { observedMailFile } from './telemetry.js';
-import { RESERVED_MAIL_HEADERS, MAIL_HEADER_NAME_CLASS, HTML_ESCAPES, COMPILED_TEMPLATES_LIMIT } from '@keel-system/keel-core/gen/mail-message';
+import { MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS, MAIL_HEADER_NAME_CLASS, HTML_ESCAPES, COMPILED_TEMPLATES_LIMIT, MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
 import { envFor } from '@keel-system/keel-core/gen/runtime-env';
 import { sendsMail, usesDocument, usesMail } from '@keel-system/keel-core/gen/features';
 import { goExported } from '../lib/go-projection.js';
@@ -110,7 +110,10 @@ type MailParts struct {
 	// ReplyTo es la dirección de respuesta, o nil para que se responda al remitente.
 	ReplyTo *string
 	// Headers son cabeceras propias (un X-… con el id del envío, que el proveedor devuelve con el rebote).
-	Headers map[string]string${attachments ? '\n\t// Attachments son los adjuntos.\n\tAttachments []MailAttachment' : ''}
+	Headers map[string]string
+	// MessageID es la parte local del Message-ID (el id del agregado, para asociar un rebote), o "" para el habitual; el
+	// dominio lo pone el adaptador.
+	MessageID string${attachments ? '\n\t// Attachments son los adjuntos.\n\tAttachments []MailAttachment' : ''}
 }
 
 // MailMessage es un correo listo para salir: destinatarios, asunto y cuerpo ya renderizados. Es un value object de
@@ -129,12 +132,18 @@ var reservedMailHeaders = []string{${RESERVED_MAIL_HEADERS.map(goString).join(',
 // mailHeaderName es un nombre de cabecera (RFC 5322): imprimibles sin espacio ni dos puntos.
 var mailHeaderName = regexp.MustCompile(${goString(`^${MAIL_HEADER_NAME_CLASS}$`)})
 
+// mailMessageID es la parte local de un Message-ID: se valida, no se sanea, porque la pone quien compone el mensaje.
+var mailMessageID = regexp.MustCompile(${goString(`^${MESSAGE_ID_LOCAL_CLASS}$`)})
+
 // mailLineBreaks son los saltos de línea que se neutralizan en el asunto y en el valor de una cabecera.
 var mailLineBreaks = strings.NewReplacer("\\r", " ", "\\n", " ")
 
 // NewMailMessage construye el mensaje: sanea el asunto y el valor de cada cabecera, y rechaza el NOMBRE de una cabecera
 // malformada o reservada (es un error de quien compone el mensaje, no un dato que arreglar).
 func NewMailMessage(parts MailParts) (MailMessage, error) {
+	if parts.MessageID != "" && !mailMessageID.MatchString(parts.MessageID) {
+		return MailMessage{}, Errorf(ErrInvalidValue, "Parte local de Message-ID no válida: %s", parts.MessageID)
+	}
 	clean := parts
 	clean.To = slices.Clone(parts.To)
 	clean.Cc = slices.Clone(parts.Cc)
@@ -173,6 +182,9 @@ func (m MailMessage) From() *string { return m.parts.From }
 
 // ReplyTo es la dirección de respuesta, o nil.
 func (m MailMessage) ReplyTo() *string { return m.parts.ReplyTo }
+
+// MessageID es la parte local del Message-ID propio, o "".
+func (m MailMessage) MessageID() string { return m.parts.MessageID }
 
 // Headers son las cabeceras propias, ya validadas y saneadas.
 func (m MailMessage) Headers() map[string]string { return maps.Clone(m.parts.Headers) }${attachments ? '\n\n// Attachments son los adjuntos.\nfunc (m MailMessage) Attachments() []MailAttachment { return slices.Clone(m.parts.Attachments) }' : ''}
@@ -269,6 +281,8 @@ export function mailYaml(model, profile) {
   if (mail.sender?.source === 'fixed') lines.push(`  sender: ${envFor('MAIL_SENDER', profile, mail.sender.address)}`);
   else if (mail.sender?.fallback) lines.push('  # Remitente de respaldo: se usa cuando el dato del servicio no lo resuelve.', `  sender-fallback: ${envFor('MAIL_SENDER_FALLBACK', profile, mail.sender.fallback)}`);
   if (mail.replyTo?.source === 'fixed') lines.push(`  reply-to: ${envFor('MAIL_REPLY_TO', profile, mail.replyTo.address)}`);
+  const messageIdDomain = envFor('MAIL_MESSAGE_ID_DOMAIN', profile);
+  lines.push('  # Dominio del Message-ID que pone el servicio (MailMessage.messageId); vacío: el del remitente.', `  message-id-domain: ${messageIdDomain === '' ? "''" : messageIdDomain}`);
   return `${lines.join('\n')}\n`;
 }
 
@@ -293,6 +307,8 @@ type Settings struct {
 	Sender string
 	// SenderFallback es el remitente de respaldo cuando el dato del servicio no lo resuelve, o "".
 	SenderFallback string
+	// MessageIDDomain es el dominio del Message-ID propio; "": el del remitente.
+	MessageIDDomain string
 	// ReplyTo es el Reply-To fijo (mail.replyTo.source: fixed), o "".
 	ReplyTo string
 }
@@ -317,14 +333,15 @@ func SettingsFrom(cfg *config.Config) (Settings, error) {
 		return parsed, nil
 	}
 	s := Settings{
-		Host:           text("mail.host", "localhost"),
-		Username:       text("mail.username", ""),
-		Password:       text("mail.password", ""),
-		Auth:           !strings.EqualFold(text("mail.smtp.auth", "true"), "false"),
-		Starttls:       !strings.EqualFold(text("mail.smtp.starttls", "true"), "false"),
-		Sender:         text("mail.sender", ""),
-		SenderFallback: text("mail.sender-fallback", ""),
-		ReplyTo:        text("mail.reply-to", ""),
+		Host:            text("mail.host", "localhost"),
+		Username:        text("mail.username", ""),
+		Password:        text("mail.password", ""),
+		Auth:            !strings.EqualFold(text("mail.smtp.auth", "true"), "false"),
+		Starttls:        !strings.EqualFold(text("mail.smtp.starttls", "true"), "false"),
+		Sender:          text("mail.sender", ""),
+		SenderFallback:  text("mail.sender-fallback", ""),
+		MessageIDDomain: text("mail.message-id-domain", ""),
+		ReplyTo:         text("mail.reply-to", ""),
 	}
 	var err error
 	if s.Port, err = number("mail.port", 1025); err != nil {
@@ -437,7 +454,11 @@ ${resolveFrom}
 	}
 ${replyTo}${replyTo ? '\n' : ''}	msg.Subject(message.Subject())
 	msg.SetDate()
-	msg.SetMessageID()
+	if id := message.MessageID(); id != "" {
+		msg.SetMessageIDWithValue(id + "@" + s.messageIDDomain(from))
+	} else {
+		msg.SetMessageID()
+	}
 	// Cabeceras propias, en orden estable: nombre y valor ya vienen validados y saneados por el mensaje.
 	headers := message.Headers()
 	names := slices.Sorted(maps.Keys(headers))
@@ -463,6 +484,14 @@ ${body}${attachments}
 	}
 	s.logger.InfoContext(ctx, "correo entregado al proveedor", "recipients", len(recipients), "subject", message.Subject())
 	return nil
+}
+
+// messageIDDomain es el dominio del Message-ID propio: el del despliegue o, sin él, el del remitente.
+func (s *Sender) messageIDDomain(from string) string {
+	if s.settings.MessageIDDomain != "" {
+		return s.settings.MessageIDDomain
+	}
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(from[strings.LastIndex(from, "@")+1:]), ">"))
 }
 
 // errAllRejected es que el relay rechazó a todos los destinatarios: no hay a quién entregar.
@@ -557,7 +586,7 @@ const compiledLimit = ${COMPILED_TEMPLATES_LIMIT}
 // defecto, que escribe el apóstrofo de otra forma.
 var htmlEscapes = strings.NewReplacer(${escapes})
 
-// simpleMarker es un marcador simple: {{ nombre }}, sin una tercera llave a ningún lado.
+// simpleMarker es un marcador simple: {{ nombre }}. Con una llave DELANTE es una triple; detrás, texto.
 var simpleMarker = regexp.MustCompile(\`\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*\\}\\}\`)
 
 // Renderer interpola las plantillas con Handlebars (raymond). Las variables viajan YA escapadas como raymond.SafeString
@@ -636,12 +665,18 @@ func LiteralMarkers(source string) string {
 	for _, match := range simpleMarker.FindAllStringSubmatchIndex(source, -1) {
 		start, end := match[0], match[1]
 		name := source[match[2]:match[3]]
-		triple := (start > 0 && source[start-1] == '{') || (end < len(source) && source[end] == '}')
+		triple := start > 0 && source[start-1] == '{'
 		if triple || (blocks && (name == "else" || name == "this")) {
 			continue
 		}
 		out.WriteString(source[last:start])
-		out.WriteString("{{this.[" + name + "]}}")
+		if end < len(source) && source[end] == '}' {
+			// Una llave justo detrás es texto, pero el motor la leería como el cierre de una triple y la plantilla no compilaría:
+			// se separa con un espacio que el ~ se come.
+			out.WriteString("{{this.[" + name + "]~}} ")
+		} else {
+			out.WriteString("{{this.[" + name + "]}}")
+		}
 		last = end
 	}
 	out.WriteString(source[last:])
@@ -717,6 +752,23 @@ func TestRendererReadsEngineWordsAsVariables(t *testing.T) {
 	blocks, err := r.Render(domain.TemplateText, "k:3", "{{#if vip}}VIP {{name}}{{else}}normal{{/if}}", map[string]any{"vip": true, "name": "Ana"})
 	if err != nil || blocks != "VIP Ana" {
 		t.Errorf("bloques = %q, %v", blocks, err)
+	}
+}
+
+// TestRendererReadsABraceAfterAMarkerAsText: una llave justo detrás del marcador es texto, no una triple a medio abrir
+// (MARKER_CASES de keel-core/gen/mail-message.js).
+func TestRendererReadsABraceAfterAMarkerAsText(t *testing.T) {
+	r := ${mail.name}.NewRenderer()
+	variables := map[string]any{${Object.entries(MARKER_VARIABLES).map(([name, value]) => `${goString(name)}: ${goString(value)}`).join(', ')}}
+	for _, marker := range []struct{ id, source, text string }{
+${MARKER_CASES.map((entry) => `\t\t{${[entry.id, entry.source, entry.text].map(goString).join(', ')}},`).join('\n')}
+	} {
+		if err := r.Compile(marker.source); err != nil {
+			t.Errorf("%s: Compile: %v", marker.id, err)
+		}
+		if out, err := r.Render(domain.TemplateText, marker.id, marker.source, variables); err != nil || out != marker.text {
+			t.Errorf("%s: %q, %v; quiero %q", marker.id, out, err, marker.text)
+		}
 	}
 }
 
