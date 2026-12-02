@@ -56,11 +56,11 @@ for (const name of ['notification-mailer', 'notification-mailer-mongo']) {
     const adapter = find(files, 'Repositories/NotificationRepository.cs');
     const method = adapter.slice(adapter.indexOf('public async Task<Notification?> ClaimForSendAcceptedNotification('));
     if (name.endsWith('-mongo')) {
-      assert.match(method, /FindOneAndUpdateAsync<BsonDocument>\(\s*new BsonDocument \{ \{ "_id", BsonValues\.Of\(id\) \}, \{ "status", new BsonDocument\("\$in", new BsonArray \{ "QUEUED" \}\) \} \},\s*new BsonDocument\("\$set", new BsonDocument \{ \{ "status", "SENDING" \}, \{ "sending_since", /);
+      assert.match(method, /FindOneAndUpdateAsync<BsonDocument>\(\s*new BsonDocument \{ \{ "_id", BsonValues\.Of\(id\) \}, \{ "status", new BsonDocument\("\$in", new BsonArray \{ "QUEUED" \}\) \} \},\s*new BsonDocument \{ \{ "\$set", new BsonDocument \{ \{ "status", "SENDING" \}, \{ "sending_since", /);
       assert.doesNotMatch(method.slice(0, method.indexOf('\n    }')), /Session/, 'sin la sesión del caso de uso: la marca confirma al volver');
     } else {
       assert.match(method, /scopes\.CreateAsyncScope\(\)/, 'un ámbito propio: no el contexto del caso de uso');
-      assert.match(method, /UPDATE notifications SET status = 'SENDING', sending_since = \{claimedAt\} WHERE id = \{id\} AND status IN \('QUEUED'\)/);
+      assert.match(method, /UPDATE notifications SET status = 'SENDING', sending_since = \{claimedAt\}, lock_version = lock_version \+ 1 WHERE id = \{id\} AND status IN \('QUEUED'\)/);
     }
     const { manifest, layers } = loadService(path.join(FIXTURES_DIR, name));
     const stack = { database: name.endsWith('-mongo') ? 'mongodb' : 'postgresql', broker: 'rabbitmq' };

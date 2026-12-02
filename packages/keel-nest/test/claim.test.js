@@ -61,7 +61,7 @@ for (const name of SWEEPING) {
 test('job-dispatch: la cola estampa su reloj en el mismo UPDATE; el rescate arrienda sin tocar el estado y lee su plazo del parámetro', () => {
   const { files } = planFixture('job-dispatch', { stack: STACK });
   const adapter = content(files, 'src/infrastructure/persistence/repositories/job-repository-impl.ts');
-  assert.match(adapter, /\.set\(\{ status: JobStatus\.RUNNING, runningSince: claimedAt \}\)/);
+  assert.match(adapter, /\.set\(\{ status: JobStatus\.RUNNING, runningSince: claimedAt, lockVersion: \(\) => 'lock_version \+ 1' \}\)/);
   assert.match(adapter, /\.set\(\{ runningSince: claimedAt \}\)/);
   assert.match(adapter, /this\.parameters\.abandonAfterMinutes \* 60/);
   // El plazo es el del diseño: ninguna clave sweep.*.stalled-after-seconds en paralelo.

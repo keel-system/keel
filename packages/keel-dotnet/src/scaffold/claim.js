@@ -17,8 +17,8 @@
 //
 // Qué reclama cada barrido, en qué orden y de qué claves salen el lote y el plazo lo decide keel-core
 // (`operation.claim[]`, `claimOrderField`, `sweepConfig`). El SQL va LITERAL: la tabla, las columnas y las constantes
-// del estado son del generador, y solo los instantes, el lote y el id viajan como parámetro. Ninguno de los tres
-// generadores sube la versión del bloqueo optimista en el reclamo.
+// del estado son del generador, y solo los instantes, el lote y el id viajan como parámetro. El reclamo
+// que cambia el estado sube la versión del bloqueo optimista; el arriendo del rescate, no (claimVersionColumn).
 
 import { sweepPassSignal } from './timer.js';
 import { claimOrderField, claimsForEntity, screamingSnake, snakeCase, sweepClaims, sweepConfig } from '@keel-system/keel-core/gen';
@@ -28,8 +28,14 @@ import { configNamespace } from './config.js';
 import { usesPersistence } from './persistence.js';
 import { parametersClass, parametersNamespace } from './service-parameters.js';
 import { valueAlias } from './relational-engine.js';
-import { guardClaimsFor } from '@keel-system/keel-core/gen/scheduling';
+import { claimVersionColumn, guardClaimsFor } from '@keel-system/keel-core/gen/scheduling';
 import { DELETED_AT, isLogicallyDeleted } from '@keel-system/keel-core/gen/relational';
+
+/** La versión sube en la misma escritura que el estado (claimVersionColumn). */
+const versionBump = (entity, claim) => {
+  const column = claimVersionColumn(entity, claim);
+  return column ? `, ${column} = ${column} + 1` : '';
+};
 export { guardClaimsFor };
 
 const PROFILES = ['local', 'develop', 'production', 'test'];
@@ -210,7 +216,7 @@ export function adapterClaimMethods(model, entity) {
     const where = [`${stateColumn} IN (${states})`, ...extra].join(' AND ');
     const set = claim.stalled
       ? `${snakeCase(claim.stalled.stampField)} = {claimedAt}`
-      : `${stateColumn} = '${screamingSnake(claim.to)}'${claim.stamps ? `, ${snakeCase(claim.stamps.field)} = {claimedAt}` : ''}`;
+      : `${stateColumn} = '${screamingSnake(claim.to)}'${claim.stamps ? `, ${snakeCase(claim.stamps.field)} = {claimedAt}` : ''}${versionBump(entity, claim)}`;
     const what = claim.stalled
       ? `renueva ${claim.stalled.stampField} SOLO si la fila sigue atascada en ${claim.stalled.state}; el estado no se toca`
       : `pasa la fila a ${claim.to} SOLO si sigue en su estado de partida`;
@@ -325,7 +331,7 @@ export function adapterGuardMethods(model, entity, context) {
         var own = scope.ServiceProvider.GetRequiredService<${context}>();${claim.stampField ? '\n        var claimedAt = DateTimeOffset.UtcNow;' : ''}
         // 1 = esta ejecución se la llevó; 0 = otra llegó antes. Esa comparación en el WHERE es toda la exclusión mutua.
         var won = await scope.ServiceProvider.GetRequiredService<PersistenceTransactions>().InTransaction(
-            () => own.Database.ExecuteSqlAsync($"UPDATE ${table} SET ${stateColumn} = '${storedState(model, entity, claim.to)}'${stamp} WHERE id = {id} AND ${stateColumn} IN (${states})", cancellationToken),
+            () => own.Database.ExecuteSqlAsync($"UPDATE ${table} SET ${stateColumn} = '${storedState(model, entity, claim.to)}'${stamp}${versionBump(entity, claim)} WHERE id = {id} AND ${stateColumn} IN (${states})", cancellationToken),
             readOnly: false,
             cancellationToken);
         return won == 1 ? await FindById(id, cancellationToken) : null;

@@ -304,10 +304,10 @@ for (const name of ['notification-mailer', 'notification-mailer-mongo']) {
     const adapter = files['src/infrastructure/persistence/repositories/notification-repository-impl.ts'];
     if (name.endsWith('-mongo')) {
       const method = adapter.slice(adapter.indexOf('async claimForSendAcceptedNotification('), adapter.indexOf('async save('));
-      assert.match(method, /findOneAndUpdate\(\s*\{ _id: toUuid\(id\), 'status': \{ \$in: \["QUEUED"\] \} \},\s*\{ \$set: \{ 'status': "SENDING", 'sending_since': new Date\(\) \} \}/);
+      assert.match(method, /findOneAndUpdate\(\s*\{ _id: toUuid\(id\), 'status': \{ \$in: \["QUEUED"\] \} \},\s*\{ \$set: \{ 'status': "SENDING", 'sending_since': new Date\(\) \}, \$inc: \{ lock_version: 1 \} \}/);
       assert.doesNotMatch(method, /session/, 'sin la sesión del caso de uso: la marca confirma al volver');
     } else {
-      assert.match(adapter, /inNewTransaction[\s\S]{0,400}\.set\(\{ status: NotificationStatus\.SENDING, sendingSince: new Date\(\) \}\)/);
+      assert.match(adapter, /inNewTransaction[\s\S]{0,400}\.set\(\{ status: NotificationStatus\.SENDING, sendingSince: new Date\(\), lockVersion: \(\) => 'lock_version \+ 1' \}\)/);
     }
     const { manifest, layers } = loadService(path.join(FIXTURES_DIR, name));
     const springPort = planSpring({ manifest, layers, workspace: FIXTURES_DIR, stack }).files.find((file) => file.path.endsWith('/NotificationRepository.java')).content;

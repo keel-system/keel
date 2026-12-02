@@ -44,6 +44,7 @@
 
 import { jpqlLive } from './data-lifecycle.js';
 import { SWEEP_BATCH_DEFAULT } from '@keel-system/keel-core/gen';
+import { claimVersionColumn } from '@keel-system/keel-core/gen/scheduling';
 import { sweepPassSignal } from './timer.js';
 import { subPackage } from './render.js';
 import { screamingSnake } from '../lib/naming.js';
@@ -185,6 +186,12 @@ function reconciliationClaims(model) {
     .map((reconcile) => reconcile.claim)
     .filter(Boolean);
 }
+
+/**
+ * La subida de la versión dentro del UPDATE del reclamo (claimVersionColumn): un UPDATE de JPQL no toca el @Version por su
+ * cuenta. En documental no hace falta: MongoTemplate.findAndModify la sube solo (lo mide GV-1 de claim-check).
+ */
+const versionBump = (entity, claim) => (claimVersionColumn(entity, claim) ? ', e.lockVersion = e.lockVersion + 1' : '');
 
 const enumConstant = (state) => screamingSnake(state);
 
@@ -343,7 +350,7 @@ export function jpaRepositoryMethods(model, entity, imports) {
     // dominio, que es quien fija los campos que el estado de destino exige.
     const update = claim.stalled
       ? `update ${entity.name}Jpa e set e.${claim.stalled.stampField} = :leasedAt where e.id = :id and e.${field} in :states${stale}`
-      : `update ${entity.name}Jpa e set e.${field} = :to${stamp} where e.id = :id and e.${field} in :states${stale}`;
+      : `update ${entity.name}Jpa e set e.${field} = :to${stamp}${versionBump(entity, claim)} where e.id = :id and e.${field} in :states${stale}`;
     const updateParams = claim.stalled
       ? `@Param("id") UUID id, @Param("states") List<${enumType}> states${staleParam}, @Param("leasedAt") Instant leasedAt`
       : `@Param("id") UUID id, @Param("states") List<${enumType}> states, @Param("to") ${enumType} to${staleParam}${stampParam}`;
@@ -625,7 +632,7 @@ export function guardJpaRepositoryMethods(model, entity, imports) {
      * comparación en el WHERE es toda la exclusión mutua, y no depende del motor.
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update ${entity.name}Jpa e set e.${field} = :to${stamp} where e.id = :id and e.${field} in :states")
+    @Query("update ${entity.name}Jpa e set e.${field} = :to${stamp}${versionBump(entity, claim)} where e.id = :id and e.${field} in :states")
     int ${claim.method}(@Param("id") UUID id, @Param("states") List<${enumType}> states, @Param("to") ${enumType} to${stampParam});`;
   });
 }

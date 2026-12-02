@@ -17,13 +17,14 @@
 //
 // Qué reclama cada barrido, en qué orden y de qué claves salen el lote y el plazo lo decide keel-core
 // (`operation.claim[]`, `claimOrderField`, `sweepConfig`). El SQL va LITERAL: la tabla, las columnas y las constantes
-// del estado son del generador, y solo los instantes, el lote y el id viajan como parámetro. Ninguno de los cuatro
-// generadores sube la versión del bloqueo optimista en el reclamo.
+// del estado son del generador, y solo los instantes, el lote y el id viajan como parámetro. El reclamo
+// que cambia el estado sube la versión del bloqueo optimista; el arriendo del rescate, no (claimVersionColumn).
 //
 // Lo propio de Go: el reclamo confirma en una transacción NUEVA (`Transactions.fresh`) y se niega a correr con una
 // abierta en el contexto, porque se uniría a ella y el reclamo no existiría para nadie hasta el commit final.
 
 import { DELETED_AT, isLogicallyDeleted } from '@keel-system/keel-core/gen/relational';
+import { claimVersionColumn } from '@keel-system/keel-core/gen/scheduling';
 import { claimOrderField, claimsForEntity, screamingSnake, snakeCase, sweepClaims, sweepConfig } from '@keel-system/keel-core/gen';
 import { envWithDefault } from '@keel-system/keel-core/gen/profile-values';
 import { usesPersistence, usesRelational } from '@keel-system/keel-core/gen/features';
@@ -349,6 +350,9 @@ export function claimStatements(model, entity, claim) {
       set.push(`${q(claim.stamps.field)} = ${nextWrite()}`);
       setArgs.push('claimedAt');
     }
+    // La versión sube en la misma escritura que el estado: ver claimVersionColumn (keel-core).
+    const version = claimVersionColumn(entity, claim);
+    if (version) set.push(`${q(version)} = ${q(version)} + 1`);
   }
   const idParam = nextWrite();
   const write = conditions(nextWrite);

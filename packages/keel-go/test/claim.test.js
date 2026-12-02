@@ -75,7 +75,7 @@ for (const name of SWEEPING) {
 test('job-dispatch: la cola estampa su reloj en el mismo UPDATE; el rescate arrienda sin tocar el estado y lee su plazo del parámetro', () => {
   const { files } = plan('job-dispatch');
   const adapter = content(files, 'internal/infrastructure/postgres/job_repository.go');
-  assert.ok(adapter.includes(`"UPDATE jobs SET status = 'RUNNING', running_since = $1 WHERE id = $2 AND status IN ('QUEUED')", claimedAt, id)`));
+  assert.ok(adapter.includes(`"UPDATE jobs SET status = 'RUNNING', running_since = $1, lock_version = lock_version + 1 WHERE id = $2 AND status IN ('QUEUED')", claimedAt, id)`));
   assert.ok(adapter.includes(`"UPDATE jobs SET running_since = $1 WHERE id = $2 AND status IN ('RUNNING') AND running_since < $3", claimedAt, id, staleBefore)`));
   assert.ok(adapter.includes('time.Duration(r.parameters.AbandonAfterMinutes()) * 60 * time.Second'));
   // El rescate elige por su propio reloj: el más atascado primero.

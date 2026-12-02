@@ -7,6 +7,7 @@
 
 import { callsPaymentGateway } from './payments-model.js';
 import { screamingSnake, snakeCase } from './naming.js';
+import { LOCK_VERSION } from './relational.js';
 
 /** Las operaciones con `schedule` del modelo, en el orden de sus servicios. */
 export function scheduledOperations(model) {
@@ -269,4 +270,16 @@ export function guardClaimsFor(model, entityName) {
     .flatMap((service) => service.operations ?? [])
     .map((operation) => operation.guardClaim)
     .filter((claim) => claim && claim.entity === entityName);
+}
+
+/**
+ * La columna de versión que un reclamo SUBE en su misma escritura, o null. La sube todo reclamo que cambia el ESTADO
+ * (cola y guarda) de una raíz con bloqueo optimista: sin ello, una copia leída ANTES del reclamo conserva una versión que
+ * sigue casando y su save pisa el estado reclamado. Con un correo detrás, el mensaje sale y la fila queda `failed` (corrida
+ * notifications-spring, 2026-12-02: el agente lo corrigió a mano en el JPQL). El RESCATE no la sube: arrienda, no mueve de
+ * estado, y quien sigue trabajando en la fila tiene que poder cerrarla. Los demás arriendos (pagos, reconciliación) tampoco.
+ * Lo mide el caso GV-1 de las redes de reclamos de los cuatro, falsado con `--sabotage=claim-no-version`.
+ */
+export function claimVersionColumn(entity, claim) {
+  return entity?.usesOptimisticLocking && !claim.stalled ? LOCK_VERSION.column : null;
 }

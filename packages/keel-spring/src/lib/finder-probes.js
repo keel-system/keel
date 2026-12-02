@@ -25,7 +25,8 @@ const java = (text) => JSON.stringify(text);
  * tiene algo que no sé recorrer, y entonces lo dice el runner nombrando el campo.
  */
 export function textForPattern(pattern, seed) {
-  let source = pattern.replace(/^\^/, '').replace(/\$$/, '');
+  // Un grupo opcional sin anidar (el «-ES» de un locale) se omite; quien llama contrasta el texto con el patrón entero.
+  let source = pattern.replace(/^\^/, '').replace(/\$$/, '').replace(/\([^()]*\)\?/g, '');
   const tokens = [];
   while (source.length > 0) {
     let set;
@@ -64,7 +65,12 @@ export function textForPattern(pattern, seed) {
 
 /** El valor Java de muestra de un campo del dominio (o de un value object), o lanza nombrando el campo. */
 function sampleFor(model, field, seed, use) {
-  if (field.list) return 'List.of()';
+  if (field.list) {
+    // Los elementos que pide su mínimo (minItems): la guarda del agregado rechaza una lista por debajo de sus cotas.
+    const min = (field.inputRules ?? []).find((rule) => rule.rule === 'size')?.min ?? 0;
+    const element = { ...field, list: false, inputRules: field.elementInputRules ?? [] };
+    return `List.of(${Array.from({ length: min }, (_, index) => sampleFor(model, element, seed * 10 + index, use)).join(', ')})`;
+  }
   if (field.kind === 'enum') {
     use.enum(field.namedType);
     return `${field.namedType}.values()[0]`;

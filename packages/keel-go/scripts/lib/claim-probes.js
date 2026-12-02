@@ -247,7 +247,13 @@ func ids${name}(claimed []*domain.${name}) []${idType} {
 	}
 	if got := ids${name}(first); !slices.Equal(got, ids[:2]) {
 		t.Errorf("el lote es %v, quiero los dos más antiguos %v", got, ids[:2])
-	}
+	}${root.usesOptimisticLocking ? `
+	// GV-1: el reclamo sube la versión con el estado (claimVersionColumn de keel-core).
+	for _, row := range first {
+		if row.LockVersion() == nil || *row.LockVersion() != 1 {
+			t.Errorf("%v: el reclamo cambió el estado sin subir la versión", row.${id}())
+		}
+	}` : ''}
 	if got := stateOf${name}(t, ids[0]); got != ${goString(stored(claim.to))} {
 		t.Errorf("lo reclamado está en %s, quiero ${stored(claim.to)}", got)
 	}
@@ -413,4 +419,37 @@ func left${method}(t *testing.T, ids []${idType}) int {
 	}
 }`);
   return parts;
+}
+
+/**
+ * GV-1 de la guarda, en los dos modelos: sube la versión con el estado (claimVersionColumn de keel-core), así que la copia
+ * leída ANTES no la pisa (corrida notifications-spring, 2026-12-02).
+ */
+export function staleCopyGuardProbe({ name, method, repo, id, field, from, to, sample }) {
+  return `func Test${name}_${method}_GV1_AStaleCopyDoesNotOverwriteTheClaim(t *testing.T) {
+	ctx := t.Context()
+	state := sample${name}(t, ${sample})
+	state.${field} = ${from}
+	if _, err := ${repo}.Save(ctx, domain.Rehydrate${name}(state)); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	before, ok, err := ${repo}.FindByID(ctx, state.${id})
+	if err != nil || !ok || before.LockVersion() == nil {
+		t.Fatalf("FindByID: ok=%v err=%v", ok, err)
+	}
+	version := *before.LockVersion()
+	claimed, ok, err := ${repo}.${method}(ctx, state.${id})
+	if err != nil || !ok {
+		t.Fatalf("${method}: ok=%v err=%v", ok, err)
+	}
+	if claimed.LockVersion() == nil || *claimed.LockVersion() != version+1 {
+		t.Errorf("la guarda cambió el estado sin subir la versión: %d", version)
+	}
+	if _, err := ${repo}.Save(ctx, before); err == nil {
+		t.Error("la copia leída antes de la guarda se guardó")
+	}
+	if read, _, err := ${repo}.FindByID(ctx, state.${id}); err != nil || read.${field}() != ${to} {
+		t.Errorf("la copia leída antes de la guarda pisó el estado reclamado: %v", err)
+	}
+}`;
 }

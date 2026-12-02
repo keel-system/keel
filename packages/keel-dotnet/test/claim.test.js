@@ -65,7 +65,7 @@ for (const name of SWEEPING) {
 test('job-dispatch: la cola estampa su reloj en el mismo UPDATE; el rescate arrienda sin tocar el estado y lee su plazo del parámetro', () => {
   const { files } = plan('job-dispatch');
   const adapter = content(files, 'Repositories/JobRepository.cs');
-  assert.match(adapter, /UPDATE jobs SET status = 'RUNNING', running_since = \{claimedAt\} WHERE id = \{id\} AND status IN \('QUEUED'\)"/);
+  assert.match(adapter, /UPDATE jobs SET status = 'RUNNING', running_since = \{claimedAt\}, lock_version = lock_version \+ 1 WHERE id = \{id\} AND status IN \('QUEUED'\)"/);
   assert.match(adapter, /UPDATE jobs SET running_since = \{claimedAt\} WHERE id = \{id\} AND status IN \('RUNNING'\) AND running_since < \{staleBefore\}"/);
   assert.match(adapter, /parameters\.AbandonAfterMinutes \* 60/);
   // El rescate elige por su propio reloj: el más atascado primero.

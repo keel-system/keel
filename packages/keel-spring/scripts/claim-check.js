@@ -46,6 +46,9 @@
 // Su rama DOCUMENTAL (un findAndModify por candidato) se ejercita con `payment-checkout-mongo`, el diseño derivado de
 // keel-core/test/helpers/payment-designs.js, con los mismos casos y los mismos dos sabotajes.
 //
+// GV-1 (corrida notifications-spring, 2026-12-02): el reclamo de cola y la guarda suben la versión al cambiar el estado, y una
+// copia leída antes no los pisa. `--sabotage=claim-no-version` quita esa subida (relacional).
+//
 // Necesita podman o docker, y JDK (Gradle compila el proyecto entero, `main` incluido).
 
 import fs from 'node:fs';
@@ -58,12 +61,12 @@ import { loadService } from '@keel-system/keel-core';
 import { tmpDir } from '../test/helpers/tmp.js';
 import { buildModel } from '../src/lib/model.js';
 import { scaffoldService } from '../src/scaffold/index.js';
-import { claimScenarios, claimTestClass, drainSubject, CLASS_NAME, DRAIN_SABOTAGE_CASES, PAYMENT_SWEEP_SABOTAGE_CASES, PAYMENT_SWEEP_DOCUMENT_SABOTAGE_CASES, PACKAGE_LEAF } from '../src/lib/claim-probes.js';
+import { claimScenarios, claimTestClass, drainSubject, claimVersionSabotageCases, CLASS_NAME, DRAIN_SABOTAGE_CASES, PAYMENT_SWEEP_SABOTAGE_CASES, PAYMENT_SWEEP_DOCUMENT_SABOTAGE_CASES, PACKAGE_LEAF } from '../src/lib/claim-probes.js';
 
 import { SAVE_CLASS_NAME, SAVE_SABOTAGES, SAVE_SABOTAGE_CASES, saveContractSubject, saveContractTestClass } from '../src/lib/save-contract-probes.js';
 import { conexionPerezosa } from '../src/lib/claim-probes.js';
 
-const SABOTAGE_CASES = { ...DRAIN_SABOTAGE_CASES, ...PAYMENT_SWEEP_SABOTAGE_CASES, ...SAVE_SABOTAGE_CASES };
+const SABOTAGE_CASES = { ...DRAIN_SABOTAGE_CASES, ...PAYMENT_SWEEP_SABOTAGE_CASES, ...SAVE_SABOTAGE_CASES, 'claim-no-version': [] };
 import { databaseHealthProbe } from '../src/lib/stack-catalog.js';
 import { PAYMENT_DOCUMENT_DESIGNS } from '../../keel-core/test/helpers/payment-designs.js';
 
@@ -196,6 +199,12 @@ function prepare() {
   if (sabotage && PAYMENT_SWEEP_SABOTAGE_CASES[sabotage] && !scenarios.paymentSweep) throw new Error(`sabotaje ${sabotage}: '${fixture}' no tiene barrido de pagos`);
   // El contrato del save cuando abre su transacción (src/lib/save-contract-probes.js): con una raíz que lo tenga.
   const saveSubject = saveContractSubject(model);
+  // GV-1: qué casos tumba `claim-no-version` depende de qué reclamos genere el diseño.
+  if (sabotage === 'claim-no-version') {
+    SABOTAGE_CASES[sabotage] = claimVersionSabotageCases(scenarios);
+    if (document) throw new Error(`sabotaje ${sabotage}: en documental la versión la sube MongoTemplate.findAndModify, no lo emitido`);
+    if (SABOTAGE_CASES[sabotage].length === 0) throw new Error(`sabotaje ${sabotage}: '${fixture}' no tiene un reclamo que suba la versión`);
+  }
   if (sabotage && SAVE_SABOTAGES[sabotage]) {
     if (!saveSubject) throw new Error(`sabotaje ${sabotage}: '${fixture}' no tiene una raíz con el contrato del save`);
     // En documental la versión la comprueba Spring Data (el documento sale del dominio) y SC-5 no se ejecuta.
@@ -284,6 +293,12 @@ function applySabotage(projectDir, id, scenarios, drain, document) {
     'drain-no-budget': {
       file: `${drain?.timer}.java`,
       find: ' || Duration.between(start, Instant.now()).toMillis() >= budget',
+      replace: ''
+    },
+    // El reclamo cambia el estado sin subir la versión: una copia leída antes lo pisa.
+    'claim-no-version': {
+      file: `${scenarios.entity.name}JpaRepository.java`,
+      find: /, e\.lockVersion = e\.lockVersion \+ 1/g,
       replace: ''
     },
     'payment-sweep-no-lease': {

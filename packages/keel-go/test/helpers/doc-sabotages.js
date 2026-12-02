@@ -8,6 +8,13 @@ const file = (name) => new RegExp(`${STORE}${name}$`);
 const REPOSITORY = new RegExp(`${STORE}\\w+_repository\\.go$`);
 
 export const DOC_SABOTAGES = {
+  // El reclamo (cola y guarda) cambia el estado sin subir la versión: una copia leída antes lo pisa (GV-1).
+  'claim-no-version': {
+    files: /_repository\.go$/,
+    from: /(Value: "\w+"\}(?:, \{Key: "\w+", Value: instantValue\([^{}]*\)\})?\}\}), \{Key: "\$inc", Value: bson\.D\{\{Key: "lock_version", Value: 1\}\}\}/g,
+    to: '$1',
+    expect: /_GV1_|TakesEachDocumentOnce/
+  },
   // El reclamo del barrido de pagos (G11 de PLAN-CORRIDAS-GELSA.md), con --only=payment-checkout-mongo. Es un BUCLE de
   // FindOneAndUpdate: sin renovar el reloj (o con la cota en el futuro), cada vuelta vuelve a casar con el MISMO documento,
   // así que cae también el que cuenta un cobro por estado (PS4), que en relacional no lo ve.

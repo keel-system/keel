@@ -24,6 +24,7 @@ import { RECONCILIATION_CLAIM, reconciliationClaims } from '@keel-system/keel-co
 import { sweepPassSignal } from './timer.js';
 import { documentShape, storeDocumentKey, storeDocumentFields } from '@keel-system/keel-core/gen/document';
 import { snakeCase } from '@keel-system/keel-core/gen/naming';
+import { claimVersionColumn } from '@keel-system/keel-core/gen/scheduling';
 import { csMember, csString } from './render.js';
 import { DELETED_AT, isLogicallyDeleted } from '@keel-system/keel-core/gen/relational';
 
@@ -457,7 +458,7 @@ ${setup.join('\n')}
             // al volver, antes de que el handler actúe.
             var document = await Collection.FindOneAndUpdateAsync<BsonDocument>(
                 new BsonDocument { ${filter.join(', ')} },
-                new BsonDocument("$set", ${set}),
+                new BsonDocument { { "$set", ${set} }${versionBump(entity, claim)} },
                 new FindOneAndUpdateOptions<BsonDocument> { Sort = new BsonDocument(${csString(order)}, 1), ReturnDocument = ReturnDocument.After },
                 cancellationToken);
             if (document is null)
@@ -521,6 +522,12 @@ ${sweepPassSignal(model, claim, 'candidates.Count', 'window.BatchSize')}        
     });
 }
 
+/** La versión sube en la misma escritura que el estado (claimVersionColumn). */
+function versionBump(entity, claim) {
+  const column = claimVersionColumn(entity, claim);
+  return column ? `, { "$inc", new BsonDocument(${csString(column)}, 1) }` : '';
+}
+
 /**
  * Las guardas de un efecto que no se deshace (mail.sentBy) sobre documentos: FindOneAndUpdate filtra por id y estado y
  * marca en la MISMA operación atómica, y SIN la sesión del caso de uso: la marca confirma al volver, antes del efecto
@@ -538,7 +545,7 @@ export function documentGuardMethods(model, entity, guards) {
         // Pasa a ${claim.to} SOLO si sigue en ${claim.from.join(' o ')}; null = otra ejecución llegó antes. Sin sesión: confirma al volver.
         var document = await Collection.FindOneAndUpdateAsync<BsonDocument>(
             new BsonDocument { { "_id", BsonValues.Of(id) }, { ${csString(field)}, new BsonDocument("$in", new BsonArray { ${states} }) } },
-            new BsonDocument("$set", new BsonDocument { { ${csString(field)}, ${csString(csEnumConstant(model, entity, claim.to))} }${stamp} }),
+            new BsonDocument { { "$set", new BsonDocument { { ${csString(field)}, ${csString(csEnumConstant(model, entity, claim.to))} }${stamp} } }${versionBump(entity, claim)} },
             new FindOneAndUpdateOptions<BsonDocument> { ReturnDocument = ReturnDocument.After },
             cancellationToken);
         return document is null ? null : ToDomain${entity.name}(document);

@@ -1905,7 +1905,9 @@ ${seed(take(count), claim.from[0], null, () => 'DateTimeOffset.UtcNow')}`,
 ${seed([a, b, c], claim.from[0], order === 'id' ? null : order, (i) => `origin.AddSeconds(${i})`)}
 ${stateOf}
             var first = await ${claimVia(method)};
-            Assert.Equal(ids.Take(2), first.Select(r => r.${id}));
+            Assert.Equal(ids.Take(2), first.Select(r => r.${id}));${root.usesOptimisticLocking ? `
+            // GV-1: el reclamo sube la versión con el estado (claimVersionColumn de keel-core).
+            Assert.All(first, row => Assert.Equal(1L, (long?)row.LockVersion));` : ''}
             Assert.Equal(${csString(constant(claim.to))}, await StateOf(ids[0]));
             Assert.Equal(${csString(constant(claim.from[0]))}, await StateOf(ids[2]));${stamp}
             Assert.Equal([ids[2]], (await ${claimVia(method)}).Select(r => r.${id}));
@@ -2354,7 +2356,7 @@ export function guardProbes(model, root, { state, first, port, seed, stateOf, st
   let next = first;
   return guardClaimsFor(model, root.name).map((claim) => {
     const method = csMember(claim.method);
-    const [single, rolledBack, raced] = [next++, next++, next++];
+    const [single, rolledBack, raced, stale] = [next++, next++, next++, next++];
     const to = csString(storedState(model, root, claim.to));
     const sample = (n, name) => `            var ${name} = new ${root.name}(${state(n)});
             await InScope(other => other.GetRequiredService<${port}>().Save(${name}, Cancel));
@@ -2385,12 +2387,26 @@ ${sample(single, 'single')}
 ${sample(raced, 'raced')}
             var both = await Task.WhenAll(${guard(`raced.${id}`)}, ${guard(`raced.${id}`)});
             Assert.Equal(1, both.Count(result => result is not null));
-        });`;
+        });${root.usesOptimisticLocking ? `
+
+    [Fact]
+    public async Task Guarda_${method}_GV1_UnaCopiaLeidaAntesNoLaPisa() =>
+        await InScope(async services =>
+        {
+            // La guarda sube la versión con el estado: sin eso, la copia leída ANTES seguiría casando y pisaría el estado
+            // reclamado con el efecto ya en marcha (corrida notifications-spring, 2026-12-02).
+${sample(stale, 'stale')}
+            var before = await InScope(other => other.GetRequiredService<${port}>().FindById(stale.${id}, Cancel));
+            var claimed = await ${guard(`stale.${id}`)};
+            Assert.Equal((long?)before!.LockVersion + 1, (long?)claimed!.LockVersion);
+            await Assert.ThrowsAnyAsync<Exception>(() => InScope(other => other.GetRequiredService<${port}>().Save(before, Cancel)));
+            Assert.Equal(${to}, ${stateOf(`stale.${id}`)});
+        });` : ''}`;
   });
 }
 
 export function guardSampleCount(model, root) {
-  return guardClaimsFor(model, root.name).length * 3;
+  return guardClaimsFor(model, root.name).length * 4;
 }
 
 // ─── La escritura condicional (api.concurrency, CW-1 a CW-5) ─────────────────────────────────────────────────────

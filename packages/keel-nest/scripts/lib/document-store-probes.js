@@ -356,7 +356,8 @@ function sweepBlock(model, ctx) {
       const before = new Date(Date.now() - 1_000);
       const first = await adapter(2).${claim.method}();
       ${ordered ? `check('${label}: el lote sale del más antiguo al más nuevo, con su tamaño', JSON.stringify(first.map((e) => e.id)) === JSON.stringify([ids[4], ids[3]]), JSON.stringify({ got: first.map((e) => e.id), ids }));` : `check('${label}: el lote tiene su tamaño', first.length === 2, first.length);`}
-      check('${label}: lo reclamado sale ya en ${claim.to}', first.every((e) => e.${field} === ${enumType}.${screamingSnake(claim.to)}), first.map((e) => e.${field}).join(','));${claim.stamps ? `
+      check('${label}: lo reclamado sale ya en ${claim.to}', first.every((e) => e.${field} === ${enumType}.${screamingSnake(claim.to)}), first.map((e) => e.${field}).join(','));${root.usesOptimisticLocking ? `
+    check('GV-1: ${label} sube la versión con el estado', first.every((e) => Number(e.lockVersion) === 1), first.map((e) => e.lockVersion).join(','));` : ''}${claim.stamps ? `
       check('${label}: con ${claim.stamps.field} estampado en la misma operación', first.every((e) => e.${claim.stamps.field} != null && e.${claim.stamps.field}.getTime() >= before.getTime()), first.map((e) => e.${claim.stamps.field}?.toISOString()).join(','));` : ''}
       const rest = await adapter(10).${claim.method}();
       check('${label}: la pasada siguiente se lleva el resto', same(rest.map((e) => e.id), ids.slice(0, 3)), JSON.stringify(rest.map((e) => e.id)));

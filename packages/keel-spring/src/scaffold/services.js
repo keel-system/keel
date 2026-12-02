@@ -600,7 +600,9 @@ function renderHandler(model, service, operation) {
             `(esa es la carrera perdida: tradúcela al error que el diseño declara para «ya no está disponible»). ` +
             `Hacer esa transición solo en memoria la deja sin existir para nadie hasta el commit final, que ` +
             `llega DESPUÉS del envío: si el proceso cae en medio, la transacción revierte, el agregado vuelve a ` +
-            `${guard.from.join(' o ')} y el ciclo siguiente manda un SEGUNDO correo a una persona real`
+            `${guard.from.join(' o ')} y el ciclo siguiente manda un SEGUNDO correo a una persona real. Y que esta operación NO corra en una ` +
+            `transacción abierta que ya haya leído la fila (dispatchWithoutTransaction): el reclamo sube la versión, y ` +
+            `el save final con la entidad vieja del contexto sería un conflicto con el correo ya enviado`
           : `${operation.idempotency ? 'la clave de idempotencia' : 'la transición declarada'} tiene que estar ` +
             `persistida y confirmada antes de llamar a mailSender.send(...), no solo aplicada en memoria`) +
         `. El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-spring-mail`

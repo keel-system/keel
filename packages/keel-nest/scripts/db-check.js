@@ -141,6 +141,8 @@ const SABOTAGES = {
   ),
   // Las purgas en modo clúster (DSL 2.26, inc. 7): con --subject=notification-mailer, caen R1 y RC-1 del bloque de purgas.
   ...Object.fromEntries(Object.entries(PURGE_TIMER_SABOTAGES).map(([id, { spec }]) => [id, spec])),
+  // El reclamo cambia el estado sin subir la versión: con --subject=notification-mailer o job-dispatch, cae GV-1.
+  'claim-no-version': ['-repository-impl.ts', /, lockVersion: \(\) => 'lock_version \+ 1'/g, ''],
   // El drenaje del schedule (DSL 2.26, inc. 8): con --subject=job-dispatch, caen DR-1 o DR-3 del bloque del reclamo.
   ...Object.fromEntries(Object.entries(DRAIN_SABOTAGES).map(([id, { spec }]) => [id, spec])),
   // El relay por réplica (DSL 2.26, inc. 9): con --subject=notification-mailer, caen RW-1 o RW-3 del bloque del outbox.
@@ -641,7 +643,12 @@ ${claim.stampField ? `    check('${name}: ${claim.method} estampa ${claim.stampF
     check('${name}: ${claim.method} por segunda vez devuelve null (la carrera perdida)', second == null, JSON.stringify(second?.${root.lifecycle.field}));
     const reloaded = await repository.findById(guarded.${idName});
     check('${name}: ${claim.method} CONFIRMÓ la marca (la ve una lectura posterior)', String(reloaded?.${root.lifecycle.field}) === String(first?.${root.lifecycle.field}), JSON.stringify(reloaded?.${root.lifecycle.field}));
-  }`).join('\n')}
+${root.usesOptimisticLocking ? `    // GV-1: la guarda sube la versión con el estado, así que la copia leída ANTES no la pisa (corrida notifications-spring).
+    check('GV-1: ${name}: ${claim.method} sube la versión con el estado', Number(first?.lockVersion) === Number(guarded.lockVersion) + 1, \`\${guarded.lockVersion} → \${first?.lockVersion}\`);
+    const overwrote = await repository.save(guarded).then(() => true, () => false);
+    const kept = await repository.findById(guarded.${idName});
+    check('GV-1: ${name}: la copia leída antes de ${claim.method} no pisa el estado reclamado', !overwrote && String(kept?.${root.lifecycle.field}) === String(first?.${root.lifecycle.field}), \`\${overwrote} \${kept?.${root.lifecycle.field}}\`);
+` : ''}  }`).join('\n')}
 ${credentialFinders(model, root).map((credential) => `  // La credencial que NO es la primera de la lista: resolver por la clave natural no la encontraría.
   check('${name}: ${credential.name} resuelve por una credencial que no es la primera', (await repository.${credential.name}(original.${credential.field.name}[original.${credential.field.name}.length - 1]))?.${idName} === original.${idName});
   check('${name}: ${credential.name} con una credencial ajena devuelve null', (await repository.${credential.name}('nadie-' + randomUUID())) == null);`).join('\n')}
@@ -1088,7 +1095,8 @@ function claimBlock(model, engine, ctx) {
     const before = new Date(Date.now() - 1_000);
     const first = await adapter(2).${claim.method}();
     ${ordered ? `check('${label}: el lote sale del más antiguo al más nuevo, con su tamaño', JSON.stringify(first.map((e) => e.id)) === JSON.stringify([ids[4], ids[3]]), JSON.stringify({ got: first.map((e) => e.id), ids, at: (await dataSource.getRepository(${orm}).findBy(ids.map((id) => ({ id })))).map((row) => [row.id, row.${order}]) }));` : `check('${label}: el lote tiene su tamaño', first.length === 2, first.length);`}
-    check('${label}: lo reclamado sale ya en ${claim.to}', first.every((e) => e.${field} === ${enumType}.${screamingSnake(claim.to)}), first.map((e) => e.${field}).join(','));${claim.stamps ? `
+    check('${label}: lo reclamado sale ya en ${claim.to}', first.every((e) => e.${field} === ${enumType}.${screamingSnake(claim.to)}), first.map((e) => e.${field}).join(','));${root.usesOptimisticLocking ? `
+    check('GV-1: ${label} sube la versión con el estado', first.every((e) => Number(e.lockVersion) === 1), first.map((e) => e.lockVersion).join(','));` : ''}${claim.stamps ? `
     check('${label}: con ${claim.stamps.field} estampado en el mismo UPDATE', first.every((e) => e.${claim.stamps.field} != null && e.${claim.stamps.field}.getTime() >= before.getTime()), first.map((e) => e.${claim.stamps.field}?.toISOString()).join(','));` : ''}
     const rest = await adapter(10).${claim.method}();
     check('${label}: la pasada siguiente se lleva el resto', same(rest.map((e) => e.id), ids.slice(0, 3)), JSON.stringify(rest.map((e) => e.id)));
@@ -1899,6 +1907,12 @@ for (const engine of ENGINES) {
       if (isRelayWakeSabotage(sabotage) && checks.some((check) => /^RW-\d+:/.test(check.name))) {
         const verdict = relayWakeSabotageVerdict(checks, sabotage);
         step(`${engine} · ${subject}: sabotaje ${sabotage} cae en exactamente sus casos`, verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
+        continue;
+      }
+      if (sabotage === 'claim-no-version' && checks.some((check) => /^GV-1:/.test(check.name))) {
+        // GV-1: verde si caen sus comprobaciones y ninguna otra.
+        const failed = checks.filter((check) => !check.ok).map((check) => check.name);
+        step(`${engine} · ${subject}: sabotaje ${sabotage} cae en exactamente sus casos`, failed.length > 0 && failed.every((name) => /^GV-1:/.test(name)), failed.join('; '));
         continue;
       }
       if (isDrainSabotage(sabotage) && checks.some((check) => /^DR-\d+:/.test(check.name))) {

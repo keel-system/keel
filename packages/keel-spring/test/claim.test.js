@@ -111,7 +111,7 @@ test('el reclamo es un UPDATE condicional, no un finder: es lo único que no dep
 
   // El WHERE con el estado de partida ES la exclusión mutua: 1 = la fila era mía.
   assert.match(jpa, /@Modifying/);
-  assert.match(jpa, /update JobJpa e set e\.status = :to where e\.id = :id and e\.status in :states/);
+  assert.match(jpa, /update JobJpa e set e\.status = :to, e\.lockVersion = e\.lockVersion \+ 1 where e\.id = :id and e\.status in :states/);
   assert.match(jpa, /int claimForDrainJobs\(/);
   // El orden no es opcional: sin ORDER BY el «más antiguo primero» deja de cumplirse.
   assert.match(jpa, /order by e\.createdAt asc/);
@@ -435,7 +435,7 @@ test('el reclamo de una COLA estampa el reloj del rescate en su propio UPDATE', 
   const jpa = fileNamed(generateRepositories(model), 'JobJpaRepository.java');
   assert.match(
     jpa,
-    /update JobJpa e set e\.status = :to, e\.runningSince = :claimedAt where e\.id = :id and e\.status in :states"\)/
+    /update JobJpa e set e\.status = :to, e\.runningSince = :claimedAt, e\.lockVersion = e\.lockVersion \+ 1 where e\.id = :id and e\.status in :states"\)/
   );
   assert.match(jpa, /int claimForDrainJobsRunning\(.*@Param\("claimedAt"\) Instant claimedAt\);/);
 });
@@ -459,7 +459,7 @@ test('sin nadie que espere ese reloj, el reclamo no estampa nada', () => {
 
   assert.equal(claim.stamps, undefined);
   const jpa = fileNamed(generateRepositories(model), 'JobJpaRepository.java');
-  assert.match(jpa, /update JobJpa e set e\.status = :to where e\.id = :id and e\.status in :states"\)/);
+  assert.match(jpa, /update JobJpa e set e\.status = :to, e\.lockVersion = e\.lockVersion \+ 1 where e\.id = :id and e\.status in :states"\)/);
   assert.ok(!jpa.includes('claimedAt'));
 });
 

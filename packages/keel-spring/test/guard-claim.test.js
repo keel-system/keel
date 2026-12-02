@@ -90,7 +90,7 @@ test('la escritura es condicional y dice cuántas filas se llevó', () => {
   assert.match(jpa, /@Modifying\(clearAutomatically = true, flushAutomatically = true\)/);
   assert.match(
     jpa,
-    /update NotificationJpa e set e\.status = :to, e\.sendingSince = :now where e\.id = :id and e\.status in :states/,
+    /update NotificationJpa e set e\.status = :to, e\.sendingSince = :now, e\.lockVersion = e\.lockVersion \+ 1 where e\.id = :id and e\.status in :states/,
     'el UPDATE no es condicional sobre el estado de partida: eso no excluye a nadie'
   );
   assert.match(jpa, /int claimForSendAcceptedNotification\(/, 'no devuelve filas afectadas');
@@ -122,7 +122,7 @@ test('sin marca de tiempo declarada, el reclamo solo cambia el estado', () => {
   // No se inventa una columna que la entidad no tiene.
   const { read } = withGuardedSend({ stamp: false });
   const jpa = read(`${JAVA}/infrastructure/persistence/repositories/NotificationJpaRepository.java`);
-  assert.match(jpa, /update NotificationJpa e set e\.status = :to where e\.id = :id and e\.status in :states/);
+  assert.match(jpa, /update NotificationJpa e set e\.status = :to, e\.lockVersion = e\.lockVersion \+ 1 where e\.id = :id and e\.status in :states/);
   assert.ok(!jpa.includes(':now'), 'se estampa un campo que la entidad no declara');
 });
 

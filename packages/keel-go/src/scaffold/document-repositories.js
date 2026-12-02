@@ -20,6 +20,7 @@ import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { DOCUMENT_ID, documentShape, sortablePaths } from '@keel-system/keel-core/gen/document';
 import { claimOrderField, claimsForEntity, orderingFieldOf, persistedMembers, snakeCase } from '@keel-system/keel-core/gen';
 import { SYSTEM_ACTOR } from '@keel-system/keel-core/gen/relational';
+import { claimVersionColumn } from '@keel-system/keel-core/gen/scheduling';
 import { listsUnscoped, repositoryRoots, usesDocument } from '@keel-system/keel-core/gen/features';
 import { documentScopeLines, isScopedRoot, readScopeDocumentMethods, scopedLoadsOf } from './read-scope.js';
 import { enumConstant, goExported } from '../lib/go-projection.js';
@@ -857,6 +858,8 @@ function claimMethods(model, entity, type, constant, uses) {
       set.push(`{Key: ${goString(stateKey)}, Value: ${goString(storedState(model, entity, claim.to))}}`);
       if (claim.stamps) set.push(`{Key: ${goString(snakeCase(claim.stamps.field))}, Value: instantValue(claimedAt)}`);
     }
+    // La versión sube en la misma escritura que el estado: ver claimVersionColumn (keel-core).
+    const version = claimVersionColumn(entity, claim);
     const order = snakeCase(claimOrderField(entity, claim));
     const what = claim.stalled ? `renueva ${claim.stalled.stampField} SOLO si el documento sigue atascado en ${claim.stalled.state}; el estado no se toca` : `pasa el documento a ${claim.to} SOLO si sigue en su estado de partida`;
     return `// ${method} implementa domain.${entity.name}Repository (${claim.stalled ? 'rescate' : 'cola'}).
@@ -871,7 +874,7 @@ func (r *${type}) ${method}(ctx context.Context) ([]*domain.${entity.name}, erro
 	ctx = outside(ctx)
 ${setup.join('\n')}
 	filter := bson.D{${filter.join(', ')}}
-	update := bson.D{{Key: "$set", Value: bson.D{${set.join(', ')}}}}
+	update := bson.D{{Key: "$set", Value: bson.D{${set.join(', ')}}}${version ? `, {Key: "$inc", Value: bson.D{{Key: ${goString(version)}, Value: 1}}}` : ''}}
 	claim := options.FindOneAndUpdate().SetSort(bson.D{{Key: ${goString(order)}, Value: 1}, {Key: "_id", Value: 1}}).SetReturnDocument(options.After)
 	var claimed []*domain.${entity.name}
 	for range batch {

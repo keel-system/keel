@@ -55,6 +55,7 @@ import { paymentSweepProbes } from './payment-sweep-probes.js';
 import { PROBE_RECONCILIATION, reconciliationProbes } from './reconciliation-probes.js';
 import { credentialFinders } from '../../src/scaffold/repositories.js';
 import { guardClaimsOf, guardMethod } from '../../src/scaffold/mail.js';
+import { staleCopyGuardProbe } from './claim-probes.js';
 import { idempotencyOutcomeCode } from '@keel-system/keel-core/gen';
 import { registryOperations } from '@keel-system/keel-core/gen/request-idempotency';
 import { usesRequestIdempotency } from '../../src/scaffold/request-idempotency.js';
@@ -857,6 +858,7 @@ ${(root.invariantPlan?.bounds ?? []).some((bound) => bound.field === bounded.nam
 		t.Errorf("la segunda guarda se la lleva otra vez: ok=%v err=%v", ok, err)
 	}
 }`);
+    if (root.usesOptimisticLocking) tests.push(staleCopyGuardProbe({ name, method, repo, id, field, from, to, sample: 152 }));
   }
   // resolvedBy: una credencial que NO es la primera resuelve al mismo agregado; una que no es de nadie, a ninguno.
   for (const credential of credentialFinders(model, root)) {

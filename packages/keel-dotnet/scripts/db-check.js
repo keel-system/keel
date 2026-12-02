@@ -152,6 +152,8 @@ const SABOTAGES = {
   purge: ['Purge/TablePurges.cs', 'published_at IS NOT NULL AND published_at < {cutoff}', 'published_at IS NOT NULL AND created_at < {cutoff}'],
   'purge-batch': ['Purge/TablePurges.cs', ' <= {upTo.ToUniversalTime()}', ' <= {cutoff}'],
   'claim-skip-locked': ['Repositories/', 'LIMIT {batch} FOR UPDATE SKIP LOCKED', 'LIMIT {batch} FOR UPDATE'],
+  // El reclamo cambia el estado sin subir la versión: con --only=notification-mailer o job-dispatch, cae GV-1.
+  'claim-no-version': ['Repositories/', /, lock_version = lock_version \+ 1/g, ''],
   'claim-stale': ['Repositories/', ' < {staleBefore}', ' <= {claimedAt}'],
   'reconciliation-expiry': ['Persistence/ReconciliationClaimStore.cs', 'claimed_at <= {expired}', 'claimed_at < {expired}'],
   'reconciliation-threshold': ['Repositories/', ' < {unansweredBefore}', ' <= {now}'],
@@ -478,6 +480,12 @@ async function checkEngine(engine) {
       if (isRelayWakeSabotage(sabotage)) {
         const verdict = relayWakeSabotageVerdict(mine, sabotage);
         step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
+        continue;
+      }
+      if (sabotage === 'claim-no-version') {
+        // GV-1: verde si caen sus sondas (la de la guarda y la del lote de la cola) y ninguna otra.
+        const ours = (line) => /_GV1_|_SeLlevaElLoteEnOrdenAlDestino/.test(line);
+        step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && mine.length > 0 && mine.every(ours), mine.join('; ').slice(0, 600));
         continue;
       }
       if (isDrainSabotage(sabotage)) {

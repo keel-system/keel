@@ -174,6 +174,8 @@ const SUBJECTS = [
 // El fin de línea de lo emitido (la llamada sigue en la línea siguiente).
 const NL = String.fromCharCode(10);
 const SABOTAGES = {
+  // El reclamo cambia el estado sin subir la versión: con --only=notification-mailer-mongo o job-dispatch-mongo, cae GV-1.
+  'claim-no-version': ['Repositories/', /, \{ "\$inc", new BsonDocument\("lock_version", 1\) \}/g, ''],
   // El reclamo del barrido de pagos (G11): con --only=payment-checkout-mongo, cada uno cae en exactamente sus casos PS.
   'payment-sweep-no-lease': ['Repositories/PaymentRepository.cs', 'new BsonDocument("$set", new BsonDocument("awaiting_since", leasedAt))', 'new BsonDocument("$set", new BsonDocument("awaiting_since", BsonValues.Of(staleBefore.AddSeconds(-1))))'],
   'payment-sweep-cutoff': ['Repositories/PaymentRepository.cs', '{ "awaiting_since", new BsonDocument("$lt", BsonValues.Of(staleBefore)) }', '{ "awaiting_since", new BsonDocument("$lt", BsonValues.Of(DateTimeOffset.UtcNow.AddDays(1))) }'],
@@ -421,6 +423,12 @@ try {
     if (isRelayWakeSabotage(sabotage)) {
       const verdict = relayWakeSabotageVerdict(mine, sabotage);
       step(`${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
+      continue;
+    }
+    if (sabotage === 'claim-no-version') {
+      // GV-1: verde si caen sus sondas (la de la guarda y la del lote de la cola) y ninguna otra.
+      const ours = (line) => /_GV1_|_SeLlevaElLoteEnOrdenAlDestino/.test(line);
+      step(`${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && mine.length > 0 && mine.every(ours), mine.join('; ').slice(0, 600));
       continue;
     }
     if (isDrainSabotage(sabotage)) {

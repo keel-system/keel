@@ -100,6 +100,8 @@ const SABOTAGES = {
   ),
   // Las purgas en modo clúster (DSL 2.26, inc. 7): con --subject=notification-mailer-mongo, caen R1 y RC-1 del bloque.
   ...Object.fromEntries(Object.entries(PURGE_TIMER_SABOTAGES).map(([id, { spec }]) => [id, spec])),
+  // El reclamo cambia el estado sin subir la versión: con --subject=notification-mailer-mongo o job-dispatch-mongo, cae GV-1.
+  'claim-no-version': ['-repository-impl.ts', /, \$inc: \{ lock_version: 1 \}/g, ''],
   // El drenaje del schedule (DSL 2.26, inc. 8): con --subject=job-dispatch-mongo, caen DR-1 o DR-3 del bloque del reclamo.
   ...Object.fromEntries(Object.entries(DRAIN_SABOTAGES).map(([id, { spec }]) => [id, spec])),
   // El relay por réplica (DSL 2.26, inc. 9): con --subject=notification-mailer-mongo, caen RW-1 o RW-3 del bloque del outbox.
@@ -537,7 +539,12 @@ ${claim.stampField ? `    check('${name}: ${claim.method} estampa ${claim.stampF
     check('${name}: ${claim.method} por segunda vez devuelve null (la carrera perdida)', second == null, JSON.stringify(second?.${root.lifecycle.field}));
     const reloaded = await repository.findById(guarded.${idName});
     check('${name}: ${claim.method} CONFIRMÓ la marca (la ve una lectura posterior)', String(reloaded?.${root.lifecycle.field}) === String(first?.${root.lifecycle.field}), JSON.stringify(reloaded?.${root.lifecycle.field}));
-  }`).join('\n')}
+${root.usesOptimisticLocking ? `    // GV-1: la guarda sube la versión con el estado, así que la copia leída ANTES no la pisa (corrida notifications-spring).
+    check('GV-1: ${name}: ${claim.method} sube la versión con el estado', Number(first?.lockVersion) === Number(guarded.lockVersion) + 1, \`\${guarded.lockVersion} → \${first?.lockVersion}\`);
+    const overwrote = await repository.save(guarded).then(() => true, () => false);
+    const kept = await repository.findById(guarded.${idName});
+    check('GV-1: ${name}: la copia leída antes de ${claim.method} no pisa el estado reclamado', !overwrote && String(kept?.${root.lifecycle.field}) === String(first?.${root.lifecycle.field}), \`\${overwrote} \${kept?.${root.lifecycle.field}}\`);
+` : ''}  }`).join('\n')}
 ${foldedBlock(model, root, index, ctx, finder)}
 ${finderBlock(model, root, index, ctx, { sampleEntity })}
 ${readScopeBlock(model, root, index, ctx, { sampleEntity, adapterOf: (owner) => `new ${adapterClass(owner)}(${adapterArgs(model, owner)})` })}
@@ -693,6 +700,12 @@ try {
       continue;
     }
     // Lo mismo con el de las purgas: verde si caen EXACTAMENTE R1 y RC-1 de su bloque.
+    if (sabotage === 'claim-no-version' && checks.some((check) => /^GV-1:/.test(check.name))) {
+      // GV-1: verde si caen sus comprobaciones y ninguna otra.
+      const failed = checks.filter((check) => !check.ok).map((check) => check.name);
+      step(`${label}: sabotaje ${sabotage} cae en exactamente sus casos`, failed.length > 0 && failed.every((name) => /^GV-1:/.test(name)), failed.join('; '));
+      continue;
+    }
     if (isDrainSabotage(sabotage) && checks.some((check) => /^DR-\d+:/.test(check.name))) {
       const verdict = drainSabotageVerdict(checks, sabotage);
       step(`${label}: sabotaje ${sabotage} cae en exactamente sus casos`, verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);

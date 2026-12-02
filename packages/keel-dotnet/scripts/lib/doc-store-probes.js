@@ -398,7 +398,9 @@ ${seed([a, b, c], claim.from[0], order === '_id' ? null : order, (i) => `origin.
             ids.Reverse();`}
 ${rawOf}
             var first = await ${claimVia(method)};
-            Assert.Equal(ids.Take(2), first.Select(r => r.${id}));
+            Assert.Equal(ids.Take(2), first.Select(r => r.${id}));${root.usesOptimisticLocking ? `
+            // GV-1: el reclamo sube la versión con el estado (claimVersionColumn de keel-core).
+            Assert.All(first, row => Assert.Equal(1L, (long?)row.LockVersion));` : ''}
             Assert.Equal(${csString(constant(claim.to))}, (await RawOf(ids[0]))[${csString(stateField)}].AsString);
             Assert.Equal(${csString(constant(claim.from[0]))}, (await RawOf(ids[2]))[${csString(stateField)}].AsString);${stamp}
             Assert.Equal([ids[2]], (await ${claimVia(method)}).Select(r => r.${id}));

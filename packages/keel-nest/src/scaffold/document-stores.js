@@ -23,6 +23,7 @@ import { IDEMPOTENCY_RECORD } from '@keel-system/keel-core/gen/request-idempoten
 import { RECONCILIATION_CLAIM, reconciliationClaims } from '@keel-system/keel-core/gen/reconciliation-stores';
 import { documentShape, storeDocumentKey } from '@keel-system/keel-core/gen/document';
 import { snakeCase } from '@keel-system/keel-core/gen/naming';
+import { claimVersionColumn } from '@keel-system/keel-core/gen/scheduling';
 import { tsModule, tsString } from './render.js';
 import { guardClaimsFor } from './claim.js';
 import { TRANSACTION_CONTEXT_TS, PERSISTENCE_ERRORS_TS } from './repositories.js';
@@ -473,7 +474,7 @@ ${setup.join('\n')}${setup.length > 0 ? '\n' : ''}    const claimed: ${entity.na
       // quedan candidatos (o los demás se los llevó otra réplica). Sin sesión: el reclamo confirma al volver.
       const document = await this.collection.findOneAndUpdate(
         { ${filter.join(', ')} },
-        { $set: ${set} },
+        { $set: ${set}${versionBump(entity, claim)} },
         { sort: { ${tsString(order)}: 1 }, returnDocument: 'after' }
       );
       if (document == null) break;
@@ -563,6 +564,12 @@ export function documentPurgeMethod() {
 }
 
 
+/** La versión sube en la misma escritura que el estado (claimVersionColumn). */
+function versionBump(entity, claim) {
+  const column = claimVersionColumn(entity, claim);
+  return column ? `, $inc: { ${column}: 1 }` : '';
+}
+
 /**
  * Los métodos de guarda del adaptador documental (incremento 12e): findOneAndUpdate filtra y marca en la MISMA
  * operación atómica sobre el documento, y SIN la sesión del caso de uso: la marca confirma al volver, antes del
@@ -579,7 +586,7 @@ export function documentGuardMethods(model, entity, idFilter, idType, idName = '
     // Pasa a ${claim.to} SOLO si sigue en ${claim.from.join(' o ')}; null = otra ejecución llegó antes. Sin sesión: confirma al volver.
     const document = await this.collection.findOneAndUpdate(
       ${filter},
-      { $set: { ${tsString(field)}: ${JSON.stringify(storedState(model, entity, claim.to))}${stamp} } },
+      { $set: { ${tsString(field)}: ${JSON.stringify(storedState(model, entity, claim.to))}${stamp} }${versionBump(entity, claim)} },
       { returnDocument: 'after' }
     );
     return document == null ? null : toDomain${entity.name}(document);

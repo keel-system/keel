@@ -127,6 +127,53 @@ export function orderFieldOf(entity, claim) {
 }
 
 /**
+ * GV-1: el reclamo que cambia el ESTADO sube la versión en la misma escritura (claimVersionColumn de keel-core), así que una
+ * copia leída ANTES no puede pisarlo después. La versión se mira además de intentar el save: un save que fallara por otra
+ * cosa (una invariante de la fila sembrada) dejaría la fila intacta y el caso en verde sin haber medido nada.
+ */
+function staleCopyTest(name, { claim, call, constant, documento, lee, statusGetter }) {
+  return `
+    @Test
+    void ${name}() {
+        UUID id = ${documento}(${constant(claim.from[0])}, null, Instant.now());
+        var vieja = adaptador.findById(id).orElseThrow();
+        long antes = ${lee('id')}.getLockVersion().longValue();
+
+        ${call}
+
+        assertEquals(antes + 1, ${lee('id')}.getLockVersion().longValue(), "el reclamo cambió el estado sin subir la versión");
+        try {
+            adaptador.save(vieja);
+        } catch (RuntimeException esperada) {
+            // El conflicto de versión: es lo que se espera. Lo que se afirma es lo que queda en la base.
+        }
+        assertEquals(${constant(claim.to)}, ${lee('id')}.${statusGetter}(), "la copia leída antes del reclamo pisó el estado reclamado");
+    }`;
+}
+
+/** Los nombres de GV-1, uno por clase de reclamo; `claim-no-version` tumba los que el diseño tenga, y solo esos. */
+export const STALE_COPY_TESTS = Object.freeze({
+  queue: 'unaCopiaLeidaAntesDelReclamoDeLaColaNoLoPisa',
+  guard: 'unaCopiaLeidaAntesDeLaGuardaNoLaPisa'
+});
+
+/** Los casos que tumba `claim-no-version` en este diseño (solo relacional: en documental la versión la sube Spring Data). */
+export function claimVersionSabotageCases(scenarios) {
+  if (!scenarios.entity.usesOptimisticLocking) return [];
+  return [scenarios.queue && STALE_COPY_TESTS.queue, scenarios.guard && STALE_COPY_TESTS.guard].filter(Boolean);
+}
+
+/** Los casos GV-1 del diseño, con la lectura de la fila de cada rama. */
+function staleCopyTests(scenarios, pieces) {
+  if (!scenarios.entity.usesOptimisticLocking) return [];
+  const { queue, guard } = scenarios;
+  return [
+    queue && staleCopyTest(STALE_COPY_TESTS.queue, { ...pieces, claim: queue, call: `assertEquals(1, adaptador.${queue.method}().size(), "el reclamo no se llevó la fila");` }),
+    guard && staleCopyTest(STALE_COPY_TESTS.guard, { ...pieces, claim: guard, call: `assertTrue(adaptador.${guard.method}(id).isPresent(), "la guarda no se llevó la fila");` })
+  ].filter(Boolean);
+}
+
+/**
  * Los casos de la GUARDA de un efecto externo irreversible, comunes a las dos ramas.
  *
  * Comunes de verdad y no por ahorro: lo único que cambia entre el `@Modifying` condicional y el
@@ -805,6 +852,7 @@ function documentClaimTestClass(model, scenarios, { datasource, packages }) {
       guardStampGetter
     }));
   }
+  tests.push(...staleCopyTests(scenarios, { constant, documento: 'documento', lee: (id) => `mongo.findById(${id}, ${documentClass}.class)`, statusGetter }));
   if (paymentSweep) {
     tests.push(paymentSweepTests({
       paymentSweep,
@@ -1040,11 +1088,14 @@ function relationalClaimTestClass(model, scenarios, { datasource, packages, data
 
     @Test
     void elRescateSeLlevaLoRancio() {
-        UUID abandonada = fila(${constant(rescue.from[0])}, Instant.now().minusSeconds(${plazo} + 60), Instant.now());
+        UUID abandonada = fila(${constant(rescue.from[0])}, Instant.now().minusSeconds(${plazo} + 60), Instant.now());${entity.usesOptimisticLocking ? `
+        var versionAntes = jpa.findById(abandonada).orElseThrow().getLockVersion();` : ''}
 
         var reclamadas = adaptador.${rescue.method}();
 
-        assertEquals(1, reclamadas.size(), "el rescate no encontró una fila que lleva abandonada más que el plazo");
+        assertEquals(1, reclamadas.size(), "el rescate no encontró una fila que lleva abandonada más que el plazo");${entity.usesOptimisticLocking ? `
+        // El arriendo no cambia el estado y NO sube la versión: quien sigue trabajando en la fila tiene que poder cerrarla.
+        assertEquals(versionAntes, jpa.findById(abandonada).orElseThrow().getLockVersion(), "el rescate subió la versión");` : ''}
         // El rescate ARRIENDA: la fila sigue en vuelo, con el reloj renovado, y la transición la
         // hace el dominio. Si el reclamo cambiara el estado, la fila quedaría en el destino sin
         // los campos que ese estado exige (corrida notifications, 2026-09-30).
@@ -1143,6 +1194,7 @@ function relationalClaimTestClass(model, scenarios, { datasource, packages, data
       guardStampGetter
     }));
   }
+  tests.push(...staleCopyTests(scenarios, { constant, documento: 'fila', lee: (id) => `jpa.findById(${id}).orElseThrow()`, statusGetter }));
 
   if (paymentSweep) {
     tests.push(paymentSweepTests({ paymentSweep, entity, constant, statusGetter, clockGetter, seed: 'fila', read: (id) => `jpa.findById(${id}).orElseThrow()` }));

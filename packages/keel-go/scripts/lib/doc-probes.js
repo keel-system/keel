@@ -818,7 +818,13 @@ func Test${root.name}_${method}TakesEachDocumentOnce(t *testing.T) {
 	}
 	if len(claimed) != 2 || claimed[0].${id}() != candidates[0] || claimed[1].${id}() != candidates[1] {
 		t.Fatalf("${method} se lleva %d documentos; quiero los dos candidatos, en su orden", len(claimed))
-	}
+	}${root.usesOptimisticLocking && !claim.stalled ? `
+	// GV-1: el reclamo sube la versión con el estado (claimVersionColumn de keel-core).
+	for _, row := range claimed {
+		if row.LockVersion() == nil || *row.LockVersion() != 1 {
+			t.Errorf("%v: el reclamo cambió el estado sin subir la versión", row.${id}())
+		}
+	}` : ''}
 	again, err := ${repo}.${method}(ctx)
 	if err != nil {
 		t.Fatal(err)

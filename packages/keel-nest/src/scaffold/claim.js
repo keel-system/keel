@@ -25,7 +25,13 @@ import { parametersClass, parametersPath } from './service-parameters.js';
 import { sweepPassImport, sweepPassSignal } from './timer.js';
 import { envWithDefault } from '@keel-system/keel-core/gen/profile-values';
 import { needsReadCommitted } from '@keel-system/keel-core/gen/infra-catalog';
-import { guardClaimsFor } from '@keel-system/keel-core/gen/scheduling';
+import { claimVersionColumn, guardClaimsFor } from '@keel-system/keel-core/gen/scheduling';
+
+/** La versión sube en la misma escritura que el estado (claimVersionColumn): es un @Column, TypeORM no la mueve solo. */
+const versionBump = (entity, claim) => {
+  const column = claimVersionColumn(entity, claim);
+  return column ? `, lockVersion: () => '${column} + 1'` : '';
+};
 export { guardClaimsFor };
 
 const CONFIG_TS = 'src/infrastructure/config/configuration.ts';
@@ -215,7 +221,7 @@ export function adapterClaimMethods(model, entity, imports, findOptions) {
     const condition = (head) => `states.map((state) => ({ ${[...head, `${field}: state`, ...extra].join(', ')} }))`;
     const set = claim.stalled
       ? `{ ${claim.stalled.stampField}: claimedAt }`
-      : `{ ${field}: ${enumType}.${screamingSnake(claim.to)}${claim.stamps ? `, ${claim.stamps.field}: claimedAt` : ''} }`;
+      : `{ ${field}: ${enumType}.${screamingSnake(claim.to)}${claim.stamps ? `, ${claim.stamps.field}: claimedAt` : ''}${versionBump(entity, claim)} }`;
     return `  async ${claim.method}(): Promise<${entity.name}[]> {
 ${setup.join('\n')}${setup.length > 0 ? '\n' : ''}    const states = [${states}];
     return this.transactions.inNewTransaction(async (manager) => {
@@ -298,7 +304,7 @@ export function adapterGuardMethods(model, entity, imports, findOptions, idType,
   imports.push({ symbol: enumType, from: classPath(DIRS.enums, enumType) });
   return claims.map((claim) => {
     const states = claim.from.map((state) => `${enumType}.${screamingSnake(state)}`).join(', ');
-    const set = `{ ${field}: ${enumType}.${screamingSnake(claim.to)}${claim.stampField ? `, ${claim.stampField}: new Date()` : ''} }`;
+    const set = `{ ${field}: ${enumType}.${screamingSnake(claim.to)}${claim.stampField ? `, ${claim.stampField}: new Date()` : ''}${versionBump(entity, claim)} }`;
     return `  /** La guarda del puerto: ver ${entity.name}Repository.${claim.method}. */
   async ${claim.method}(${idName}: ${idType}): Promise<${entity.name} | null> {
     // inNewTransaction, y no la transacción del caso de uso: si la marca esperase a su commit, no existiría

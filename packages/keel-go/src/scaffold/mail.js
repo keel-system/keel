@@ -25,6 +25,7 @@ import { usesDependencies } from './use-cases.js';
 import { storedState } from './claim.js';
 import { sqlDialect } from '../lib/relational-engine.js';
 import { snakeCase } from '@keel-system/keel-core/gen';
+import { claimVersionColumn } from '@keel-system/keel-core/gen/scheduling';
 
 const PROFILES = ['local', 'develop', 'production', 'test'];
 
@@ -766,6 +767,8 @@ export function relationalGuardMethods(model, entity, type) {
       set.push(`${d.quote(snakeCase(claim.stampField))} = ${d.param(1)}`);
       args.push('time.Now().UTC()');
     }
+    const version = claimVersionColumn(entity, claim);
+    if (version) set.push(`${d.quote(version)} = ${d.quote(version)} + 1`);
     args.push('id');
     const sql = `UPDATE ${table} SET ${set.join(', ')} WHERE ${idColumn} = ${d.param(args.length)} AND ${state} IN (${states})`;
     return `// ${guardMethod(claim)} implementa domain.${entity.name}Repository (la guarda de ${claim.operation}): en una transacción NUEVA,
@@ -806,6 +809,7 @@ export function documentGuardMethods(model, entity, type, constant, idWrite) {
     const states = claim.from.map((s) => goString(storedState(model, entity, s))).join(', ');
     const set = [`{Key: ${goString(state)}, Value: ${goString(storedState(model, entity, claim.to))}}`];
     if (claim.stampField) set.push(`{Key: ${goString(snakeCase(claim.stampField))}, Value: instantValue(time.Now().UTC())}`);
+    const version = claimVersionColumn(entity, claim);
     return `// ${guardMethod(claim)} implementa domain.${entity.name}Repository (la guarda de ${claim.operation}): FindOneAndUpdate filtra por
 // id y estado y marca en la MISMA operación atómica, SIN la sesión del caso de uso: la marca confirma al volver, antes del
 // efecto externo.
@@ -815,7 +819,7 @@ func (r *${type}) ${guardMethod(claim)}(ctx context.Context, id ${idType}) (*dom
 		return nil, false, err
 	}
 	filter := bson.D{{Key: "_id", Value: ${idWrite}}, {Key: ${goString(state)}, Value: bson.D{{Key: "$in", Value: bson.A{${states}}}}}}
-	update := bson.D{{Key: "$set", Value: bson.D{${set.join(', ')}}}}
+	update := bson.D{{Key: "$set", Value: bson.D{${set.join(', ')}}}${version ? `, {Key: "$inc", Value: bson.D{{Key: ${goString(version)}, Value: 1}}}` : ''}}
 	raw, err := documents.FindOneAndUpdate(outside(ctx), filter, update, options.FindOneAndUpdate().SetReturnDocument(options.After)).Raw()
 	if errors.Is(err, mongodriver.ErrNoDocuments) {
 		return nil, false, nil
