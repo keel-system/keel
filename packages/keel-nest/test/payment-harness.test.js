@@ -288,7 +288,19 @@ for (const gateway of ['stripe', 'mercadopago']) {
     assert.ok(Date.now() - started >= 250, 'la respuesta llega tarde');
     await harness.gatewayAnswersLate(harness.GatewayCall.CAPTURE, 'ch-23', 'CAPTURED', 50);
     assert.equal((await adapter.capture('ch-23', harness.gatewayIdFor('ch-23'))).status, GatewayStatus.CAPTURED);
-    await assert.rejects(harness.gatewayAnswersLate(harness.GatewayCall.STATUS, 'ch-24', 'CAPTURED', 10), /usa CHARGE, CAPTURE o CANCEL/);
+    // G16 (corrida payment-go): la captura que la pasarela da por fallida, con su motivo.
+    await harness.gatewayCaptureFails('ch-26', 'authenticationFailed');
+    const captureFailed = await adapter.capture('ch-26', harness.gatewayIdFor('ch-26'));
+    assert.equal(captureFailed.status, GatewayStatus.FAILED);
+    assert.equal(captureFailed.failureReason, PaymentFailureReason.AUTHENTICATION_FAILED);
+    // G17 (corrida payment-go): la consulta retenida, por el id y por la referencia.
+    await harness.gatewayAnswersLate(harness.GatewayCall.STATUS, 'ch-27', 'CAPTURED', 200);
+    for (const id of [harness.gatewayIdFor('ch-27'), null]) {
+      const asked = Date.now();
+      assert.equal((await adapter.status('ch-27', id)).status, GatewayStatus.CAPTURED);
+      assert.ok(Date.now() - asked >= 150, `la consulta ${id ?? 'por referencia'} llega tarde`);
+    }
+    await assert.rejects(harness.gatewayAnswersLate(harness.GatewayCall.REFUND, 'ch-24', 'CAPTURED', 10), /usa CHARGE, CAPTURE, CANCEL o STATUS/);
   });
 
   test(`${gateway}: el aviso que firma el arnés lo acepta el verificador; el falsificado, no`, async () => {

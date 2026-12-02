@@ -98,6 +98,9 @@ for (const gateway of ['stripe', 'mercadopago']) {
     assert.match(flow, /if \("REFUNDED"\.equals\(status\)\) \{\n[^}]*throw new IllegalArgumentException\("gatewayReports: una devolución se programa con gatewayReportsRefund/);
     assert.match(flow, /protected static void gatewayCancelFails\(String reference, String reason\) \{\n\s+gatewayStubPath\(GatewayCall\.CANCEL, gatewayIdFor\(reference\), null, 200,\n\s+gatewayObject\(reference, "FAILED", GATEWAY_DECLINES\.get\(reason\), null\)\);/);
     assert.match(flow, /protected static void gatewayAnswersLate\(GatewayCall call, String reference, String status, int delayMs\)/);
+    // G16 y G17 (corrida payment-go): la captura dada por fallida y la consulta retenida, por el id y por la referencia.
+    assert.match(flow, /protected static void gatewayCaptureFails\(String reference, String reason\) \{\n\s+gatewayStubPath\(GatewayCall\.CAPTURE, gatewayIdFor\(reference\), null, 200,\n\s+gatewayObject\(reference, "FAILED", GATEWAY_DECLINES\.get\(reason\), null\)\);/);
+    assert.match(flow, /case STATUS -> \{\n\s+gatewayStubPath\(GatewayCall\.STATUS, gatewayIdFor\(reference\), null, 200, object, delayMs\);\n\s+gatewayStub\(GatewayCall\.SEARCH, reference, null, 200, .*, delayMs\);/);
     assert.match(flow, /quote\("fixedDelayMilliseconds"\) \+ ": " \+ delayMs/);
   });
 }

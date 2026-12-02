@@ -376,6 +376,27 @@ func TestPaymentProbeLaPasarelaRetieneSuRespuestaYDespuesContesta(t *testing.T) 
 	if got, err := gateway.Capture(ctx, "ch-q", s.GatewayIDFor("ch-q")); err != nil || got.Status != domain.GatewayCaptured {
 		t.Errorf("Capture = %+v, %v; quiero cobrado", got, err)
 	}
+	// G17 (corrida payment-go): la consulta retenida, por el id y por la referencia.
+	s.GatewayAnswersLate(CallStatus, "ch-r", "CAPTURED", 400*time.Millisecond)
+	for _, ids := range [][2]string{{"", s.GatewayIDFor("ch-r")}, {"ch-r", ""}} {
+		asked := time.Now()
+		if got, err := gateway.Status(ctx, ids[0], ids[1]); err != nil || got.Status != domain.GatewayCaptured {
+			t.Errorf("Status(%q, %q) = %+v, %v; quiero cobrado", ids[0], ids[1], got, err)
+		}
+		if elapsed := time.Since(asked); elapsed < 350*time.Millisecond {
+			t.Errorf("la consulta (%q, %q) llegó en %v: quiero que la pasarela la retenga", ids[0], ids[1], elapsed)
+		}
+	}
+}
+
+// G16 (corrida payment-go): la captura que la pasarela da por fallida vuelve como cobro fallido con su motivo.
+func TestPaymentProbeLaCapturaVuelveComoCobroFallido(t *testing.T) {
+	s, gateway, _ := paymentProbe(t)
+	s.GatewayCaptureFails("ch-s", "authenticationFailed")
+	failed, err := gateway.Capture(t.Context(), "ch-s", s.GatewayIDFor("ch-s"))
+	if err != nil || failed.Status != domain.GatewayFailed || failed.FailureReason != domain.PaymentFailureReasonAuthenticationFailed {
+		t.Errorf("Capture = %+v, %v; quiero fallido por authenticationFailed", failed, err)
+	}
 }
 
 func TestPaymentProbeElAvisoQueFirmaElArnesLoAceptaElVerificadorYElFalsificadoNo(t *testing.T) {

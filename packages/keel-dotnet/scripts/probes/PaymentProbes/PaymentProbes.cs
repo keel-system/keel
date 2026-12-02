@@ -246,6 +246,24 @@ public sealed class PaymentProbes : FlowTest, IAsyncLifetime
         Assert.True(watch.ElapsedMilliseconds >= 350, $"la respuesta llegó en {watch.ElapsedMilliseconds} ms");
         await GatewayAnswersLate(GatewayCall.Capture, "ch-q", "CAPTURED", 50);
         Assert.Equal(GatewayStatus.Captured, (await Gateway.Capture("ch-q", GatewayIdFor("ch-q"), Cancel)).Status);
+        // G17 (corrida payment-go): la consulta retenida, por el id y por la referencia.
+        await GatewayAnswersLate(GatewayCall.Status, "ch-r", "CAPTURED", 400);
+        foreach (var (reference, id) in new (string?, string?)[] { (null, GatewayIdFor("ch-r")), ("ch-r", null) })
+        {
+            var asked = System.Diagnostics.Stopwatch.StartNew();
+            Assert.Equal(GatewayStatus.Captured, (await Gateway.Status(reference, id, Cancel)).Status);
+            Assert.True(asked.ElapsedMilliseconds >= 350, $"la consulta ({reference}, {id}) llegó en {asked.ElapsedMilliseconds} ms");
+        }
+    }
+
+    [Fact]
+    public async Task LaCapturaVuelveComoCobroFallido()
+    {
+        // G16 (corrida payment-go): la captura que la pasarela da por fallida, con su motivo.
+        await GatewayCaptureFails("ch-s", "authenticationFailed");
+        var failed = await Gateway.Capture("ch-s", GatewayIdFor("ch-s"), Cancel);
+        Assert.Equal(GatewayStatus.Failed, failed.Status);
+        Assert.Equal(PaymentFailureReason.AuthenticationFailed, failed.FailureReason);
     }
 
     [Fact]

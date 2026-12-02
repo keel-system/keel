@@ -231,9 +231,18 @@ ${REFUND_REFERENCE_DOC_LINES.map((line) => `    /// ${line.replace('<cobro>', '&
     protected static Task GatewayCancelFails(string reference, string reason) => PaymentGatewayHarness.CancelFails(reference, reason);
 
     /// <summary>
+    /// La captura del cobro de esa referencia vuelve como un cobro FALLIDO con un motivo del vocabulario neutro: la pasarela
+    /// contesta (no es un rechazo con su 4xx ni una acción en duda) y lo que contesta es que falló. Qué hace el servicio con
+    /// eso lo dice el diseño.
+    /// </summary>
+    protected static Task GatewayCaptureFails(string reference, string reason) => PaymentGatewayHarness.CaptureFails(reference, reason);
+
+    /// <summary>
     /// La pasarela RETIENE su respuesta a esa llamada <paramref name="delayMs"/> milisegundos y después contesta con el cobro en
     /// ese estado: lo que hace escribible un escenario en el que el aviso llega ANTES que la respuesta (envía el aviso sin
-    /// esperar a la petición). Vale para Charge, Capture y Cancel. El retardo tiene que quedar por debajo del read-timeout
+    /// esperar a la petición). Vale para Charge, Capture y Cancel, y para Status: la consulta por el id y la búsqueda por la
+    /// referencia (lo que programa GatewayReports), retenidas; así un aviso enviado a la vez que la acción se aplica con la
+    /// acción ya en vuelo si la acción se retiene más que la consulta. El retardo tiene que quedar por debajo del read-timeout
     /// del cliente de la pasarela (payments.gateway.read-timeout), o la acción quedará en duda.
     /// </summary>
     protected static Task GatewayAnswersLate(GatewayCall call, string reference, string status, int delayMs) => PaymentGatewayHarness.AnswersLate(call, reference, status, delayMs);
@@ -388,12 +397,22 @@ ${tracks
     public static Task CancelFails(string reference, string reason) =>
         StubPath(GatewayCall.Cancel, IdFor(reference), 200, GatewayObject(reference, "FAILED", DeclineFor(reason), null));
 
+    public static Task CaptureFails(string reference, string reason) =>
+        StubPath(GatewayCall.Capture, IdFor(reference), 200, GatewayObject(reference, "FAILED", DeclineFor(reason), null));
+
     public static Task AnswersLate(GatewayCall call, string reference, string status, int delayMs) => call switch
     {
         GatewayCall.Charge => Stub(GatewayCall.Charge, null, reference, 200, GatewayObject(reference, status, null, null), delayMs),
         GatewayCall.Capture or GatewayCall.Cancel => StubPath(call, IdFor(reference), 200, GatewayObject(reference, status, null, null), delayMs),
-        _ => throw new ArgumentException($"AnswersLate: {call} no devuelve el cobro; usa Charge, Capture o Cancel", nameof(call))
+        GatewayCall.Status => ReportsLate(reference, status, delayMs),
+        _ => throw new ArgumentException($"AnswersLate: {call} no devuelve el cobro; usa Charge, Capture, Cancel o Status", nameof(call))
     };
+
+    private static async Task ReportsLate(string reference, string status, int delayMs)
+    {
+        await StubPath(GatewayCall.Status, IdFor(reference), 200, GatewayObject(reference, status, null, null), delayMs);
+        await Stub(GatewayCall.Search, reference, null, 200, new JsonObject { ["data"] = new JsonArray(GatewayObject(reference, status, null, null)) }, delayMs);
+    }
 
     public static Task Captures(string reference) => StubPath(GatewayCall.Capture, IdFor(reference), 200, GatewayObject(reference, "CAPTURED", null, null));
 

@@ -93,9 +93,9 @@ En los escenarios, sin stubs a mano (la forma de la pasarela la pone el arnés, 
 `s.GatewaySavesCard(marca, últimos4, mes, año)` y `s.GatewayRequiresAuthenticationToSave()` al guardar un medio,
 y `s.GatewaySavesCardWithout("last4")` (o `"brand"`, `"expMonth"`, `"expYear"`) cuando la pasarela acepta el medio pero su resumen de tarjeta viene sin ese campo;
 `s.GatewayReportsRefunded(referencia, total)` para una consulta que da el cobro devuelto por ese total (solo sin `refund.reference`; con ella, `s.GatewayReportsRefund(referencia, devolución, desenlace, importe, devueltoAntes)` para lo que la pasarela dice de UNA devolución: `"REFUNDED"`, `"PENDING"`, `"FAILED"` o `"MISSING"`, con lo que ya había devuelto antes);
-`s.GatewayCancelFails(referencia, "authenticationFailed")` para una anulación que vuelve como cobro fallido;
+`s.GatewayCancelFails(referencia, "authenticationFailed")` para una anulación que vuelve como cobro fallido, y `s.GatewayCaptureFails(referencia, motivo)` para la captura que la pasarela contesta como fallida (no es un 4xx ni una duda; si el escenario no nombra el motivo, cualquiera del vocabulario) —no uses `gatewayStubPath` ni `gatewayObject`, que son internos—;
 `s.GatewayAnswersLate(CallCapture, referencia, "CAPTURED", retardo)` para la pasarela que retiene su respuesta mientras el
-aviso llega antes (envía el aviso sin esperar a la petición; el retardo, por debajo del read-timeout).
+aviso llega antes (el retardo, por debajo del read-timeout). En Go la acción y el aviso van juntos en `s.ExchangeAll`, que los lanza a la vez: para que el aviso se aplique con la acción YA en vuelo, retén también la consulta que dispara el aviso con `s.GatewayAnswersLate(CallStatus, referencia, "CAPTURED", retardoCorto)` (por el id y por la referencia), más corto que el de la acción —no la reprogrames con `gatewayMappingDelayed`—.
 
 ## Lo que nunca
 

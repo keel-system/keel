@@ -235,17 +235,33 @@ ${REFUND_REFERENCE_DOC_LINES.map((line) => `     * ${line.replace('<cobro>', '&l
     }
 
     /**
+     * La captura del cobro de esa referencia vuelve como un cobro FALLIDO con un motivo del vocabulario neutro: la
+     * pasarela contesta (no es un rechazo con su 4xx ni una acción en duda) y lo que contesta es que falló. Qué hace el
+     * servicio con eso lo dice el diseño.
+     */
+    protected static void gatewayCaptureFails(String reference, String reason) {
+        gatewayStubPath(GatewayCall.CAPTURE, gatewayIdFor(reference), null, 200,
+                gatewayObject(reference, "FAILED", GATEWAY_DECLINES.get(reason), null));
+    }
+
+    /**
      * La pasarela RETIENE su respuesta a esa llamada {@code delayMs} milisegundos y después contesta con el cobro en ese
      * estado: lo que hace escribible un escenario en el que el aviso llega ANTES que la respuesta (envía el aviso
-     * mientras tanto, desde otro hilo). Vale para CHARGE, CAPTURE y CANCEL. El retardo tiene que quedar por debajo del
-     * read-timeout del cliente de la pasarela (payments.gateway.read-timeout), o la acción quedará en duda.
+     * mientras tanto, desde otro hilo). Vale para CHARGE, CAPTURE y CANCEL, y para STATUS: la consulta por el id y la
+     * búsqueda por la referencia (lo que programa gatewayReports), retenidas; así un aviso enviado a la vez que la acción
+     * se aplica con la acción ya en vuelo si la acción se retiene más que la consulta. El retardo tiene que quedar por
+     * debajo del read-timeout del cliente de la pasarela (payments.gateway.read-timeout), o la acción quedará en duda.
      */
     protected static void gatewayAnswersLate(GatewayCall call, String reference, String status, int delayMs) {
         String object = gatewayObject(reference, status, null, null);
         switch (call) {
             case CHARGE -> gatewayStub(GatewayCall.CHARGE, null, reference, 200, object, delayMs);
             case CAPTURE, CANCEL -> gatewayStubPath(call, gatewayIdFor(reference), null, 200, object, delayMs);
-            default -> throw new IllegalArgumentException("gatewayAnswersLate: " + call + " no devuelve el cobro; usa CHARGE, CAPTURE o CANCEL");
+            case STATUS -> {
+                gatewayStubPath(GatewayCall.STATUS, gatewayIdFor(reference), null, 200, object, delayMs);
+                gatewayStub(GatewayCall.SEARCH, reference, null, 200, "{\\"data\\": [" + object + "]}", delayMs);
+            }
+            default -> throw new IllegalArgumentException("gatewayAnswersLate: " + call + " no devuelve el cobro; usa CHARGE, CAPTURE, CANCEL o STATUS");
         }
     }
 

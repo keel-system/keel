@@ -376,10 +376,25 @@ func (s *Scenario) GatewayCancelFails(reference, reason string) {
 	s.gatewayStubPath(CallCancel, gatewayIDFor(reference), 200, s.gatewayObject(reference, "FAILED", decline, ""))
 }
 
+// GatewayCaptureFails hace que la captura del cobro de esa referencia vuelva como un cobro FALLIDO con un motivo del
+// vocabulario neutro: la pasarela contesta (no es un rechazo con su 4xx ni una acción en duda) y lo que contesta es que
+// falló. Qué hace el servicio con eso lo dice el diseño.
+func (s *Scenario) GatewayCaptureFails(reference, reason string) {
+	s.Helper()
+	decline, err := gatewayDeclineFor(reason)
+	if err != nil {
+		s.Fatal(err)
+	}
+	s.gatewayStubPath(CallCapture, gatewayIDFor(reference), 200, s.gatewayObject(reference, "FAILED", decline, ""))
+}
+
 // GatewayAnswersLate hace que la pasarela RETENGA su respuesta a esa llamada durante delay y después conteste con el cobro
 // en ese estado: lo que hace escribible un escenario en el que el aviso llega ANTES que la respuesta (envía el aviso sin
-// esperar a la petición). Vale para CallCharge, CallCapture y CallCancel. El retardo tiene que quedar por debajo del
-// read-timeout del cliente de la pasarela (payments.gateway.read-timeout), o la acción quedará en duda.
+// esperar a la petición). Vale para CallCharge, CallCapture y CallCancel, y para CallStatus: la consulta por el id y la
+// búsqueda por la referencia (lo que programa GatewayReports), retenidas; así un aviso enviado a la vez que la acción
+// (ExchangeAll) se aplica con la acción ya en vuelo si la acción se retiene más que la consulta. El retardo tiene que
+// quedar por debajo del read-timeout del cliente de la pasarela (payments.gateway.read-timeout), o la acción quedará en
+// duda.
 func (s *Scenario) GatewayAnswersLate(call GatewayCall, reference, status string, delay time.Duration) {
 	s.Helper()
 	object := s.gatewayObject(reference, status, "", "")
@@ -391,8 +406,14 @@ func (s *Scenario) GatewayAnswersLate(call GatewayCall, reference, status string
 		route := s.gatewayRoute(call)
 		concrete := strings.ReplaceAll(strings.ReplaceAll(route.path, "(?!search)[^/]+", gatewayIDFor(reference)), "[^/]+", gatewayIDFor(reference))
 		s.gatewayMappingDelayed(route.method, concrete, "", "", 200, object, delay)
+	case CallStatus:
+		route := s.gatewayRoute(call)
+		concrete := strings.ReplaceAll(strings.ReplaceAll(route.path, "(?!search)[^/]+", gatewayIDFor(reference)), "[^/]+", gatewayIDFor(reference))
+		s.gatewayMappingDelayed(route.method, concrete, "", "", 200, object, delay)
+		search := s.gatewayRoute(CallSearch)
+		s.gatewayMappingDelayed(search.method, search.path, reference, "", 200, map[string]any{"data": []any{object}}, delay)
 	default:
-		s.Fatalf("GatewayAnswersLate: %s no devuelve el cobro; usa CallCharge, CallCapture o CallCancel", call)
+		s.Fatalf("GatewayAnswersLate: %s no devuelve el cobro; usa CallCharge, CallCapture, CallCancel o CallStatus", call)
 	}
 }
 

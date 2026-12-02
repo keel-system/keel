@@ -122,3 +122,26 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
     });
   }
 }
+
+// G16 y G17 (corrida payment-go, 2026-12-01): la captura que la pasarela da por fallida (`gatewayCaptureFails`) y la
+// consulta retenida (`gatewayAnswersLate` con la llamada de estado) en el arnés de los cuatro. Lo EJECUTAN stub-check de
+// keel-dotnet, keel-go y keel-nest (WireMock real) y test/payment-harness.test.js de keel-nest.
+const CAPTURE_FAILS_AND_LATE_STATUS = {
+  'keel-go': { harness: GATEWAY_CURRENCY['keel-go'].harness, helper: 'func (s *Scenario) GatewayCaptureFails(reference, reason string)', status: '\tcase CallStatus:' },
+  'keel-dotnet': { harness: GATEWAY_CURRENCY['keel-dotnet'].harness, helper: 'protected static Task GatewayCaptureFails(string reference, string reason)', status: 'GatewayCall.Status => ReportsLate(reference, status, delayMs)' },
+  'keel-nest': { harness: GATEWAY_CURRENCY['keel-nest'].harness, helper: 'export async function gatewayCaptureFails(reference: string, reason: string): Promise<void>', status: "if (call === 'STATUS') {" },
+  'keel-spring': { harness: GATEWAY_CURRENCY['keel-spring'].harness, helper: 'protected static void gatewayCaptureFails(String reference, String reason)', status: 'case STATUS -> {' }
+};
+
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  for (const gateway of ['stripe', 'mercadopago']) {
+    test(`${generator} (${gateway}): el arnés trae la captura fallida y la consulta retenida (G16, G17)`, () => {
+      const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'payment-checkout'));
+      const { files } = plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { paymentGateway: gateway, broker: 'rabbitmq' } });
+      const expected = CAPTURE_FAILS_AND_LATE_STATUS[generator];
+      const harness = files.find((file) => expected.harness.test(file.path));
+      assert.ok(harness.content.includes(expected.helper), `${generator}: falta gatewayCaptureFails`);
+      assert.ok(harness.content.includes(expected.status), `${generator}: gatewayAnswersLate no admite la consulta de estado`);
+    });
+  }
+}

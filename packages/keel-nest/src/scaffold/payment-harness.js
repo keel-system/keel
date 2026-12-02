@@ -47,6 +47,7 @@ const PAYMENT_HARNESS_EXPORTS = [
   'gatewayReports',
   'gatewayReportsRefunded',
   'gatewayCancelFails',
+  'gatewayCaptureFails',
   'gatewayAnswersLate',
   'gatewayCaptures',
   'gatewayCancels',
@@ -283,16 +284,31 @@ export async function gatewayCancelFails(reference: string, reason: string): Pro
 }
 
 /**
+ * La captura del cobro de esa referencia vuelve como un cobro FALLIDO con un motivo del vocabulario neutro: la pasarela
+ * contesta (no es un rechazo con su 4xx ni una acción en duda) y lo que contesta es que falló. Qué hace el servicio con
+ * eso lo dice el diseño.
+ */
+export async function gatewayCaptureFails(reference: string, reason: string): Promise<void> {
+  await gatewayStubPath('CAPTURE', gatewayIdFor(reference), 200, gatewayObject(reference, 'FAILED', GATEWAY_DECLINES[reason] ?? null, null));
+}
+
+/**
  * La pasarela RETIENE su respuesta a esa llamada \`delayMs\` milisegundos y después contesta con el cobro en ese estado:
  * lo que hace escribible un escenario en el que el aviso llega ANTES que la respuesta (envía el aviso mientras tanto,
- * sin esperar a la petición). Vale para CHARGE, CAPTURE y CANCEL. El retardo tiene que quedar por debajo del
+ * sin esperar a la petición). Vale para CHARGE, CAPTURE y CANCEL, y para STATUS: la consulta por el id y la búsqueda
+ * por la referencia (lo que programa gatewayReports), retenidas; así un aviso enviado a la vez que la acción se aplica
+ * con la acción ya en vuelo si la acción se retiene más que la consulta. El retardo tiene que quedar por debajo del
  * read-timeout del cliente de la pasarela (payments.gateway.read-timeout), o la acción quedará en duda.
  */
 export async function gatewayAnswersLate(call: GatewayCall, reference: string, status: string, delayMs: number): Promise<void> {
   const object = gatewayObject(reference, status, null, null);
   if (call === 'CHARGE') return gatewayStub('CHARGE', null, reference, 200, object, delayMs);
   if (call === 'CAPTURE' || call === 'CANCEL') return gatewayStubPath(call, gatewayIdFor(reference), 200, object, delayMs);
-  throw new Error(\`gatewayAnswersLate: \${call} no devuelve el cobro; usa CHARGE, CAPTURE o CANCEL\`);
+  if (call === 'STATUS') {
+    await gatewayStubPath('STATUS', gatewayIdFor(reference), 200, object, delayMs);
+    return gatewayStub('SEARCH', reference, null, 200, { data: [object] }, delayMs);
+  }
+  throw new Error(\`gatewayAnswersLate: \${call} no devuelve el cobro; usa CHARGE, CAPTURE, CANCEL o STATUS\`);
 }
 
 /** La pasarela captura el cobro de esa referencia en el acto. */

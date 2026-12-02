@@ -223,6 +223,16 @@ try {
     await harness.gatewayCancelFails('pay-9', 'authenticationFailed');
     const cancelFailed = await gatewayAdapter.voidAuthorization('pay-9', harness.gatewayIdFor('pay-9'));
     step(`${gateway}: la anulación vuelve como cobro fallido con su motivo`, cancelFailed.status === 'FAILED' && cancelFailed.failureReason === 'authenticationFailed', `${cancelFailed.status} ${cancelFailed.failureReason}`);
+    // G16 y G17 (corrida payment-go): la captura dada por fallida y la consulta retenida.
+    await harness.gatewayCaptureFails('pay-12', 'authenticationFailed');
+    const captureFailed = await gatewayAdapter.capture('pay-12', harness.gatewayIdFor('pay-12'));
+    step(`${gateway}: la captura vuelve como cobro fallido con su motivo`, captureFailed.status === 'FAILED' && captureFailed.failureReason === 'authenticationFailed', `${captureFailed.status} ${captureFailed.failureReason}`);
+    await harness.gatewayAnswersLate(harness.GatewayCall.STATUS, 'pay-13', 'CAPTURED', 400);
+    for (const id of [harness.gatewayIdFor('pay-13'), null]) {
+      const asked = Date.now();
+      const reported = await gatewayAdapter.status('pay-13', id);
+      step(`${gateway}: la consulta ${id ? 'por el id' : 'por la referencia'} se retiene y después contesta`, reported.status === 'CAPTURED' && Date.now() - asked >= 350, `${reported.status} en ${Date.now() - asked} ms`);
+    }
     await harness.gatewayAnswersLate(harness.GatewayCall.CHARGE, 'pay-10', 'AUTHORIZED', 400);
     const started = Date.now();
     const late = await gatewayAdapter.authorize(charge('pay-10'));
