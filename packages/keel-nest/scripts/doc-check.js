@@ -54,6 +54,7 @@ import { INVARIANT_SABOTAGE_SPECS, isInvariantSabotage, invariantBlock, invarian
 import { finderBlock } from './lib/finder-probes.js';
 import { rankBlock, inverseBlock } from './lib/rank-inverse-probes.js';
 import { FINDER_DESIGNS, SEARCH_DESIGNS } from '../../keel-core/test/helpers/finder-designs.js';
+import { OPTIONAL_VO_DESIGNS } from '../../keel-core/test/helpers/optional-vo-designs.js';
 import { SEARCH_SABOTAGE_SPECS, isSearchSabotage, searchBlock, searchCases, searchSabotageVerdict } from './lib/search-probes.js';
 import { adapterArgs, storeBlocks, storePreamble } from './lib/document-store-probes.js';
 import { PURGE_TIMER_SABOTAGES, TIMER_SABOTAGES, isPurgeTimerSabotage, isTimerSabotage, purgeTimerBlock, purgeTimerSabotageVerdict, timerBlock, timerPreamble, timerProbePatch, timerSabotage, timerSabotageVerdict } from './lib/timer-probes.js';
@@ -216,6 +217,8 @@ const SUBJECTS = [
   ...BATCH_KEY_DESIGNS.filter((design) => design.name.endsWith('-mongo')).map((design) => ({ name: design.from, label: design.name, withoutLayers: [], mutate: design.mutate })),
   // La guarda del agregado sobre documentos (DSL 2.31, IC-1 a IC-11 y CP-1 a CP-5): el MISMO diseño que mide keel-spring.
   ...ENTITY_CHECK_DESIGNS.filter((design) => design.name.endsWith('-mongo')).map((design) => ({ name: design.from, label: design.name, withoutLayers: [], mutate: design.mutate })),
+  // Un value object con campos opcionales: el MISMO diseño que miden keel-dotnet y keel-go.
+  ...OPTIONAL_VO_DESIGNS.filter((design) => design.name.includes('-mongo-')).map((design) => ({ name: design.from, label: design.name, withoutLayers: [], mutate: design.mutate })),
   // La búsqueda de 2.32 sobre documentos (FS-* y SO-*): el MISMO diseño que mide keel-spring.
   ...SEARCH_DESIGNS.filter((design) => design.name.endsWith('-mongo')).map((design) => ({ name: design.from, label: design.name, withoutLayers: [], mutate: design.mutate })),
   ...HISTORY_DESIGNS.filter((design) => design.name.endsWith('-mongo')).map((design) => ({

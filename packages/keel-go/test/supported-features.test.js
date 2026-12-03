@@ -215,16 +215,25 @@ test('la telemetría se rechaza en vez de estamparse sin efecto', () => {
   assert.deepEqual(checkSupportedStack({ telemetry: 'otel' }).errors, []);
 });
 
-test('la persistencia rechaza, con su motivo, el value object persistido con otro dentro o con un campo opcional', () => {
+test('la persistencia rechaza, con su motivo, el value object persistido con otro o una lista dentro, y el opcional que solo tiene opcionales', () => {
   const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'product-catalog'));
   const types = layers.domain.types;
   const nested = structuredClone(layers);
   nested.domain.types.Price = { description: 'Precio con su origen.', fields: { money: { type: 'Money', required: true }, source: { type: 'string', required: true } } };
   nested.domain.entities.Product.fields.price.type = 'Price';
   assert.match(checkSupportedFeatures(manifest, nested).errors.join('\n'), /Product\.price guarda Price, que lleva otro value object \(money\).*sin red/);
+  const listed = structuredClone(layers);
+  listed.domain.types.Money.fields.notes = { type: 'string', list: true };
+  assert.match(checkSupportedFeatures(manifest, listed).errors.join('\n'), /Product\.price guarda Money, que lleva una lista \(notes\).*sin red/);
+  // Un campo opcional se admite (optional-vo-designs.js lo mide en db-check y doc-check)…
   const optional = structuredClone(layers);
   optional.domain.types.Money.fields.currency.required = false;
-  assert.match(checkSupportedFeatures(manifest, optional).errors.join('\n'), /Product\.price guarda Money, que lleva un campo opcional \(currency\)/);
+  assert.deepEqual(checkSupportedFeatures(manifest, optional).errors, []);
+  // … y también todos, si el value object es obligatorio. Opcional, «no hay» y «está vacío» serían la misma fila.
+  optional.domain.types.Money.fields.amount.required = false;
+  assert.deepEqual(checkSupportedFeatures(manifest, optional).errors, []);
+  optional.domain.entities.Product.fields.price.required = false;
+  assert.match(checkSupportedFeatures(manifest, optional).errors.join('\n'), /Product\.price es un Money opcional sin ningún campo obligatorio/);
   assert.ok(types.Money, 'la fixture sigue declarando Money');
   assert.deepEqual(checkSupportedFeatures(manifest, layers).errors, []);
 });

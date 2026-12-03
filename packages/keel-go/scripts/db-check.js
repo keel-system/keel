@@ -40,6 +40,7 @@ import { baselineOf, goSchema } from '../test/helpers/schema.js';
 import { probeFile } from './lib/db-probes.js';
 import { FINDER_DESIGNS } from '../../keel-core/test/helpers/finder-designs.js';
 import { CHILD_CONDITIONAL_DESIGNS } from '../../keel-core/test/helpers/child-conditional-designs.js';
+import { OPTIONAL_VO_DESIGNS } from '../../keel-core/test/helpers/optional-vo-designs.js';
 import { DB_SABOTAGES, applyDbSabotage } from '../test/helpers/db-sabotages.js';
 import { DRAIN_SABOTAGES, PURGE_TIMER_SABOTAGES, TIMER_SABOTAGES, drainBreaksCovered, isDrainSabotage, isPurgeTimerSabotage, isTimerSabotage, purgeTimerBreaksCovered, purgeTimerProbeFile, timerBreaksCovered, timerProbeFile, timerProbePatch, timerSabotageBreaks } from './lib/timer-probes.js';
 import { RELAY_WAKE_SABOTAGES } from './lib/relay-wake-probes.js';
@@ -176,7 +177,10 @@ try {
     ...UNCOVERED_BRANCHES.filter((design) => SEARCH_SUBJECTS.relational.includes(design.name) && (!only || only.split(',').includes(design.name))).map((design) => ({ name: design.name, from: design.from, mutate: (layers, manifest) => design.mutate(manifest, layers) })),
     // El relevo de un índice condicionado sobre una HIJA (G12, keel-core/test/helpers/child-conditional-designs.js): el MISMO
     // sujeto que miden keel-nest y keel-dotnet.
-    ...UNCOVERED_BRANCHES.filter((design) => CHILD_CONDITIONAL_DESIGNS.some((child) => child.name === design.name) && (!only || only.split(',').includes(design.name))).map((design) => ({ name: design.name, from: design.from, mutate: (layers, manifest) => design.mutate(manifest, layers) }))
+    ...UNCOVERED_BRANCHES.filter((design) => CHILD_CONDITIONAL_DESIGNS.some((child) => child.name === design.name) && (!only || only.split(',').includes(design.name))).map((design) => ({ name: design.name, from: design.from, mutate: (layers, manifest) => design.mutate(manifest, layers) })),
+    // Un value object con campos opcionales (keel-core/test/helpers/optional-vo-designs.js): el MISMO sujeto que miden
+    // keel-nest y keel-dotnet.
+    ...UNCOVERED_BRANCHES.filter((design) => OPTIONAL_VO_DESIGNS.some((vo) => vo.name === design.name) && !design.name.includes('-mongo-') && (!only || only.split(',').includes(design.name))).map((design) => ({ name: design.name, from: design.from, mutate: (layers, manifest) => design.mutate(manifest, layers) }))
   ]
     .filter((subject) => only || !isReadScopeSabotage(sabotage) || READ_SCOPE_SUBJECTS.relational.includes(subject.name))
     .filter((subject) => only || !isLifecycleSabotage(sabotage) || LIFECYCLE_SUBJECTS.relational.includes(subject.name))

@@ -127,7 +127,7 @@ const SUBJECTS = [
     }
   },
   // `optimisticLocking: declared` sobre documentos: la versión que declara el dominio (el MISMO parche que compila cs-check).
-  ...UNCOVERED_BRANCHES.filter((branch) => ['mailer-mongo-lock', 'jobs-mongo-finder', 'mailer-mongo-author', 'catalog-conditional-mongo', ...READ_SCOPE_SUBJECTS.document, ...LIFECYCLE_SUBJECTS.document, ...HISTORY_SUBJECTS.document, ...BATCH_SUBJECTS.document, ...BATCH_JOB_SUBJECTS.document, ...BATCH_KEY_SUBJECTS.document, 'catalog-invariants-mongo', 'catalog-search-mongo'].includes(branch.name)).map((branch) => ({
+  ...UNCOVERED_BRANCHES.filter((branch) => ['mailer-mongo-lock', 'jobs-mongo-finder', 'mailer-mongo-author', 'catalog-conditional-mongo', ...READ_SCOPE_SUBJECTS.document, ...LIFECYCLE_SUBJECTS.document, ...HISTORY_SUBJECTS.document, ...BATCH_SUBJECTS.document, ...BATCH_JOB_SUBJECTS.document, ...BATCH_KEY_SUBJECTS.document, 'catalog-invariants-mongo', 'catalog-search-mongo', 'mailer-mongo-optional-vo'].includes(branch.name)).map((branch) => ({
     name: branch.name,
     from: branch.from,
     mutate: (manifest, layers) => branch.mutate(manifest, layers, branch.name),

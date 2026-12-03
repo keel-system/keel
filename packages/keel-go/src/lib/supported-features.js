@@ -138,8 +138,9 @@ function authorshipErrors(layers) {
  * Las formas del dominio que el adaptador relacional no persiste, con su motivo: ninguna fixture con persistencia las
  * declara, así que su mapeo no lo mediría ninguna red (keel-dotnet las deja como TODO del agente; aquí no compilaría).
  * Son la relación interna a-uno SIN vuelta (la FK la pondría la dueña sobre la hija), la many-to-many dentro del
- * agregado y el value object persistido con otro value object dentro o con un campo opcional. Se leen del MODELO, que
- * es quien sabe qué relación es interna.
+ * agregado y el value object persistido con otro value object o una lista dentro. Y el value object OPCIONAL con todos sus
+ * campos opcionales, por otro motivo: con todas las columnas a nulo, «no hay» y «está vacío» son la misma fila. Se leen del
+ * MODELO, que es quien sabe qué relación es interna.
  */
 function unmeasuredShapes(manifest, layers) {
   let model;
@@ -160,9 +161,12 @@ function unmeasuredShapes(manifest, layers) {
       } else if (member.kind === 'vo' || (member.kind === 'elementCollection' && member.element.kind === 'vo')) {
         const vo = model.valueObjects.find((candidate) => candidate.name === member.field.namedType);
         for (const sub of vo?.fields ?? []) {
-          if (sub.kind === 'composite' || !sub.required) {
-            errors.push(`persistence: ${entity.name}.${member.name} guarda ${vo.name}, que lleva ${sub.kind === 'composite' ? 'otro value object' : 'un campo opcional'} (${sub.name}); keel-go no lo aplana (${why}).`);
+          if (sub.kind === 'composite' || sub.list) {
+            errors.push(`persistence: ${entity.name}.${member.name} guarda ${vo.name}, que lleva ${sub.kind === 'composite' ? 'otro value object' : 'una lista'} (${sub.name}); keel-go no lo aplana (${why}).`);
           }
+        }
+        if (member.kind === 'vo' && !member.field.required && vo && !vo.fields.some((sub) => sub.required)) {
+          errors.push(`persistence: ${entity.name}.${member.name} es un ${vo.name} opcional sin ningún campo obligatorio; guardado en columnas, «no hay» y «está vacío» serían la misma fila: haz obligatorio ${member.name} o uno de los campos de ${vo.name}.`);
         }
       }
     }

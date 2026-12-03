@@ -8,6 +8,13 @@ const file = (name) => new RegExp(`${STORE}${name}$`);
 const REPOSITORY = new RegExp(`${STORE}\\w+_repository\\.go$`);
 
 export const DOC_SABOTAGES = {
+  // Un subcampo opcional de un value object que no hay se guarda VACÍO y no a nulo, con --only=mailer-mongo-optional-vo.
+  'vo-optional-empty': {
+    files: /\/documents\.go$/,
+    from: '{Key: "name", Value: orNull(v.Name(), func(v string) any { return v })},\n\t\t{Key: "reply_to"',
+    to: '{Key: "name", Value: func() any {\n\t\t\tif name := v.Name(); name != nil {\n\t\t\t\treturn *name\n\t\t\t}\n\t\t\treturn ""\n\t\t}()},\n\t\t{Key: "reply_to"',
+    expect: /^TestMailProfile_(RoundTrip|SaveMergesChildrenAndLists)$/
+  },
   // El reclamo (cola y guarda) cambia el estado sin subir la versión: una copia leída antes lo pisa (GV-1).
   'claim-no-version': {
     files: /_repository\.go$/,

@@ -33,6 +33,7 @@
 import fs from 'node:fs';
 import { CONDITIONAL_WRITE_DESIGNS } from '../../keel-core/test/helpers/conditional-write-designs.js';
 import { CHILD_CONDITIONAL_DESIGNS } from '../../keel-core/test/helpers/child-conditional-designs.js';
+import { OPTIONAL_VO_DESIGNS } from '../../keel-core/test/helpers/optional-vo-designs.js';
 import { conditionalWriteBlock } from './lib/conditional-probes.js';
 import { READ_SCOPE_SABOTAGE_SPECS, isReadScopeSabotage, readScopeBlock, readScopeCases, readScopeSabotageVerdict } from './lib/read-scope-probes.js';
 import { READ_SCOPE_DESIGNS } from '../../keel-core/test/helpers/read-scope-designs.js';
@@ -207,7 +208,7 @@ const only = args.find((arg) => arg.startsWith('--database='))?.split('=')[1] ??
 const onlySubject = args.find((arg) => arg.startsWith('--subject='))?.split('=')[1] ?? null;
 const ENGINES = (only ? [only] : ['postgresql', 'mysql']).filter((engine) => DATABASES[engine]);
 // Las formas del esquema que cubre cada sujeto (ver la cabecera).
-const SUBJECTS = ['product-catalog', 'job-dispatch', 'job-dispatch-cycles', 'payout-runs', 'notification-mailer', 'catalog-extended', 'stock-reservation', 'product-catalog-finder', 'product-catalog-authorship', 'mailer-author', 'shop-api', 'catalog-conditional', 'verification-codes', 'vault-scoped', 'shop-scoped', 'cards-logical', 'codes-anonymize', 'codes-delete', 'vault-logical-scoped', 'cards-history', 'cards-history-anonymize', 'vault-history-scoped', 'catalog-batch', 'catalog-batch-atomic', 'catalog-batch-async', 'catalog-batch-keyed', 'catalog-batch-atomic-keyed', 'catalog-invariants', 'catalog-search', 'payment-checkout', 'mailer-child-conditional'];
+const SUBJECTS = ['product-catalog', 'job-dispatch', 'job-dispatch-cycles', 'payout-runs', 'notification-mailer', 'catalog-extended', 'stock-reservation', 'product-catalog-finder', 'product-catalog-authorship', 'mailer-author', 'shop-api', 'catalog-conditional', 'verification-codes', 'vault-scoped', 'shop-scoped', 'cards-logical', 'codes-anonymize', 'codes-delete', 'vault-logical-scoped', 'cards-history', 'cards-history-anonymize', 'vault-history-scoped', 'catalog-batch', 'catalog-batch-atomic', 'catalog-batch-async', 'catalog-batch-keyed', 'catalog-batch-atomic-keyed', 'catalog-invariants', 'catalog-search', 'payment-checkout', 'mailer-child-conditional', 'mailer-optional-vo'];
 // Los sujetos DERIVADOS, por nombre: los finders de las búsquedas (DSL 2.22) en la forma de lista con un subcampo de value
 // object, el MISMO diseño que mide keel-dotnet (keel-core/test/helpers/finder-designs.js); y la autoría, que ninguna
 // fixture relacional declara: por política sobre product-catalog y DECLARADA sobre notification-mailer (raíz e hija),
@@ -240,7 +241,9 @@ const DERIVED = {
   // La búsqueda de 2.32 (FS-* y SO-*): el MISMO diseño relacional que mide keel-spring.
   ...Object.fromEntries(SEARCH_DESIGNS.filter((design) => !design.name.endsWith('-mongo')).map((design) => [design.name, design])),
   // El relevo de un índice condicionado sobre una HIJA (corrida payment-nest, 2026-11-27).
-  ...Object.fromEntries(CHILD_CONDITIONAL_DESIGNS.map((design) => [design.name, design]))
+  ...Object.fromEntries(CHILD_CONDITIONAL_DESIGNS.map((design) => [design.name, design])),
+  // Un value object con campos opcionales: el MISMO diseño que miden keel-dotnet y keel-go.
+  ...Object.fromEntries(OPTIONAL_VO_DESIGNS.filter((design) => design.name === 'mailer-optional-vo').map((design) => [design.name, design]))
 };
 const results = [];
 
@@ -574,7 +577,7 @@ function rootBlock(model, engine, root, index, ctx) {
       raw.push(`  check('${name}.${member.name}: el motor guarda el decimal con su escala', String(row?.['${member.field.columns.name}']) === original.${member.name}?.toString(), row?.['${member.field.columns.name}']);`);
     } else if (member.kind === 'vo') {
       for (const sub of member.subs.filter((s) => s.sub.base === 'decimal')) {
-        raw.push(`  check('${name}.${member.name}.${sub.voAccessor}: el motor guarda el decimal con su escala', String(row?.['${sub.column}']) === original.${member.name}?.${sub.voAccessor}?.toString(), row?.['${sub.column}']);`);
+        raw.push(`  check('${name}.${member.name}.${sub.voAccessor}: el motor guarda el decimal con su escala', String(row?.['${sub.column}'] ?? null) === String(original.${member.name}?.${sub.voAccessor} ?? null), row?.['${sub.column}']);`);
       }
     }
   }

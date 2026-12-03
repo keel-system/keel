@@ -29,8 +29,11 @@ Lo que cambió al ejecutarlo:
   llega el error del diseño y no el del motor; lo dice el script.
 - El diseño notifications tiene un solo reclamo que cambia el estado (la guarda).
 
-Queda fuera: abrir en keel-go el value object con un campo opcional (un diseño real ya lo pide) y regenerar
-notifications-spring con `build --refresh` para que reciba G20.
+Queda fuera: regenerar notifications-spring con `build --refresh` para que reciba G20.
+
+Abierto después, el 2026-12-03: keel-go ya genera el value object persistido con campos opcionales, así que admite este
+diseño (`keel-go check`: «Factible, sin avisos»). Salió G24: dos value objects obligatorios en una entidad no compilaban.
+Lo emitido desde notifications pasa `go build` y `go vet`; no se ha hecho ninguna corrida con él.
 
 ## Context
 

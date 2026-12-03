@@ -24,8 +24,8 @@ const designs = [
   ...relational.map((name) => ({ name, from: name, mutate: null })),
   ...FINDER_DESIGNS.filter((design) => relational.includes(design.from)),
   ...AUTHORSHIP_DESIGNS.filter((design) => relational.includes(design.from)).map((design) => ({ ...design, mutate: (layers, manifest) => design.mutate(manifest, layers) })),
-  // La escritura condicional (DSL 2.25): las siluetas relacionales que mide db-check.
-  ...UNCOVERED_BRANCHES.filter((design) => ['catalog-conditional', 'shop-conditional'].includes(design.name)).map((design) => ({ ...design, mutate: (layers, manifest) => design.mutate(manifest, layers) })),
+  // La escritura condicional (DSL 2.25) y el value object con campos opcionales: las siluetas relacionales que mide db-check.
+  ...UNCOVERED_BRANCHES.filter((design) => ['catalog-conditional', 'shop-conditional', 'mailer-optional-vo'].includes(design.name)).map((design) => ({ ...design, mutate: (layers, manifest) => design.mutate(manifest, layers) })),
   // El relevo de un índice condicionado sobre una hija (G12): el sujeto de `--sabotage=child-relief`.
   ...UNCOVERED_BRANCHES.filter((design) => design.name === 'mailer-child-conditional').map((design) => ({ ...design, mutate: (layers, manifest) => design.mutate(manifest, layers) }))
 ];

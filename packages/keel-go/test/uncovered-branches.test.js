@@ -116,6 +116,23 @@ for (const [name, store] of [['catalog-conditional', 'postgres'], ['catalog-cond
   });
 }
 
+// Un value object persistido con campos opcionales (diseño notifications v0.4.0 de keel-registry, 2026-12-03). El mapeo lo
+// ejecutan db-check y doc-check; aquí, lo que se puede leer.
+test('mailer-optional-vo: las columnas opcionales admiten nulo, la presencia la da el obligatorio y cada value object se lee en su variable', () => {
+  const files = emitted('mailer-optional-vo');
+  const baseline = files.find((file) => /migrations\/.*\.sql$/.test(file.path) && file.content.includes('CREATE TABLE mail_profiles')).content;
+  const table = baseline.slice(baseline.indexOf('CREATE TABLE mail_profiles'));
+  assert.match(table, /sender_address [^,\n]*NOT NULL/);
+  for (const column of ['sender_name', 'sender_reply_to', 'sender_kind', 'backup_address', 'backup_name']) {
+    assert.doesNotMatch(table, new RegExp(`\\b${column} [^\\n]*NOT NULL`), column);
+  }
+  const adapter = content(files, 'internal/infrastructure/postgres/mail_profile_repository.go');
+  assert.match(adapter, /if col19\.Valid \{/, 'la presencia de backup no la da solo su dirección');
+  // G24: dos value objects OBLIGATORIOS de una entidad se leen en el mismo ámbito; con `v, err :=` en los dos, Go no compila.
+  assert.match(adapter, /\tsenderValue, err := domain\.NewMailIdentity\(/);
+  assert.match(adapter, /\treturnPathValue, err := domain\.NewMailIdentity\(/);
+});
+
 // Cada parche es un diseño VÁLIDO: uno que la validación rechaza no llegaría nunca a build.
 for (const { name, from, mutate } of UNCOVERED_BRANCHES) {
   test(`${name}: es un diseño válido, y entra en la frontera`, () => {

@@ -344,7 +344,11 @@ function sampleExpr(model, field, ctx, n) {
   if (field.kind === 'enum') return `domain.${enumConstant(field.namedType, chosenEnumValue(model, field).literal)}`;
   if (field.kind === 'composite') {
     const vo = model.valueObjects.find((candidate) => candidate.name === field.namedType);
+    // Los opcionales, alternos: un value object con ellos llenos y el siguiente con ellos vacíos (la misma regla que
+    // keel-nest y keel-dotnet).
+    const blank = blankOptionals(ctx);
     const args = vo.fields.map((sub) => {
+      if (blank && isOptionalField(sub) && sub.kind !== 'composite') return 'nil';
       const value = sub.list ? listExpr(model, sub, ctx, n) : sampleExpr(model, sub, ctx, n);
       return sub.list || !isOptionalField(sub) ? value : `ptr(${value})`;
     });
@@ -402,6 +406,12 @@ function listExpr(model, field, ctx, n) {
   const element = { ...field, list: false, goType: field.goType.replace(/^\[\]/, '') };
   const type = element.kind === 'enum' || element.kind === 'composite' ? `domain.${element.goType}` : element.goType;
   return `[]${type}{${sampleExpr(model, element, ctx, `2*(${n})+1`)}, ${sampleExpr(model, element, ctx, `2*(${n})`)}}`;
+}
+
+/** Si ESTA muestra de un value object va con sus opcionales vacíos: una sí y otra no. */
+function blankOptionals(ctx) {
+  ctx.valueObjects = (ctx.valueObjects ?? 0) + 1;
+  return ctx.valueObjects % 2 === 0;
 }
 
 function isOptionalField(field) {

@@ -39,7 +39,7 @@ import {
 import { SYSTEM_ACTOR } from '@keel-system/keel-core/gen/relational';
 import { listsUnscoped, repositoryRoots, resolvedByOf, usesPersistence, usesRelational } from '@keel-system/keel-core/gen/features';
 import { readScopePortMethods, readScopeRelationalMethods } from './read-scope.js';
-import { enumConstant, goExported } from '../lib/go-projection.js';
+import { enumConstant, goExported, goUnexported } from '../lib/go-projection.js';
 import { alignRows, goString } from '../lib/go-source.js';
 import { sqlDialect, storeDir } from '../lib/relational-engine.js';
 import { isDeclaredLockVersion } from './entities.js';
@@ -92,6 +92,7 @@ export function generate(model) {
   for (const file of files) {
     for (const match of file.content.matchAll(/\bparse(\w+)Column\(|\b(\w+)Column\(/g)) uses.add(`enum:${goExported(match[1] ?? match[2])}`);
   }
+  if (files.some((file) => file.content.includes('nullable(part('))) uses.add('part');
   files.push({ path: `${store.dir}/values.go`, content: packageFile(model, store, { imports: [...ADAPTER_IMPORTS, 'strconv'], body: valuesBody(model, uses, roots) }) });
   return files;
 }
@@ -590,21 +591,47 @@ function rankFunc(enumName) {
   return `${enumName[0].toLowerCase()}${enumName.slice(1)}Rank`;
 }
 
-/** Las columnas aplanadas de un value object: se leen por separado y se construyen con su constructor. */
+/**
+ * Lo que se escribe de un subcampo de un value object opcional. El subcampo también opcional que además se convierte va
+ * con `part` y no con un cierre dentro de otro: gofmt parte en líneas el que pasa de 100 caracteres, según los nombres.
+ */
+function optionalVoWrite(vo, method, sub, nilable) {
+  const accessor = goExported(sub.voAccessor);
+  if (nilable && !codec(sub.sub).direct) return writeValue(sub.sub, `part(e.${method}(), domain.${vo.name}.${accessor})`, true);
+  return `nullable(e.${method}(), func(v domain.${vo.name}) any { return ${writeValue(sub.sub, `v.${accessor}()`, nilable)} })`;
+}
+
+/**
+ * Las columnas aplanadas de un value object: se leen por separado y se construyen con su constructor. Un subcampo opcional
+ * viaja como puntero y su columna admite nulo. Un value object OPCIONAL está presente si lo está alguno de sus subcampos
+ * obligatorios (sin ninguno no se distingue «no hay» de «vacío»: lo rechaza la frontera).
+ */
 function voColumns(model, member, counter) {
   const vo = member.vo;
   const optional = !member.field.required;
   const method = goExported(member.name);
   const subs = member.subs.map((sub) => {
     if (sub.subKind === 'composite' || !sub.sub.columns) throw new Error(`${vo.name}.${sub.voAccessor}: keel-go no persiste un value object anidado (lo rechaza la frontera)`);
-    if (!sub.sub.required) throw new Error(`${vo.name}.${sub.voAccessor}: keel-go no persiste un campo opcional dentro de un value object`);
     return sub;
   });
-  const temps = subs.map((sub) => ({ sub, tmp: `col${counter.next++}`, codec: codec(sub.sub) }));
-  const decls = temps.map(({ sub, tmp, codec: c }) => [tmp, optional ? nullScanOf(sub.sub, c) : c.direct ? sub.sub.goType : c.scan]);
+  if (optional && !subs.some((sub) => sub.sub.required)) throw new Error(`${vo.name}: keel-go no persiste un value object opcional sin ningún campo obligatorio (lo rechaza la frontera)`);
+  const temps = subs.map((sub) => ({ sub, tmp: `col${counter.next++}`, codec: codec(sub.sub), nilable: !sub.sub.required }));
+  const decls = temps.map(({ sub, tmp, codec: c, nilable }) => {
+    if (nilable) return [tmp, c.direct ? `*${sub.sub.goType}` : c.nullScan];
+    return [tmp, optional ? nullScanOf(sub.sub, c) : c.direct ? sub.sub.goType : c.scan];
+  });
   // Lo que se pasa al constructor, ya convertido desde lo leído.
   const prep = [];
-  const args = temps.map(({ sub, tmp, codec: c }) => {
+  const args = temps.map(({ sub, tmp, codec: c, nilable }) => {
+    if (nilable) {
+      if (c.direct) return tmp;
+      const local = `${tmp}Value`;
+      const type = sub.sub.kind === 'enum' ? `domain.${sub.sub.goType}` : sub.sub.goType;
+      const inner = `${tmp}${c.nullValue}`;
+      const read = c.parse ? `v, err := ${c.parse(inner)}\n\tif err != nil {\n\t\treturn fmt.Errorf("${sub.column}: %w", err)\n\t}` : `v := ${c.convert(inner)}`;
+      prep.push(`var ${local} *${type}\nif ${tmp}.Valid {\n\t${read}\n\t${local} = &v\n}`);
+      return local;
+    }
     const raw = optional ? `${tmp}${c.direct ? directNullValue(sub.sub) : c.nullValue}` : tmp;
     if (c.direct) return raw;
     if (c.convert) return c.convert(raw);
@@ -612,16 +639,18 @@ function voColumns(model, member, counter) {
     prep.push(`${local}, err := ${c.parse(raw)}\nif err != nil {\n\treturn fmt.Errorf("${sub.column}: %w", err)\n}`);
     return local;
   });
-  const build = `v, err := domain.New${vo.name}(${args.join(', ')})\nif err != nil {\n\treturn fmt.Errorf("${member.subs.map((s) => s.column).join(', ')}: %w", err)\n}`;
+  // Con su nombre y no `v`: dos value objects obligatorios de una entidad se leen en el mismo ámbito (G24).
+  const built = optional ? 'v' : `${goUnexported(member.name)}Value`;
+  const build = `${built}, err := domain.New${vo.name}(${args.join(', ')})\nif err != nil {\n\treturn fmt.Errorf("${member.subs.map((s) => s.column).join(', ')}: %w", err)\n}`;
   const after = optional
-    ? [`if ${temps.map(({ tmp }) => `${tmp}.Valid`).join(' || ')} {\n${indent([...prep, build, `state.${method} = &v`].join('\n'))}\n}`]
-    : [...prep, build, `state.${method} = v`];
-  const columns = temps.map(({ sub, tmp }, index) => ({
+    ? [`if ${temps.filter(({ nilable }) => !nilable).map(({ tmp }) => `${tmp}.Valid`).join(' || ')} {\n${indent([...prep, build, `state.${method} = &v`].join('\n'))}\n}`]
+    : [...prep, build, `state.${method} = ${built}`];
+  const columns = temps.map(({ sub, tmp, nilable }, index) => ({
     column: sq(model, sub.column),
     read: { decls: [decls[index]], dest: `&${tmp}`, after: index === temps.length - 1 ? after : [] },
     write: optional
-      ? `nullable(e.${method}(), func(v domain.${vo.name}) any { return ${writeValue(sub.sub, `v.${goExported(sub.voAccessor)}()`, false)} })`
-      : writeValue(sub.sub, `e.${method}().${goExported(sub.voAccessor)}()`, false)
+      ? optionalVoWrite(vo, method, sub, nilable)
+      : writeValue(sub.sub, `e.${method}().${goExported(sub.voAccessor)}()`, nilable)
   }));
   return columns;
 }
@@ -659,7 +688,7 @@ function listModel(model, entity, member) {
     };
     const columns = voColumns(model, fakeMember, counter).map((column) => ({
       ...column,
-      read: { ...column.read, after: column.read.after.map((line) => line.replace(`state.${method} = v`, 'value = v')) },
+      read: { ...column.read, after: column.read.after.map((line) => line.replace(`state.${method} = `, 'value = ')) },
       write: column.write.replace(`e.${method}()`, 'item')
     }));
     return { ...table, method, columns, element: `domain.${vo.name}` };
@@ -1395,6 +1424,15 @@ func orderBy(sort []domain.SortOrder, columns map[string]string, idProperty, idC
 	return strings.Join(terms, ", "), nil
 }`
   ];
+  if (uses.has('part')) {
+    blocks.push(`// part es un campo opcional de un value object opcional: nil si falta cualquiera de los dos.
+func part[T, U any](value *T, field func(T) *U) *U {
+	if value == nil {
+		return nil
+	}
+	return field(*value)
+}`);
+  }
   if (uses.has('inList')) {
     blocks.push(`// inList es la lista de parámetros de un IN de MySQL, que no tiene arrays: un «?» por valor, y los valores como
 // argumentos. Nunca está vacía: quien la pide comprueba antes que hay algún valor.

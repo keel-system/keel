@@ -305,7 +305,9 @@ const DERIVED = {
   ...uncoveredBranch('catalog-search'),
   // El relevo de un índice condicionado sobre una HIJA (corrida payment-dotnet, 2026-11-30, G12): el MISMO diseño que mide
   // keel-nest (keel-core/test/helpers/child-conditional-designs.js).
-  ...Object.assign({}, ...CHILD_CONDITIONAL_DESIGNS.map((design) => uncoveredBranch(design.name)))
+  ...Object.assign({}, ...CHILD_CONDITIONAL_DESIGNS.map((design) => uncoveredBranch(design.name))),
+  // Un value object con campos opcionales (keel-core/test/helpers/optional-vo-designs.js): el MISMO que mide keel-go.
+  ...uncoveredBranch('mailer-optional-vo')
 };
 
 function uncoveredBranch(name) {

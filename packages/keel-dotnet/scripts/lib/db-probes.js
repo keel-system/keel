@@ -235,7 +235,12 @@ export function sampleValue(model, field, ctx, salt) {
     // un documento sí: es un subdocumento dentro de otro (`ctx.document`, las sondas de doc-check).
     if (!vo || (!ctx.document && vo.fields.some((sub) => sub.kind === 'composite'))) return null;
     ctx.usings.push(...typeUsings(model, [vo.name]));
+    // Los opcionales, alternos: un value object con ellos llenos y el siguiente con ellos vacíos (la misma regla que
+    // keel-nest y keel-go).
+    ctx.valueObjects = (ctx.valueObjects ?? 0) + 1;
+    const blank = ctx.valueObjects % 2 === 0;
     const args = vo.fields.map((sub) => {
+      if (blank && !sub.required && !sub.list && sub.kind !== 'composite') return `${csLocal(sub.name)}: null`;
       const value = sub.list ? listOf(model, sub, ctx, `${salt}a`) : sampleValue(model, sub, ctx, salt);
       return value == null ? null : `${csLocal(sub.name)}: ${value}`;
     });

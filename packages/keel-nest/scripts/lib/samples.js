@@ -151,7 +151,12 @@ export function sampleValue(model, field, ctx, salt) {
     // la muestra lo deja a null; en documental es un subdocumento más (`ctx.nestedValueObjects`).
     if (!vo || (!ctx.nestedValueObjects && vo.fields.some((sub) => sub.kind === 'composite'))) return null;
     ctx.imports.add(`${vo.name}|${classPath(DIRS.valueObjects, vo.name)}`);
-    const args = vo.fields.map((sub) => (sub.list ? `[${sampleValue(model, sub, ctx, `${salt}a`)}]` : sampleValue(model, sub, ctx, salt)));
+    // Los opcionales, alternos: un value object con ellos llenos y el siguiente con ellos vacíos (la misma regla que
+    // keel-dotnet y keel-go).
+    ctx.valueObjects = (ctx.valueObjects ?? 0) + 1;
+    const blank = ctx.valueObjects % 2 === 0;
+    const optional = (sub) => !sub.required && !sub.list && sub.kind !== 'composite';
+    const args = vo.fields.map((sub) => (blank && optional(sub) ? 'null' : sub.list ? `[${sampleValue(model, sub, ctx, `${salt}a`)}]` : sampleValue(model, sub, ctx, salt)));
     if (args.some((arg) => arg == null || arg === '[null]')) return null;
     return `new ${vo.name}(${args.join(', ')})`;
   }
