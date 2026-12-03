@@ -16,7 +16,7 @@ import { repositoryRoots, usesApi, usesDocument } from '@keel-system/keel-core/g
 import { goExported } from '../lib/go-projection.js';
 import { alignRows } from '../lib/go-source.js';
 import { layout, packageFile } from './render.js';
-import { statementCountHandler, statementCountOnTransactions, statementCountWiring } from './statement-count.js';
+import { FLOW_PARENT_VARIABLE, statementCountHandler, statementCountOnTransactions, statementCountWiring } from './statement-count.js';
 import { repositoryArgs, repositoryParam } from './repositories.js';
 import { MESSAGING_IMPORT, usesGoMessaging, usesGoOutbox } from './messaging.js';
 import { brokerConnection, brokerFiles, consumes, publishes } from './broker.js';
@@ -167,7 +167,18 @@ function mainGo(model) {
     ],
     body: `
 func main() {
-	if err := run(context.Background(), os.Args[1:], os.Getenv, os.Stdout); err != nil {
+	ctx := context.Background()
+	if os.Getenv("${FLOW_PARENT_VARIABLE}") == "stdin" {
+		// Solo bajo el arnés de flujos: stdin es una tubería suya que nunca escribe. Si el arnés muere sin parar el servidor
+		// (el pánico de -timeout, un Ctrl+C), el sistema la cierra y el servidor se apaga en orden en vez de quedarse huérfano.
+		var stop context.CancelFunc
+		ctx, stop = context.WithCancel(ctx)
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+	}
+	if err := run(ctx, os.Args[1:], os.Getenv, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

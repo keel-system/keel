@@ -67,7 +67,7 @@ export function generate(model) {
     {
       path: `${mail.dir}/sender.go`,
       content: packageFile(model, mail, {
-        imports: ['bytes', 'context', 'crypto/tls', 'errors', 'log/slog', 'maps', 'net', 'slices', 'strconv', 'strings', 'time', 'github.com/wneessen/go-mail', GOMAIL_SMTP, 'internal/domain'],
+        imports: ['bytes', 'context', 'crypto/tls', 'errors', 'log/slog', 'maps', 'net', { path: 'net/mail', name: 'netmail' }, 'slices', 'strconv', 'strings', 'time', 'github.com/wneessen/go-mail', GOMAIL_SMTP, 'internal/domain'],
         body: senderBody(model)
       })
     }
@@ -452,10 +452,22 @@ ${resolveFrom}
 			return &domain.MailDeliveryError{Reason: "Una copia no es una dirección válida", Cause: err, Detail: err.Error()}
 		}
 	}
+	// El sobre SMTP lleva solo la dirección: el From y el To de la cabecera pueden traer nombre visible
+	// ("Acme Avisos" <avisos@acme.com>), y un MAIL FROM con el nombre dentro es un comando que el relay rechaza.
+	envelopeFrom, err := envelopeAddress(from)
+	if err != nil {
+		return &domain.MailDeliveryError{Reason: "El remitente no es una dirección válida", Cause: err, Detail: err.Error()}
+	}
+	envelopeTo := make([]string, len(recipients))
+	for i, recipient := range recipients {
+		if envelopeTo[i], err = envelopeAddress(recipient); err != nil {
+			return &domain.MailDeliveryError{Reason: "Un destinatario no es una dirección válida", Cause: err, Detail: err.Error()}
+		}
+	}
 ${replyTo}${replyTo ? '\n' : ''}	msg.Subject(message.Subject())
 	msg.SetDate()
 	if id := message.MessageID(); id != "" {
-		msg.SetMessageIDWithValue(id + "@" + s.messageIDDomain(from))
+		msg.SetMessageIDWithValue(id + "@" + s.messageIDDomain(envelopeFrom))
 	} else {
 		msg.SetMessageID()
 	}
@@ -470,7 +482,7 @@ ${body}${attachments}
 	if _, err := msg.WriteTo(&content); err != nil {
 		return &domain.MailDeliveryError{Reason: "El mensaje no se pudo componer", Cause: err, Detail: err.Error()}
 	}
-	rejected, responses, err := s.deliver(ctx, from, recipients, content.Bytes())
+	rejected, responses, err := s.deliver(ctx, envelopeFrom, recipients, envelopeTo, content.Bytes())
 	if err != nil {
 		// Un envío que falla en silencio es un correo que nadie recibe: se devuelve, con a quién se rechazó.
 		return &domain.MailDeliveryError{Reason: "El proveedor no aceptó el mensaje", Rejected: rejected, Detail: detailOf(err, responses), Cause: err}
@@ -486,20 +498,30 @@ ${body}${attachments}
 	return nil
 }
 
-// messageIDDomain es el dominio del Message-ID propio: el del despliegue o, sin él, el del remitente.
+// messageIDDomain es el dominio del Message-ID propio: el del despliegue o, sin él, el del remitente (ya sin nombre).
 func (s *Sender) messageIDDomain(from string) string {
 	if s.settings.MessageIDDomain != "" {
 		return s.settings.MessageIDDomain
 	}
-	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(from[strings.LastIndex(from, "@")+1:]), ">"))
+	return from[strings.LastIndex(from, "@")+1:]
+}
+
+// envelopeAddress es la dirección desnuda de un buzón, con nombre visible o sin él: la que va en el sobre SMTP.
+func envelopeAddress(mailbox string) (string, error) {
+	parsed, err := netmail.ParseAddress(mailbox)
+	if err != nil {
+		return "", err
+	}
+	return parsed.Address, nil
 }
 
 // errAllRejected es que el relay rechazó a todos los destinatarios: no hay a quién entregar.
 var errAllRejected = errors.New("el relay rechazó a todos los destinatarios")
 
 // deliver es la conversación SMTP: conecta con su plazo, STARTTLS y autenticación si la configuración los pide, y
-// entrega el contenido a los destinatarios que el relay acepte. Devuelve los rechazados y sus respuestas.
-func (s *Sender) deliver(ctx context.Context, from string, recipients []string, content []byte) (rejected, responses []string, err error) {
+// entrega el contenido a los destinatarios que el relay acepte. from y envelopeTo son las direcciones del sobre; los
+// rechazados se devuelven como venían en recipients, para compararlos con los del mensaje.
+func (s *Sender) deliver(ctx context.Context, from string, recipients, envelopeTo []string, content []byte) (rejected, responses []string, err error) {
 	dialer := net.Dialer{Timeout: s.settings.ConnectTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(s.settings.Host, strconv.Itoa(s.settings.Port)))
 	if err != nil {
@@ -531,8 +553,8 @@ func (s *Sender) deliver(ctx context.Context, from string, recipients []string, 
 	if err := client.Mail("<" + from + ">"); err != nil {
 		return nil, nil, err
 	}
-	for _, recipient := range recipients {
-		if err := client.Rcpt("<" + recipient + ">"); err != nil {
+	for i, recipient := range recipients {
+		if err := client.Rcpt("<" + envelopeTo[i] + ">"); err != nil {
 			rejected = append(rejected, recipient)
 			responses = append(responses, err.Error())
 		}

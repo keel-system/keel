@@ -18,6 +18,14 @@ import { layout, packageFile } from './render.js';
 export { usesStatementCount };
 
 export const STATEMENT_COUNT_VARIABLE = 'KEEL_FLOW_STATEMENTS';
+
+/**
+ * La variable con la que el arnés de flujos le dice al servidor que su stdin es una tubería del arnés que nunca escribe:
+ * cuando se cierra (el arnés murió por el pánico de -timeout, un Ctrl+C o un kill, sin pasar por TestMain), el servidor
+ * se apaga en vez de quedarse huérfano compitiendo por la cola y la base con la corrida siguiente. Corrida
+ * notifications-go, 2026-12-03.
+ */
+export const FLOW_PARENT_VARIABLE = 'KEEL_FLOW_PARENT';
 export const STATEMENT_COUNT_PATH = '/__keel/statements';
 
 const DOC = `// Package statements cuenta las sentencias SQL que emiten las peticiones HTTP, para los Then de COSTE de las pruebas de

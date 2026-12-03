@@ -45,7 +45,7 @@ import { relationalDeletionAgingMembers } from './data-lifecycle.js';
 import { fireTimerScript } from '@keel-system/keel-core/gen/mongo-probes';
 import { HTTP_STUB_HARNESS_FILE, HTTP_STUB_HARNESS_IMPORTS, httpStubHarnessBody, httpStubSmokeCase, reconciliationAgingMembers, usesHttpStub } from './http-stub-harness.js';
 import { usesClusterScenarios } from '@keel-system/keel-core/gen/cluster-scenarios';
-import { statementCountLaunch, statementCountMembers, statementCountSmokeCase } from './statement-count.js';
+import { FLOW_PARENT_VARIABLE, statementCountLaunch, statementCountMembers, statementCountSmokeCase } from './statement-count.js';
 
 export const INTEGRATION_RESULTS = 'build/test-results/integration';
 export const SCORE_SCENARIOS_SH = 'infra/score-scenarios.sh';
@@ -660,7 +660,7 @@ ${helpers.length > 0 ? `\n${helpers.join('\n\n')}\n` : ''}`
 function serverTestGo(model) {
   const replica = usesReplica(model);
   return integrationFile(model, {
-    imports: ['context', 'fmt', 'net', 'net/http', 'os', 'os/exec', 'path/filepath', 'runtime', 'strconv', 'strings', 'sync', 'testing', 'time'],
+    imports: ['context', 'fmt', 'io', 'net', 'net/http', 'os', 'os/exec', 'path/filepath', 'runtime', 'strconv', 'strings', 'sync', 'testing', 'time'],
     body: String.raw`
 // startTimeout es lo que espera el arnés a que el servidor responda /livez.
 const startTimeout = 90 * time.Second
@@ -675,6 +675,7 @@ type flowServer struct {
 	cmd     *exec.Cmd
 	exited  chan struct{}
 	log     *os.File
+	parent  io.WriteCloser
 	started bool
 	baseURL string
 	failure error
@@ -806,13 +807,21 @@ func (fs *flowServer) start(ctx context.Context) error {
 	}
 	cmd := exec.Command(binary)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "PROFILE="+profile, "SERVER_PORT="+strconv.Itoa(port), "SERVER_ADDRESS=127.0.0.1"${statementCountLaunch(model)})
+	cmd.Env = append(os.Environ(), "PROFILE="+profile, "SERVER_PORT="+strconv.Itoa(port), "SERVER_ADDRESS=127.0.0.1", ${goString(`${FLOW_PARENT_VARIABLE}=stdin`)}${statementCountLaunch(model)})
 	cmd.Stdout = log
 	cmd.Stderr = log
+	// Una tubería que nunca se escribe: si este proceso muere sin pasar por TestMain (el pánico de -timeout, un Ctrl+C),
+	// el sistema la cierra y el servidor se apaga solo, en vez de quedarse huérfano con la cola y la base.
+	parent, err := cmd.StdinPipe()
+	if err != nil {
+		_ = log.Close() // El error que importa es el de la tubería.
+		return fmt.Errorf("la tubería del servidor: %w", err)
+	}
 	if err := cmd.Start(); err != nil {
 		_ = log.Close() // El error que importa es el del arranque.
 		return fmt.Errorf("lanzar el servidor: %w", err)
 	}
+	fs.parent = parent
 	exited := make(chan struct{})
 	go func() {
 		// El código de salida lo lee ensureStarted de cmd.ProcessState, después de que se cierre exited.
@@ -873,10 +882,13 @@ func (fs *flowServer) stopLocked() {
 			<-fs.exited
 		}
 	}
+	if fs.parent != nil {
+		_ = fs.parent.Close() // El servidor ya está parado: la tubería solo servía para que muriera con el arnés.
+	}
 	if fs.log != nil {
 		_ = fs.log.Close() // Solo es el log: lo escrito ya está en el archivo.
 	}
-	fs.cmd, fs.exited, fs.log, fs.baseURL = nil, nil, nil, ""
+	fs.cmd, fs.exited, fs.log, fs.parent, fs.baseURL = nil, nil, nil, nil, ""
 }
 
 func freePort() (int, error) {
@@ -1528,14 +1540,16 @@ suite_failed=0
 
 # Las pruebas de flujo con su reporte JUnit: gotestsum (la herramienta del go.mod) sobre go test,
 # con la restricción ${INTEGRATION_TAG}, sin la caché de resultados (-count=1: el estado está fuera
-# del proceso) y con el nombre corto del paquete como classname.
+# del proceso) y con el nombre corto del paquete como classname. Sin techo para la suite entera
+# (-timeout 0): cada espera del arnés ya tiene el suyo, sacado del diseño, y la suma crece con él; un
+# techo fijo cortaba una suite verde a mitad y la dejaba sin puntuar (notifications-go: 39 min).
 flows() {
   local report="$1"
   shift
   mkdir -p "$RESULTS"
   go tool gotestsum --format standard-verbose --junitfile "$RESULTS/$report" \\
     --junitfile-testcase-classname short -- \\
-    -tags ${INTEGRATION_TAG} -count=1 -timeout 30m "$@" "$FLOWS"
+    -tags ${INTEGRATION_TAG} -count=1 -timeout 0 "$@" "$FLOWS"
 }
 
 if [ "$score_only" -eq 0 ]; then

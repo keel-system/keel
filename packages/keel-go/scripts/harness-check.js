@@ -46,6 +46,7 @@ const SABOTAGES = {
     all: true,
     expect: [
       'score: un escenario en verde sale OK',
+      'el reset conserva los recurrentes del cronómetro',
       'score: los escenarios de un flujo corren en el orden escrito',
       'score: el que falla sale FALLO',
       'score: un pánico es el FALLO',
@@ -53,9 +54,12 @@ const SABOTAGES = {
       'score: un id FL-* que el documento no declara',
       'score: con algo que arbitrar sale con 1',
       'la evidencia del fallo lleva escenario',
+      'la evidencia es la del PRIMER fallo',
       'la evidencia del pánico',
       'el flujo que no arranca deja TestProbeInit-init.json',
-      'score: todo en verde sale con 0'
+      'score: todo en verde sale con 0',
+      // Los tres de arriba que no estaban en la lista original, y este, piden un servidor vivo.
+      'el servidor muere con el arnés'
     ]
   },
   // Un flujo que no arrancó deja correr sus escenarios: salen OK (o en rojo por la causa del arranque) en vez de OMITIDOS.
@@ -93,6 +97,14 @@ const SABOTAGES = {
     from: '\tc.statements.Add(1)\n',
     to: '',
     expect: ['score: un escenario en verde sale OK', 'score: un id FL-* que el documento no declara', 'score: un flujo que no arranca y ningún FALLO', 'score: todo en verde sale con 0']
+  },
+  // El servidor no sabe que lo lanzó el arnés: si la suite muere sin pasar por TestMain, se queda huérfano con la cola y
+  // la base (corrida notifications-go, 2026-12-03).
+  orphan: {
+    file: 'tests/integration/server_test.go',
+    from: ', "KEEL_FLOW_PARENT=stdin"',
+    to: '',
+    expect: ['el servidor muere con el arnés']
   }
 };
 const sabotageId = process.argv.find((arg) => arg.startsWith('--sabotage='))?.split('=')[1] ?? null;
@@ -230,7 +242,29 @@ if (!step('bash infra/up.sh', up.status === 0, up.status === 0 ? '' : up.output.
 try {
   const validate = bash(projectDir, 'infra/validate-infra.sh');
   step('bash infra/validate-infra.sh', validate.status === 0, validate.status === 0 ? '' : validate.output.slice(-1200));
+  // El realm de prueba lo siembra init-keycloak.sh tras cada up.sh, como dice el README: sin él, el humo cae en SMOKE-4/5
+  // y ninguna suite llega a ejecutarse.
+  if (fs.existsSync(path.join(projectDir, 'infra', 'init-keycloak.sh'))) {
+    const seeded = bash(projectDir, 'infra/init-keycloak.sh');
+    step('bash infra/init-keycloak.sh siembra el realm de prueba', seeded.status === 0, seeded.status === 0 ? '' : seeded.output.slice(-1200));
+  }
 
+  // La credencial de las sondas: con seguridad, la autorización se decide ANTES de enrutar, así que un camino sin ella es
+  // 401 y la sonda mediría la seguridad en vez de la API. Es la misma que lleva el humo (la regla de cierre), leída de lo
+  // que emitió build para no tener una segunda fuente.
+  const smokeSource = fs.readFileSync(path.join(flowsDir, 'harness_smoke_test.go'), 'utf8');
+  const credential = /keel-smoke-ruta-inexistente", (.+?), http\.Header\{"X-Correlation-Id"/.exec(smokeSource)?.[1] ?? null;
+  probe(
+    'probe_auth',
+    `
+import "net/http"
+
+// probeAuth es la credencial con la que las sondas piden a la API${credential ? '' : ' (el diseño no tiene seguridad: ninguna)'}.
+func probeAuth(s *Scenario) http.Header {
+	${credential ? `return ${credential}` : '_ = s\n\treturn nil'}
+}
+`
+  );
   // Una que pasa, y que además mide el reset contra la base real: vacía los datos y respeta el historial de goose,
   // que el servidor llenó al arrancar.
   probe(
@@ -246,7 +280,7 @@ import (
 func TestProbeOk(t *testing.T) {
 	f := StartFlow(t, nil)
 	f.Scenario("FL-PROBE-001-A: una ruta inexistente responde 404 con ErrorResponse", func(s *Scenario) {
-		got := s.Get(RouteBase + "/keel-probe")
+		got := s.Get(RouteBase+"/keel-probe", probeAuth(s))
 		s.ExpectStatus(got, 404)
 		// Las piezas de aserción del arnés: el JSON estricto con la forma de lo generado.
 		s.AssertJSON(\`{"timestamp":"<instant>","status":404,"error":"Not Found","code":null,"message":"Recurso no encontrado","details":null,"correlationId":"<uuid>"}\`, got)
@@ -284,9 +318,9 @@ func TestProbeOk(t *testing.T) {
 	// ExchangeAll: las peticiones a la vez, con las respuestas en el orden en que se pidieron.
 	f.Scenario("FL-PROBE-001-D: ExchangeAll lanza las peticiones a la vez y devuelve cada respuesta en su sitio", func(s *Scenario) {
 		got := s.ExchangeAll(
-			Request{Method: "GET", Path: RouteBase + "/keel-probe"},
+			Request{Method: "GET", Path: RouteBase + "/keel-probe", Headers: probeAuth(s)},
 			Request{Method: "GET", Path: "/livez"},
-			Request{Method: "GET", Path: RouteBase + "/keel-probe-2"},
+			Request{Method: "GET", Path: RouteBase + "/keel-probe-2", Headers: probeAuth(s)},
 		)
 		if len(got) != 3 || got[0].Status != 404 || got[1].Status != 200 || got[2].Status != 404 {
 			s.Fatalf("respuestas fuera de su sitio: %v", got)
@@ -297,12 +331,12 @@ func TestProbeOk(t *testing.T) {
 	// La cuenta de sentencias: una lectura real cuenta; una ruta que no llega a la base y leer la cuenta, no.
 	f.Scenario("FL-PROBE-001-F: el servidor cuenta las sentencias de las peticiones", func(s *Scenario) {
 		before := s.QueryCount()
-		s.ExpectStatus(s.Get(RouteBase+"/keel-probe"), 404)
+		s.ExpectStatus(s.Get(RouteBase+"/keel-probe", probeAuth(s)), 404)
 		if after := s.QueryCount(); after != before {
 			s.Errorf("una ruta sin base contó %d sentencias", after-before)
 		}
 		reads := s.QueryExecutions()
-		s.ExpectStatus(s.Post(RouteBase+"/products/00000000-0000-7000-8000-000000000000/activate", nil), 404)
+		s.ExpectStatus(s.Post(RouteBase+"/products/00000000-0000-7000-8000-000000000000/activate", nil, probeAuth(s)), 404)
 		if s.QueryCount() <= before {
 			s.Error("una petición que lee de la base no contó ninguna sentencia")
 		}
@@ -338,7 +372,7 @@ func TestProbeOk(t *testing.T) {
 			s.Fatalf("la réplica no tiene URL propia: %q (la del flujo es %q)", replicaURL, s.BaseURL())
 		}
 		s.ExpectStatus(s.OnReplica("GET", "/livez", nil, nil), 200)
-		both := s.ExchangeAll(Request{Method: "GET", Path: "/livez", OnReplica: true}, Request{Method: "GET", Path: RouteBase + "/keel-probe"})
+		both := s.ExchangeAll(Request{Method: "GET", Path: "/livez", OnReplica: true}, Request{Method: "GET", Path: RouteBase + "/keel-probe", Headers: probeAuth(s)})
 		if both[0].Status != 200 || both[1].Status != 404 {
 			s.Fatalf("ExchangeAll con OnReplica: %d y %d, quiero 200 (la réplica) y 404 (el servidor del flujo)", both[0].Status, both[1].Status)
 		}
@@ -368,15 +402,15 @@ import "testing"
 func TestProbeFail(t *testing.T) {
 	f := StartFlow(t, nil)
 	f.Scenario("FL-PROBE-002-A: espera un 200 que no llega", func(s *Scenario) {
-		s.ExpectStatus(s.Get(RouteBase+"/keel-probe-rojo"), 200)
+		s.ExpectStatus(s.Get(RouteBase+"/keel-probe-rojo", probeAuth(s)), 200)
 	})
 	// Una aserción de Go no termina el escenario: lo que falló es lo primero, no la última petición. Y se afirma sobre
 	// una respuesta que no es la última.
 	f.Scenario("FL-PROBE-002-B: falla y sigue con otras peticiones", func(s *Scenario) {
-		failing := s.Get(RouteBase + "/keel-probe-primero")
-		s.Get(RouteBase + "/keel-probe-medio")
+		failing := s.Get(RouteBase+"/keel-probe-primero", probeAuth(s))
+		s.Get(RouteBase+"/keel-probe-medio", probeAuth(s))
 		s.ExpectStatus(failing, 200)
-		s.ExpectStatus(s.Get(RouteBase+"/keel-probe-ultimo"), 200)
+		s.ExpectStatus(s.Get(RouteBase+"/keel-probe-ultimo", probeAuth(s)), 200)
 	})
 }
 `
@@ -525,6 +559,66 @@ func TestProbeEarlyPanic(t *testing.T) {
   fs.writeFileSync(path.join(projectDir, 'specs.sha256'), `${'0'.repeat(64)}  specs/service.keel.yaml\n`);
   const run5 = bash(projectDir, 'infra/score-scenarios.sh');
   step('score: un specs/ que no casa con su sello sale con 2 sin ejecutar nada', run5.status === 2 && /DISEÑO/.test(run5.output), `código ${run5.status}`);
+
+  // La suite muere sin pasar por TestMain (el pánico de -timeout): el servidor no puede quedarse huérfano. El flujo apunta
+  // la URL y el pid del servidor y se queda esperando; go test lo mata a los 60 s.
+  const orphanNote = path.join(projectDir, 'build', 'keel-scenarios', 'probe-orphan.txt');
+  fs.rmSync(orphanNote, { force: true });
+  probe(
+    'probe_hang_flow',
+    `
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+)
+
+func TestProbeHang(t *testing.T) {
+	f := StartFlow(t, nil)
+	f.Scenario("FL-PROBE-007-A: se queda colgado hasta el pánico de -timeout", func(s *Scenario) {
+		root, err := projectRoot()
+		if err != nil {
+			s.Fatal(err)
+		}
+		note := s.BaseURL() + "\\n" + strconv.Itoa(server.cmd.Process.Pid) + "\\n"
+		if err := os.WriteFile(filepath.Join(root, "build", "keel-scenarios", "probe-orphan.txt"), []byte(note), 0o644); err != nil {
+			s.Fatal(err)
+		}
+		time.Sleep(10 * time.Minute)
+	})
+}
+`
+  );
+  const hung = go(projectDir, ['test', '-tags', 'integration', '-count=1', '-timeout', '60s', '-run', '^TestProbeHang$', './tests/integration/']);
+  unprobe('probe_hang_flow');
+  const [orphanURL, orphanPid] = fs.existsSync(orphanNote) ? fs.readFileSync(orphanNote, 'utf8').trim().split('\n') : [];
+  const answers = async () => {
+    try {
+      await fetch(`${orphanURL}/livez`, { signal: AbortSignal.timeout(2000) });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let alive = Boolean(orphanURL);
+  for (let i = 0; alive && i < 30; i++) {
+    alive = await answers();
+    if (alive) await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  step(
+    'el servidor muere con el arnés aunque la suite muera por -timeout',
+    Boolean(orphanURL) && /panic: test timed out/.test(hung.output) && !alive,
+    !orphanURL ? `el flujo no llegó a apuntar el servidor: ${hung.output.slice(-800)}` : alive ? `sigue respondiendo en ${orphanURL} 15 s después` : ''
+  );
+  if (alive && orphanPid) {
+    try {
+      process.kill(Number(orphanPid)); // El huérfano del sabotaje no puede quedarse con la base de lo que sigue.
+    } catch {
+      // Ya no estaba.
+    }
+  }
 } finally {
   const down = bash(projectDir, 'infra/down.sh', ['--volumes']);
   step('bash infra/down.sh --volumes', down.status === 0, down.status === 0 ? '' : down.output.slice(-600));

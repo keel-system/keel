@@ -39,7 +39,9 @@ const SABOTAGES = {
   // prueba EMITIDA del renderizador (MARKER_CASES de keel-core).
   'marker-brace': { file: 'internal/infrastructure/smtp/renderer.go', from: '"]~}} ")', to: '"]}}")', expect: /ABraceAfterAMarker/ },
   // Sin el remitente de respaldo: un dato sin remitente deja de enviarse.
-  fallback: { file: 'internal/infrastructure/smtp/sender.go', from: '\tfrom := s.settings.SenderFallback\n', to: '\tfrom := ""\n', expect: /Fallback/ }
+  fallback: { file: 'internal/infrastructure/smtp/sender.go', from: '\tfrom := s.settings.SenderFallback\n', to: '\tfrom := ""\n', expect: /Fallback/ },
+  // El sobre vuelve a llevar el From de la cabecera, con su nombre visible: el relay rechaza el MAIL FROM.
+  'envelope-name': { file: 'internal/infrastructure/smtp/sender.go', from: 'envelopeFrom, err := envelopeAddress(from)', to: 'envelopeFrom, err := from, error(nil)', expect: /NamedSender/ }
 };
 const sabotageId = process.argv.find((arg) => arg.startsWith('--sabotage='))?.split('=')[1] ?? null;
 const sabotage = sabotageId ? SABOTAGES[sabotageId] : null;
@@ -246,6 +248,23 @@ func TestProbeFallbackSender(t *testing.T) {
 	}
 	if from, _ := last(t, to)["From"].(map[string]any); from["Address"] != ${JSON.stringify(fallbackSender ?? '')} {
 		t.Errorf("el remitente de respaldo no manda: %v", from)
+	}
+}
+
+// El From y el To con nombre visible: el sobre SMTP lleva solo la dirección (un MAIL FROM con el nombre dentro lo rechaza
+// el relay) y la cabecera conserva el nombre. Corrida notifications-go, 2026-12-03.
+func TestProbeNamedSenderAndRecipient(t *testing.T) {
+	to := "nombre-" + strconv.FormatInt(time.Now().UnixNano(), 36) + "@keel.test"
+	err := send(t, domain.MailParts{To: []string{"Ana Pérez <" + to + ">"}, Subject: "Con nombre", Text: ptr("x"), HTML: ptr("x"), From: ptr("\\"Acme Avisos\\" <avisos@ejemplo.com>")})
+	if err != nil {
+		t.Fatalf("Send con nombre visible: %v", err)
+	}
+	message := last(t, to)
+	if from, _ := message["From"].(map[string]any); from["Address"] != "avisos@ejemplo.com" || from["Name"] != "Acme Avisos" {
+		t.Errorf("la cabecera From no conserva nombre y dirección: %v", from)
+	}
+	if recipients, _ := message["To"].([]any); len(recipients) != 1 || recipients[0].(map[string]any)["Name"] != "Ana Pérez" {
+		t.Errorf("la cabecera To no conserva el nombre: %v", message["To"])
 	}
 }
 
