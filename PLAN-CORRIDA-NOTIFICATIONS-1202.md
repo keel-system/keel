@@ -1,5 +1,37 @@
 # Plan: defectos del generador en la corrida notifications-spring del 2026-12-02
 
+## Estado
+
+**Cerrado (2026-12-02).** G18 y G22 en keel-spring; G19, G20, G21 y G23 en los cuatro. Registro:
+`docs/corridas/2026-12-02-notifications-spring.md`.
+
+Lo que se ejecutó al final, tras G23: `npm test` de los seis paquetes; `db-check` y `doc-check` de keel-nest, keel-dotnet y
+keel-go (PostgreSQL, MySQL y MongoDB); `go-check --fixtures --no-race`; la compilación de
+los dos diseños `*-enum-key` en los otros tres; y en keel-spring `lifecycle`, `history`, `read-scope`, `finder`,
+`precondition`, `relief`, `invariant` y `claim-check` sobre `payment-checkout`, `-mongo` y `notification-mailer`. Antes de
+G23, sin repetir después: `batch-check`, `timer-check`, el resto de `claim-check` y los `mail-check`.
+
+Lo que cambió al ejecutarlo:
+- G20: `{{!}}` no vale en Handlebars.Net. La forma que da lo mismo en los cuatro motores es `{{…~}} }`, con el `~` que se
+  come el espacio.
+- G19, documental de keel-spring: `MongoTemplate.findAndModify` ya sube la `@Version` (GV-1 lo mide). También la sube en
+  el arriendo del rescate, al contrario que los demás: si el envío acaba entre el arriendo y la transición, pierde el
+  envío y no el rescate. Se deja así; es la ventana que el diseño ya acepta.
+- `claim-check` sobre `notification-mailer` llevaba roto desde el contrato del save: la muestra no sabía fabricar un
+  patrón con un grupo opcional ni una lista con `minItems`. Arreglado en `finder-probes.js`.
+- **G23, un defecto más, que no es de esta corrida**: lo destapó `read-scope-check` al pasar las redes. Un campo `unique`
+  con un índice único sobre él (para darle su `error`) salía en relacional como dos constraints con el mismo nombre:
+  keel-go no compilaba, `PersistenceErrors` de keel-spring no se cargaba, y keel-nest y keel-dotnet repetían la fila.
+  Lo funde `foldUniqueFieldIndexes` en el modelo neutral.
+- Las demás sondas rotas eran viejas, no regresiones: el umbral de reconciliación enlazado a un parámetro (DSL 2.33) en
+  keel-dotnet y keel-go, el stack sin resolver en `read-scope-check`, PD-2 y LC-8 tras el contrato del save, y el patrón
+  declarado en el campo en las muestras de keel-spring. PD-2 documental no puede caer con `pd-log-value`: al aspecto le
+  llega el error del diseño y no el del motor; lo dice el script.
+- El diseño notifications tiene un solo reclamo que cambia el estado (la guarda).
+
+Queda fuera: abrir en keel-go el value object con un campo opcional (un diseño real ya lo pide) y regenerar
+notifications-spring con `build --refresh` para que reciba G20.
+
 ## Context
 
 Evaluación de `keel-registry/services/notifications-spring` (commit `3b96fc4`, diseño v0.4.0, PostgreSQL, RabbitMQ,
