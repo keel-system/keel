@@ -250,9 +250,8 @@ export function documentIndexSpecs(model, entity, warnings) {
     });
   }
   for (const index of entity.indexes ?? []) {
-    // Un índice único declarado sobre un campo que el dominio ya marca `unique` es el MISMO índice (mismo nombre,
-    // mismas claves): el diseño lo declara para darle su `error`. Repetirlo lo creaba dos veces en los tres
-    // generadores (corrida conduit, inc. 8 de keel-recover: `uk_profiles_username`).
+    // Un índice repetido (mismo nombre, mismas claves) se crea una vez. El declarado sobre un campo ya `unique` no llega
+    // aquí: lo funde el modelo (foldUniqueFieldIndexes).
     const name = indexName(entity, index);
     const paths = index.fields.flatMap((field) => documentPathsFor(model, entity, members, field, warnings));
     const same = specs.find((spec) => spec.name === name);

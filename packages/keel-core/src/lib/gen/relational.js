@@ -490,7 +490,9 @@ export function uniqueConstraints(model) {
       entries.push({
         constraint: `uk_${entity.tableName}_${snakeCase(field.name)}`,
         entity: entity.name,
-        fields: [field.name]
+        fields: [field.name],
+        // El error que le da un índice único declarado sobre este mismo campo (foldUniqueFieldIndexes de model.js).
+        error: field.uniqueError ?? null
       });
     }
     // Los índices únicos del diseño, condicionados o no: su violación llega igual que la de una

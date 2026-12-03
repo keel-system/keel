@@ -38,6 +38,7 @@ import { domainGuardKind } from './domain-guard.js';
 import { historyShape } from './history.js';
 import { resolvedChecks, boundGuards, invariantPlan, guardsAggregate } from './entity-checks.js';
 import { computedSpec } from './computed.js';
+import { uniqueFields } from './relational.js';
 
 const CRUD_PREFIXES = ['create', 'get', 'list', 'update', 'delete'];
 
@@ -895,6 +896,7 @@ function collectEntities(domain, persistence, domainTypes, inlineEnumName, hasPe
       history: persisted && !internalOf.has(name) && (persistence?.audit?.history ?? []).includes(name)
     });
     const entry = entities[entities.length - 1];
+    foldUniqueFieldIndexes(entry);
     entry.guardsInvariants = entry.invariantPlan ? guardsAggregate(entry.invariantPlan) : false;
   }
 
@@ -923,6 +925,22 @@ export function normalizeIndexes(declared) {
           error: index.error ?? null
         }
   );
+}
+
+/**
+ * Un índice único (sin `when`) sobre un campo que el dominio ya marca `unique` es la MISMA constraint, con el mismo nombre:
+ * el diseño lo declara para darle su `error`. Se funde aquí, en el campo, para que el esquema y la traducción de errores
+ * de los cuatro generadores la vean una vez: repetida, en relacional keel-go no compilaba y el PersistenceErrors de
+ * keel-spring no se podía cargar (G23, 2026-12-02; en documental ya se había visto en la corrida conduit).
+ */
+function foldUniqueFieldIndexes(entity) {
+  const constrained = new Map(uniqueFields(entity).map((field) => [field.name, field]));
+  entity.indexes = entity.indexes.filter((index) => {
+    const field = index.unique && !index.when && index.fields.length === 1 ? constrained.get(index.fields[0]) : null;
+    if (!field) return true;
+    field.uniqueError = index.error ?? field.uniqueError ?? null;
+    return false;
+  });
 }
 
 // Salvaguarda del mapeo domain↔JPA: el adaptador mapea cada relación interna

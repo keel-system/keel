@@ -12,6 +12,7 @@ import { loadService } from '../src/index.js';
 import { buildModel } from '../src/lib/gen/model.js';
 import { constraintErrors } from '../src/lib/gen/constraint-errors.js';
 import { PROBE } from './helpers/probe-projection.js';
+import { ENUM_KEY_DESIGNS } from './helpers/enum-key-designs.js';
 import { CHILD_CONDITIONAL_DESIGNS } from './helpers/child-conditional-designs.js';
 
 const FIXTURES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'fixtures', 'designs');
@@ -54,3 +55,20 @@ test('si ninguna operación de esa raíz declara el code, el mensaje es el prime
   });
   assert.equal(entryOf(model).message, 'La aplicación cambió a la vez');
 });
+
+// G23: un campo `unique` con un índice único que nombra su error es UNA constraint, en los dos modelos. Repetida, el mapa de
+// errores de keel-go no compila (clave duplicada) y el PersistenceErrors de keel-spring no se puede cargar.
+for (const subject of ENUM_KEY_DESIGNS) {
+  test(`${subject.name}: el índice que le pone el error a un campo unique se funde con su constraint`, () => {
+    const { manifest, layers } = loadService(path.join(FIXTURES_DIR, subject.from));
+    subject.mutate(layers);
+    const model = buildModel({ manifest, layers, projection: PROBE, stack: { database: subject.from.endsWith('-mongo') ? 'mongodb' : 'postgresql' } });
+    const entries = constraintErrors(model).filter((entry) => entry.entity === 'MailerSettings' && entry.fields.join() === 'alias');
+    assert.deepEqual(entries.map(({ named, code, message }) => ({ named, code, message })), [
+      { named: true, code: 'APPLICATION_ALREADY_EXISTS', message: 'Ya hay un sistema dado de alta con esa clave' }
+    ]);
+    const names = constraintErrors(model).map((entry) => entry.constraint);
+    assert.equal(new Set(names).size, names.length);
+    assert.deepEqual(model.entities.find((entity) => entity.name === 'MailerSettings').indexes, []);
+  });
+}
