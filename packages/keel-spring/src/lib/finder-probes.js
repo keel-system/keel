@@ -96,18 +96,20 @@ function sampleFor(model, field, seed, use) {
     case 'date':
       return 'LocalDate.now()';
     default: {
-      const pattern = field.inheritedPattern ?? null;
-      if (pattern) {
+      const fabricated = (pattern) => {
         const text = textForPattern(pattern, seed);
         if (text === null || !new RegExp(pattern).test(text)) throw new Error(`finder-check: no sé fabricar un valor para el formato de '${field.name}' (${pattern})`);
         return java(text);
-      }
+      };
+      if (field.inheritedPattern) return fabricated(field.inheritedPattern);
       // Dentro de las cotas del campo (`size`): un Money con su moneda de 3 letras no admite otra cosa.
       const size = (field.inputRules ?? []).find((rule) => rule.rule === 'size') ?? {};
       const min = size.min ?? 1;
       const max = size.max ?? field.textMaxLength ?? Infinity;
-      const text = `m${seed}`.padEnd(min, 'x');
-      return java(text.length > max ? text.slice(0, max) : text);
+      const text = `m${seed}`.padEnd(min, 'x').slice(0, max);
+      // El patrón del propio campo (un código de seis dígitos): la guarda del agregado (DSL 2.31) también lo hace cumplir.
+      const own = (field.inputRules ?? []).find((rule) => rule.rule === 'pattern')?.regexp;
+      return own && !new RegExp(own).test(text) ? fabricated(own) : java(text);
     }
   }
 }

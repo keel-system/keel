@@ -59,7 +59,7 @@ import { searchProbeBlock, searchProjectReference } from './search-probes.js';
 import { claimOrderField, claimsForEntity, rescueProbes, screamingSnake, snakeCase, sweepClaims, sweepConfig } from '@keel-system/keel-core/gen';
 import { guardClaimsFor, storedState, usesSweepClaims } from '../../src/scaffold/claim.js';
 import { usesReconciliationClaims, usesReconciliationSettings } from '../../src/scaffold/reconciliation-claim.js';
-import { reconciledActivations, reconciliationClaims, reconciliationParameters } from '@keel-system/keel-core/gen/reconciliation-stores';
+import { DEFAULT_UNANSWERED_AFTER_SECONDS, reconciledActivations, reconciliationClaims, reconciliationParameters } from '@keel-system/keel-core/gen/reconciliation-stores';
 import { parametersNamespace, parametersTestInstance, usesServiceParameters } from '../../src/scaffold/service-parameters.js';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { sampleFor } from '../../../keel-nest/scripts/lib/samples.js';
@@ -2010,7 +2010,7 @@ export function reconciliationSampleCount(model, root) {
 export function probeReconciliationSettings(model) {
   const entries = reconciledActivations(model).map(({ activation, sweeper }) => {
     const parameters = reconciliationParameters(activation, sweeper);
-    return `[${csString(activation.name)}] = new ReconciliationWindow(${parameters.unansweredAfterSeconds.default}, ${parameters.claimTimeoutMs.default}, 2)`;
+    return `[${csString(activation.name)}] = new ReconciliationWindow(${parameters.unansweredAfterSeconds.default ?? DEFAULT_UNANSWERED_AFTER_SECONDS}, ${parameters.claimTimeoutMs.default}, 2)`;
   });
   return `new ReconciliationSettings(new Dictionary<string, ReconciliationWindow>(StringComparer.Ordinal) { ${entries.join(', ')} })`;
 }
@@ -2096,8 +2096,8 @@ ${samples
         {
 ${park}
             var now = DateTimeOffset.UtcNow;
-            // Tres que llevan horas sin desenlace (el umbral de los defaults es de ${claim.unansweredAfterSeconds} s) y uno recién encargado.
-${seed(pass, (i) => (i < 3 ? `now.AddSeconds(-${claim.unansweredAfterSeconds} - 3600 + ${i})` : 'now'))}
+            // Tres que llevan horas sin desenlace (el umbral de los defaults es de ${claim.unansweredAfterSeconds ?? DEFAULT_UNANSWERED_AFTER_SECONDS} s) y uno recién encargado.
+${seed(pass, (i) => (i < 3 ? `now.AddSeconds(-${claim.unansweredAfterSeconds ?? DEFAULT_UNANSWERED_AFTER_SECONDS} - 3600 + ${i})` : 'now'))}
             async Task<string> StateOf(Guid row) => await InScope(other => other.GetRequiredService<${context}>().Database.SqlQuery<string>($"SELECT ${sqlDialect(model).text(`${stateColumn}`)} ${sqlDialect(model).alias} FROM ${table} WHERE id = {row}").SingleAsync(Cancel));
             var first = await ${claimVia};
             Assert.Equal(ids.Take(2), first.Select(r => r.${id}));
@@ -2118,7 +2118,7 @@ ${seed(pass, (i) => (i < 3 ? `now.AddSeconds(-${claim.unansweredAfterSeconds} - 
         {
 ${park}
             var now = DateTimeOffset.UtcNow;
-${seed([old1, old2], (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds} - 3600 + ${i})`)}
+${seed([old1, old2], (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds ?? DEFAULT_UNANSWERED_AFTER_SECONDS} - 3600 + ${i})`)}
             Assert.Equal(ids, (await ${claimVia}).Select(r => r.${id}));
             Assert.Empty(await ${claimVia});
             // La réplica que se los llevó murió: su marca envejece más que la caducidad (${claim.claimTimeoutMs} ms).
@@ -2133,7 +2133,7 @@ ${seed([old1, old2], (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds} - 3
         {
 ${park}
             var now = DateTimeOffset.UtcNow;
-${seed(race, (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds} - 3600 + ${i})`)}
+${seed(race, (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds ?? DEFAULT_UNANSWERED_AFTER_SECONDS} - 3600 + ${i})`)}
             var replicas = await Task.WhenAll(Task.Run(() => ${claimVia}), Task.Run(() => ${claimVia}));
             var taken = replicas.SelectMany(batch => batch.Select(r => r.${id})).ToList();
             Assert.NotEmpty(taken);

@@ -218,7 +218,8 @@ const stack = { database: engine, ...(Object.values(service.layers['use-cases']?
 const model = buildModel({ manifest: service.manifest, layers: service.layers, stack });
 const cases = casesOf(model);
 // Lo que se mide aquí: RT-3 es de store-check, PD-1 de un test unitario y PD-3 de telemetry-check.
-const measured = new Set(cases);
+// En documental PD-2 no puede caer con `pd-log-value`: al aspecto le llega el error del diseño, no el del motor.
+const measured = new Set(cases.filter((id) => !(sabotage === 'pd-log-value' && id === 'PD-2' && model.persistenceKind === 'document')));
 let expected = null;
 if (sabotage) {
   expected = (DATA_LIFECYCLE_SABOTAGES[sabotage] ?? []).filter((id) => measured.has(id));

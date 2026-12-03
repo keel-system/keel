@@ -30,7 +30,7 @@ import { loadService } from '@keel-system/keel-core';
 import { OPTIONAL_AUTH_SABOTAGES, READ_SCOPE_SABOTAGES, readScopePath, scopedRootsOf } from '@keel-system/keel-core/gen/read-scope';
 import { tmpDir } from '../test/helpers/tmp.js';
 import { buildModel } from '../src/lib/model.js';
-import { scaffoldService } from '../src/scaffold/index.js';
+import { resolveStack, scaffoldService } from '../src/scaffold/index.js';
 import { databaseHealthProbe } from '../src/lib/stack-catalog.js';
 import {
   ADAPTER_CLASS, EDGE_CLASS, OPTIONAL_CLASS, PACKAGE_LEAF, adapterTestClass, casesOf, edgeTestClass, namedTypes, optionalAuthOperations,
@@ -194,6 +194,8 @@ const document = (service.layers.persistence?.default?.model ?? 'relational') ==
 const engine = document ? 'mongodb' : database;
 const stack = { database: engine, ...(service.layers['use-cases'] && Object.values(service.layers['use-cases'].operations ?? {}).some((op) => op.cache) ? { cache: 'redis' } : {}) };
 const model = buildModel({ manifest: service.manifest, layers: service.layers, stack });
+// El proveedor de identidad resuelto, como en planService: RS-10 lee de él el claim del cliente.
+model.stack = resolveStack(stack, service.layers, service.manifest);
 const cases = casesOf(model);
 let expected = null;
 if (sabotage) {

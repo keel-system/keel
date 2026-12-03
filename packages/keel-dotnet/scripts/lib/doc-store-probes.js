@@ -12,7 +12,7 @@
 // reparto lo hace la operación atómica sobre el documento, que mide la carrera.
 
 import { claimOrderField, claimsForEntity, screamingSnake, snakeCase } from '@keel-system/keel-core/gen';
-import { reconciliationClaims } from '@keel-system/keel-core/gen/reconciliation-stores';
+import { DEFAULT_UNANSWERED_AFTER_SECONDS, reconciliationClaims } from '@keel-system/keel-core/gen/reconciliation-stores';
 import { documentShape, storeDocumentKey, storeDocumentFields } from '@keel-system/keel-core/gen/document';
 import { OUTBOX_EVENT, PROCESSED_EVENT } from '@keel-system/keel-core/gen/messaging-stores';
 import { IDEMPOTENCY_RECORD } from '@keel-system/keel-core/gen/request-idempotency';
@@ -467,8 +467,8 @@ ${samples
         {
 ${parkAll}
             var now = DateTimeOffset.UtcNow;
-            // Tres que llevan horas sin desenlace (el umbral de los defaults es de ${claim.unansweredAfterSeconds} s) y uno recién encargado.
-${seed(pass, (i) => (i < 3 ? `now.AddSeconds(-${claim.unansweredAfterSeconds} - 3600 - ${i})` : 'now'))}
+            // Tres que llevan horas sin desenlace (el umbral de los defaults es de ${claim.unansweredAfterSeconds ?? DEFAULT_UNANSWERED_AFTER_SECONDS} s) y uno recién encargado.
+${seed(pass, (i) => (i < 3 ? `now.AddSeconds(-${claim.unansweredAfterSeconds ?? DEFAULT_UNANSWERED_AFTER_SECONDS} - 3600 - ${i})` : 'now'))}
             var first = await ${claimVia};
             // El que más lleva primero: al revés de como se insertaron.
             Assert.Equal([ids[2], ids[1]], first.Select(r => r.${id}));
@@ -492,7 +492,7 @@ ${seed(pass, (i) => (i < 3 ? `now.AddSeconds(-${claim.unansweredAfterSeconds} - 
         {
 ${parkAll}
             var now = DateTimeOffset.UtcNow;
-${seed([old1, old2], (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds} - 3600 - ${i})`)}
+${seed([old1, old2], (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds ?? DEFAULT_UNANSWERED_AFTER_SECONDS} - 3600 - ${i})`)}
             Assert.Equal([ids[1], ids[0]], (await ${claimVia}).Select(r => r.${id}));
             Assert.Empty(await ${claimVia});
             // La réplica que se los llevó murió: su marca envejece más que la caducidad (${claim.claimTimeoutMs} ms).
@@ -507,7 +507,7 @@ ${seed([old1, old2], (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds} - 3
         {
 ${parkAll}
             var now = DateTimeOffset.UtcNow;
-${seed(race, (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds} - 3600 + ${i})`)}
+${seed(race, (i) => `now.AddSeconds(-${claim.unansweredAfterSeconds ?? DEFAULT_UNANSWERED_AFTER_SECONDS} - 3600 + ${i})`)}
             var replicas = await Task.WhenAll(Task.Run(() => ${claimVia}), Task.Run(() => ${claimVia}));
             var taken = replicas.SelectMany(batch => batch.Select(r => r.${id})).ToList();
             Assert.NotEmpty(taken);

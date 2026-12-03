@@ -287,7 +287,7 @@ ${fresh('borrada')}
         // Supone LC-5: si la clave de la borrada no se puede reusar, lo dice LC-5 y este caso no tiene qué medir.
         try {
             ${port}.save(new ${name}(${constructorArgs(model, entity, seed++, sameKeys('borrada'), use).join(', ')}));
-        } catch (DataAccessException reuseFailed) {
+        } catch (RuntimeException reuseFailed) {
             Assumptions.abort("la clave de una borrada no se reusa (LC-5)");
         }
         DataAccessException clash = assertThrows(DataAccessException.class, () -> ${port}.restore(${id('borrada')}), "LC-8: restaurar con la clave ocupada no choca con la unicidad");
@@ -424,15 +424,20 @@ ${checks.join('\n')}
       imports.add(`${packages.logging}.LogExceptionsAspect`);
       imports.add('org.aspectj.lang.ProceedingJoinPoint');
       imports.add('org.aspectj.lang.Signature');
+      imports.add('org.springframework.transaction.PlatformTransactionManager');
+      imports.add('org.springframework.transaction.support.TransactionTemplate');
       imports.add('java.lang.reflect.Proxy');
+      // En documental el save traduce siempre al error del diseño (document-repositories.js): es lo que ve un handler.
+      const raised = model.persistenceKind === 'document' ? 'RuntimeException' : 'DataAccessException';
       const value = java(`pd2-${seed}@valor.personal`);
       tests.push(`
     @Test
     @ExtendWith(OutputCaptureExtension.class)
-    void pd2_${name}_${finder.field}_laUnicidadVioladaNoDejaElValorEnElLog(CapturedOutput output) throws Exception {
+    void pd2_${name}_${finder.field}_laUnicidadVioladaNoDejaElValorEnElLog(CapturedOutput output, @Autowired PlatformTransactionManager transactions) throws Exception {
+        // En una transacción ya abierta, como la del mediator: fuera de ella el save traduce al error del diseño (SC-*).
 ${fresh('primera', { [finder.field]: value })}
-        DataAccessException clash = assertThrows(DataAccessException.class,
-                () -> ${port}.save(new ${name}(${constructorArgs(model, entity, seed++, { [finder.field]: value }, use).join(', ')})),
+        ${raised} clash = assertThrows(${raised}.class,
+                () -> new TransactionTemplate(transactions).executeWithoutResult(status -> ${port}.save(new ${name}(${constructorArgs(model, entity, seed++, { [finder.field]: value }, use).join(', ')}))),
                 "PD-2: la unicidad de ${finder.field} no saltó");
         // La misma excepción por el aspecto de los handlers, que es por donde sale en una petición.
         Signature signature = (Signature) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { Signature.class },
@@ -445,7 +450,7 @@ ${fresh('primera', { [finder.field]: value })}
                     return method.getName().equals("getSignature") ? signature : null;
                 });
         LogExceptions annotation = Sonda.class.getDeclaredMethod("handle").getAnnotation(LogExceptions.class);
-        assertThrows(DataAccessException.class, () -> new LogExceptionsAspect().logExceptions(joinPoint, annotation));
+        assertThrows(${raised}.class, () -> new LogExceptionsAspect().logExceptions(joinPoint, annotation));
         assertTrue(output.getAll().contains("Sonda.handle"), "PD-2: el aspecto no escribió nada; la sonda no mide");
         assertFalse(output.getAll().contains(${value}), "PD-2: un log generado lleva el valor personal de ${finder.field}");
     }

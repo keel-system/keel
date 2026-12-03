@@ -12,7 +12,7 @@
 // otras sondas dejaron esperando, y se borran las marcas de la activación. Cada sonda guarda sus propias muestras
 // (números a partir de 400).
 
-import { RECONCILIATION_CLAIM, reconciliationClaims } from '@keel-system/keel-core/gen/reconciliation-stores';
+import { DEFAULT_UNANSWERED_AFTER_SECONDS, RECONCILIATION_CLAIM, reconciliationClaims } from '@keel-system/keel-core/gen/reconciliation-stores';
 import { snakeCase, screamingSnake } from '@keel-system/keel-core/gen';
 import { goExported } from '../../src/lib/go-projection.js';
 import { goString } from '../../src/lib/go-source.js';
@@ -42,7 +42,7 @@ export function reconciliationProbes(model, repo) {
 function prelude(model, claims) {
   const d = sqlDialect(model);
   const p = d.param;
-  const windows = claims.map((claim) => `${goString(claim.activation)}: {UnansweredAfterSeconds: ${claim.parameters.unansweredAfterSeconds.default}, ClaimTimeoutMs: ${claim.parameters.claimTimeoutMs.default}, BatchSize: ${BATCH}}`);
+  const windows = claims.map((claim) => `${goString(claim.activation)}: {UnansweredAfterSeconds: ${claim.parameters.unansweredAfterSeconds.default ?? DEFAULT_UNANSWERED_AFTER_SECONDS}, ClaimTimeoutMs: ${claim.parameters.claimTimeoutMs.default}, BatchSize: ${BATCH}}`);
   return `// ${PROBE_RECONCILIATION} son los barridos de reconciliación de las sondas: el umbral y la caducidad de los defaults, y lotes de
 // ${BATCH} (con tres candidatos, dos pasadas).
 var ${PROBE_RECONCILIATION} = ReconciliationSettings{Windows: map[string]ReconciliationWindow{${windows.join(', ')}}}
