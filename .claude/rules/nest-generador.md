@@ -135,6 +135,12 @@ listeners siguen viendo `OptimisticLockConflict` (su skill) y la telemetría no 
 sondas (`scripts/lib/samples.js`) dejan la SEGUNDA hija fuera de la condición; los casos de db-check y doc-check que
 guardan fuera de transacción esperan el error del diseño del propio `save` (`designError`). Lo miden
 `test/save-contract.test.js` y `db-check --subject=mailer-child-conditional`, con `--sabotage=child-relief|raw-own-tx`.
+Con la condición sobre un ENUM el valor va cualificado (`<Enum>.<CONSTANTE>`, con su import): el literal no compilaba y
+además era la constante, no el valor guardado (G32, corrida notifications-nest del 2026-12-04; sujeto
+`mailer-child-conditional-enum` en `DERIVED_SILHOUETTES` y en `db-check`). De esa misma corrida: el disparador de una
+operación programada con `output` espera y descarta (G33, `scheduled-output-designs.js`), y build emite el puerto
+`ApplicationLog` con su adaptador y su provider, para que un handler registre sin importar Nest (G34,
+`test/application-log.test.js`).
 **El despacho** (corrida payment-spring, 2026-11-30): una operación despachada por el `CommandDispatcher` sin transacción
 abierta va en la que abre el mediator, y su `save` no traduce; con persistencia, `CommandDispatcherAdapter` recibe además
 `TransactionContext` y traduce con `asContractError` solo si `!transactions.active`. Lo EJECUTA el último caso de

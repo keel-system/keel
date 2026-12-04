@@ -64,7 +64,7 @@ function springSchedule(files) {
 /** De keel-nest: método → { cron, withoutTransaction }. Con cronómetro, el cron sale de su <Operación>ScheduleTimer. */
 function nestSchedule(model, files) {
   const out = new Map();
-  const bodyOf = (source, name) => source.slice(source.indexOf(`  ${name}(): Promise<void> {`)).split('\n  }')[0];
+  const bodyOf = (source, name) => source.slice(source.indexOf(`  async ${name}(): Promise<void> {`)).split('\n  }')[0];
   for (const { service } of scheduledServices(model)) {
     const source = content(files, schedulerPath(service));
     for (const [, name, cron] of source.matchAll(/register\(\{ name: '(\w+)', cron: '([^']+)'/g)) {

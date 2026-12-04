@@ -211,12 +211,14 @@ sin confirmar hasta el final del lote: ninguna réplica lo ve y todas actúan so
     const gate = entryGateAssignment(model, operation.name, 'SCHEDULE');
     if (gate) imports.push({ symbol: 'EntryGate', from: ENTRY_GATE_TS });
     const dispatch = `this.mediator.${mode.withoutTransaction ? 'dispatchWithoutTransaction' : 'dispatch'}(new ${operation.messageClass}(${gate ? `{ ${gate} }` : ''}))`;
+    // El resultado de un tick no lo lee nadie: con `output`, el dispatch es Promise<Output> y devolverlo como
+    // Promise<void> no compila (TS2322; corrida notifications-nest, 2026-12-04, G33). Se espera y se descarta.
     const body = correlated
       ? `    // Una pasada del barrido es una TRAZA nueva: no la origina ninguna petición, así que aquí nace su
     // correlación. Sin esto, todo lo que publique viajaría con correlationId nulo.
-    return CorrelationContext.runWith(randomUUID(), () => ${dispatch});`
-      : `    return ${dispatch};`;
-    return `${doc}  ${operation.name}(): Promise<void> {
+    await CorrelationContext.runWith(randomUUID(), () => ${dispatch});`
+      : `    await ${dispatch};`;
+    return `${doc}  async ${operation.name}(): Promise<void> {
 ${body}
   }`;
   });

@@ -766,7 +766,7 @@ function saveMethod(model, entity, imports) {
     const relations = Object.keys(relationsTree(model, entity)).length > 0 ? `, relations: ${literal(relationsTree(model, entity))}` : '';
     lines.push(`      const historyRow = await manager.findOne(${ormClass(entity.name)}, { where: { ${idName}: entity.${idName} }${relations} });`);
   }
-  lines.push(...childReliefLines(model, entity));
+  lines.push(...childReliefLines(model, entity, imports));
   lines.push(`      const saved = await manager.save(${ormClass(entity.name)}, orm);`);
   if (arming) lines.push(arming);
   if (emitsEvents && usesBridge(model)) {
@@ -809,11 +809,20 @@ export { childReliefs };
  * dentro del agregado muere con el error de unicidad del diseño en el camino feliz (corrida payment-nest, FL-MTH-003,
  * donde el agente lo escribió a mano). Una hija nueva o que sigue dentro de la condición no toca ninguna fila.
  */
-function childReliefLines(model, entity) {
+function childReliefLines(model, entity, imports) {
   return childReliefs(model, entity).map((relief) => {
     const { collection, child, idName, field, stored } = relief;
-    // El valor tal como lo guarda el ORM: la CONSTANTE de un enum (storedWhenValue), un booleano o un número a pelo.
-    const inside = typeof stored === 'string' ? tsString(stored) : String(stored);
+    // El valor tal como lo guarda el ORM: la CONSTANTE de un enum (storedWhenValue), un booleano o un número a pelo. El
+    // enum va CUALIFICADO: la columna del ORM tiene el tipo del enum, y compararla con su literal no compila (TS2367;
+    // corrida notifications-nest, 2026-12-04, G32).
+    const declared = child.fields.find((candidate) => candidate.name === field);
+    let inside;
+    if (declared?.kind === 'enum' && declared.namedType && typeof stored === 'string') {
+      imports.push({ symbol: declared.namedType, from: classPath(DIRS.enums, declared.namedType) });
+      inside = `${declared.namedType}.${stored}`;
+    } else {
+      inside = typeof stored === 'string' ? tsString(stored) : String(stored);
+    }
     // TypeORM inserta las hijas nuevas antes de actualizar las que ya existían.
     return `      // ${childReliefNote(relief)}
       for (const child of orm.${collection} ?? []) {

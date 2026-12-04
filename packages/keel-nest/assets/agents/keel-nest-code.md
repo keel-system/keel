@@ -127,7 +127,7 @@ corto a romper un escenario que ya estaba en verde.
      trabajo el que lo pone verde, y cada hallazgo dice qué falta y por qué;
    - `bash infra/check-logging.sh` en verde: nace verde y veta lo que tú puedas añadir —loguear un objeto
      de entrada entero, un `error` desde `src/domain` o `src/application` (ahí se LANZA), la consola a pelo
-     (usa `new Logger(Contexto)`) y un `worker_thread` (pierde el contexto de la petición);
+     (usa `new Logger(Contexto)`; en un handler, el puerto `ApplicationLog` que build ya cablea) y un `worker_thread` (pierde el contexto de la petición);
    - `bash infra/check-telemetry.sh` en verde (si existe, con telemetría): las claves de etiqueta de una
      métrica son las del vocabulario; un identificador va al span (`spanAttributes`), nunca a la métrica.
    No ejecutes `bash infra/up.sh`, `npm start` ni escenarios: de eso se encargan otros agentes. Esto vale

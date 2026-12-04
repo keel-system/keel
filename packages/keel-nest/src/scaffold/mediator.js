@@ -48,6 +48,11 @@ export const MEDIATOR_TS = classPath(DIRS.usecase, 'UseCaseMediator');
 export const MODULE_TS = classPath(DIRS.usecase, 'UseCaseModule');
 export const COMMAND_DISPATCHER_TS = classPath(DIRS.portOut, 'CommandDispatcher');
 export const COMMAND_DISPATCHER_ADAPTER_TS = classPath(DIRS.usecase, 'CommandDispatcherAdapter');
+// El log de la capa application (corrida notifications-nest, 2026-12-04, G34): application no importa Nest, así que un
+// caso de uso que el diseño manda registrar no podía usar `new Logger(Contexto)`; el agente se inventaba el puerto y
+// editaba el módulo, que es de build. Ahora build trae el puerto, su adaptador y el provider.
+export const APPLICATION_LOG_TS = classPath(DIRS.portOut, 'ApplicationLog');
+export const APPLICATION_LOG_ADAPTER_TS = classPath('infrastructure/logging', 'NestApplicationLog');
 
 /** Las clases de aplicación que el módulo cablea, con su archivo: handlers y mappers. */
 export function applicationClasses(model) {
@@ -103,6 +108,7 @@ export function generate(model, { mappers = [], payments = [], projections = [] 
     ], mediatorBody(transactional, usesCache(model), usesTelemetry(model) ? { correlation: usesCorrelation(model) } : null)) }
   ];
   files.push(...commandDispatcher(model));
+  files.push(...applicationLog());
   files.push(moduleFile(model, mappers, payments, projections));
   files.push({ path: 'test/use-cases.test.ts', content: useCasesTest(model) });
   return files;
@@ -667,6 +673,45 @@ export class CommandDispatcherAdapter extends CommandDispatcher {
   ];
 }
 
+/** El puerto del log de application y su adaptador sobre el Logger de Nest (el que KeelLogger formatea). */
+function applicationLog() {
+  const port = `/**
+ * El log de la capa application, que no importa ningún framework: un handler lo inyecta (\`static inject\`) y escribe
+ * con \`this.log.warn(...)\`. Lo implementa infrastructure sobre el logger del servicio, así que la línea sale con su
+ * formato (ECS fuera de local), su nivel (LOG_LEVEL_APP) y la correlación de la petición o del tick en curso.
+ *
+ * Solo ids y códigos: nunca un campo que el diseño marque personal ni un secreto. No hay nivel error a propósito: en
+ * application un fallo se LANZA y lo registra la frontera (lo veta infra/check-logging.sh); una degradación elegida es warn.
+ * \`context\` es el nombre del logger en la línea; sin él, UseCase.
+ */
+export abstract class ApplicationLog {
+  abstract log(message: string, context?: string): void;
+  abstract warn(message: string, context?: string): void;
+  abstract debug(message: string, context?: string): void;
+}`;
+  const level = (name) => `  ${name}(message: string, context?: string): void {
+    if (context) this.logger.${name}(message, context);
+    else this.logger.${name}(message);
+  }`;
+  const adapter = `/** El puerto ApplicationLog sobre el Logger de Nest: KeelLogger lo instala para todo \`new Logger(Contexto)\`. */
+@Injectable()
+export class NestApplicationLog extends ApplicationLog {
+  private readonly logger = new Logger('UseCase');
+
+${['log', 'warn', 'debug'].map(level).join('\n\n')}
+}`;
+  return [
+    { path: APPLICATION_LOG_TS, content: tsModule(APPLICATION_LOG_TS, [], port) },
+    {
+      path: APPLICATION_LOG_ADAPTER_TS,
+      content: tsModule(APPLICATION_LOG_ADAPTER_TS, [
+        { symbol: 'Injectable', from: '@nestjs/common' },
+        { symbol: 'Logger', from: '@nestjs/common' },
+        { symbol: 'ApplicationLog', from: APPLICATION_LOG_TS }
+      ], adapter)
+    }
+  ];
+}
 
 function moduleFile(model, mappers, payments = [], projections = []) {
   const handlers = applicationClasses(model);
@@ -686,7 +731,8 @@ function moduleFile(model, mappers, payments = [], projections = []) {
   if (dispatcher) {
     imports.push({ symbol: 'CommandDispatcher', from: COMMAND_DISPATCHER_TS }, { symbol: 'CommandDispatcherAdapter', from: COMMAND_DISPATCHER_ADAPTER_TS });
   }
-  const list = (items) => (items.length > 0 ? `\n  ${items.map((item) => item.symbol).join(',\n  ')}\n` : '');
+  imports.push({ symbol: 'ApplicationLog', from: APPLICATION_LOG_TS }, { symbol: 'NestApplicationLog', from: APPLICATION_LOG_ADAPTER_TS });
+  const list =(items) => (items.length > 0 ? `\n  ${items.map((item) => item.symbol).join(',\n  ')}\n` : '');
   const body = `/** Una clase de la capa application: declara sus dependencias en \`inject\`, en el orden de su constructor. */
 type ApplicationClass<T> = (new (...args: never[]) => T) & { readonly inject: readonly InjectionToken[] };
 
@@ -714,6 +760,7 @@ const PROJECTIONS = [${list(projections)}] as const;` : ''}
 /**
  * El único sitio que cablea los casos de uso: handlers, mappers, el contenedor que los registra y el
  * mediator que los despacha.${dispatcher ? ' También el puerto CommandDispatcher, para despachar un caso de uso desde otro.' : ''}
+ * Y el log de application (ApplicationLog), que un handler inyecta como cualquier otro puerto.
  */
 @Module({
   providers: [
@@ -724,7 +771,8 @@ const PROJECTIONS = [${list(projections)}] as const;` : ''}
       useFactory: (...handlers: Handler[]) => UseCaseContainer.of(handlers),
       inject: [...HANDLERS]
     },
-    UseCaseMediator${dispatcher ? ',\n    { provide: CommandDispatcher, useClass: CommandDispatcherAdapter }' : ''}
+    UseCaseMediator${dispatcher ? ',\n    { provide: CommandDispatcher, useClass: CommandDispatcherAdapter }' : ''},
+    { provide: ApplicationLog, useClass: NestApplicationLog }
   ],
   exports: [UseCaseMediator${dispatcher ? ', CommandDispatcher' : ''}${payments.length > 0 ? ', ...PAYMENTS' : ''}]
 })

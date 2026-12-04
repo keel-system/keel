@@ -58,7 +58,9 @@ Se leen al arrancar: cambian con un reinicio, nunca en caliente. Solo se declara
   síntoma —nada falla, se ve en la factura del backend—.
 - **Ni datos personales ni secretos en atributos ni en logs.** Identifica por id, nunca por el dato.
 - **Loguea con `new Logger(Contexto)`** de Nest: el logger del servicio pone la correlación y la traza en cada línea.
-  Nada de `console.log`, que se salta el formato y los niveles. Lo veta `infra/check-logging.sh`, junto con loguear
+  En `src/application`, que no importa Nest, con el puerto `ApplicationLog` (`application/port/out/application-log.ts`)
+  que build trae y cablea: el handler lo pide en `static inject` y escribe `this.log.warn('…', '<Handler>')`. No lleva
+  nivel `error`: ahí un fallo se lanza. Nada de un puerto de log propio ni de tocar `use-case-module.ts`. Nada de `console.log`, que se salta el formato y los niveles. Lo veta `infra/check-logging.sh`, junto con loguear
   un objeto de entrada entero, un `error` desde el dominio o los casos de uso y un `worker_thread`.
 
 ## Perfiles

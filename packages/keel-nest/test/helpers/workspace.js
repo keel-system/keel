@@ -12,6 +12,8 @@ import { ENUM_KEY_DESIGNS } from '../../../keel-core/test/helpers/enum-key-desig
 import { OPTIONAL_VO_DESIGNS } from '../../../keel-core/test/helpers/optional-vo-designs.js';
 import { INTERNAL_UNIQUE_DESIGNS } from '../../../keel-core/test/helpers/internal-unique-designs.js';
 import { CHILD_CONDITIONAL_DESIGNS } from '../../../keel-core/test/helpers/child-conditional-designs.js';
+import { ENUM_SHADOW_DESIGNS } from '../../../keel-core/test/helpers/enum-shadow-designs.js';
+import { SCHEDULED_OUTPUT_DESIGNS } from '../../../keel-core/test/helpers/scheduled-output-designs.js';
 import { DATA_LIFECYCLE_DESIGNS } from '../../../keel-core/test/helpers/data-lifecycle-designs.js';
 import { READ_SCOPE_DESIGNS } from '../../../keel-core/test/helpers/read-scope-designs.js';
 import path from 'node:path';
@@ -175,7 +177,11 @@ export const DERIVED_SILHOUETTES = [
   ...[...INTERNAL_UNIQUE_DESIGNS, ...ENUM_KEY_DESIGNS, ...OPTIONAL_VO_DESIGNS].map((design) => ({ name: design.name, fixture: design.from, withoutLayers: [], mutate: design.mutate })),
   // Un índice único condicionado sobre una HIJA (keel-core/test/helpers/child-conditional-designs.js): el relevo en el save
   // en cascada del adaptador (corrida payment-nest, 2026-11-27).
-  ...CHILD_CONDITIONAL_DESIGNS.map((design) => ({ name: design.name, fixture: design.from, withoutLayers: [], mutate: design.mutate }))
+  ...CHILD_CONDITIONAL_DESIGNS.map((design) => ({ name: design.name, fixture: design.from, withoutLayers: [], mutate: design.mutate })),
+  // Las dos formas de un enum de la corrida notifications-dotnet (enum-shadow-designs.js) —el relevo de una hija condicionada
+  // por un enum tampoco compilaba aquí: G32— y una operación programada con salida (scheduled-output-designs.js, G33);
+  // corrida notifications-nest, 2026-12-04.
+  ...[...ENUM_SHADOW_DESIGNS, ...SCHEDULED_OUTPUT_DESIGNS].map((design) => ({ name: design.name, fixture: design.from, withoutLayers: [], mutate: design.mutate }))
 ];
 
 /** La autoría declarada por el dominio de Template y de su hija TemplateVariable (la misma que keel-dotnet). */
