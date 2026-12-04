@@ -100,6 +100,14 @@ const SABOTAGES = {
   },
   // El servidor no sabe que lo lanzó el arnés: si la suite muere sin pasar por TestMain, se queda huérfano con la cola y
   // la base (corrida notifications-go, 2026-12-03).
+  // StopDatabase pregunta por el contenedor en vez de pararlo (G31, corrida notifications-dotnet 2026-12-03): la palanca
+  // del almacén indisponible no pararía nada y el escenario que la usa no mediría lo que dice.
+  'db-lever': {
+    file: 'tests/integration/infra_levers_test.go',
+    from: '[]string{"stop", databaseContainer}',
+    to: '[]string{"inspect", databaseContainer}',
+    expect: ['la palanca de la base la para y la devuelve', 'score: un id FL-* que el documento no declara', 'score: un flujo que no arranca y ningún FALLO', 'score: todo en verde sale con 0']
+  },
   orphan: {
     file: 'tests/integration/server_test.go',
     from: ', "KEEL_FLOW_PARENT=stdin"',
@@ -365,6 +373,24 @@ func TestProbeOk(t *testing.T) {
 		// el futuro. Se compara con la hora de la base, no con el valor de después de adelantarlo: no depende de quién llegue antes.
 		s.Eventually(func() bool { return count("kind = 'purge:keel_timer' AND due_at > "+${JSON.stringify(engine === 'mysql' ? 'UTC_TIMESTAMP(6)' : 'current_timestamp')}) == "1" }, 45*time.Second, "el sondeador de la app no recogió el recurrente adelantado")
 	})
+	// La palanca del almacén indisponible (G31, corrida notifications-dotnet 2026-12-03): con la base parada, la sentencia
+	// del arnés falla y la ruta que lee la base deja de responder su 404; levantada, el pool del servidor reconecta solo. La
+	// ruta es la de FL-PROBE-001-F: activar un id que no existe lee la base sin pasar por un handler del agente.
+	f.Scenario("FL-PROBE-001-H: StopDatabase para la base y StartDatabase la devuelve con el servidor reconectado", func(s *Scenario) {
+		route := RouteBase + "/products/00000000-0000-7000-8000-000000000000/activate"
+		s.ExpectStatus(s.Post(route, nil, probeAuth(s)), 404)
+		func() {
+			defer s.StartDatabase()
+			s.StopDatabase()
+			if _, err := db(s.Context(), "SELECT 1"); err == nil {
+				s.Error("con la base parada, la sentencia del arnés no falló")
+			}
+			if down := s.Post(route, nil, probeAuth(s)); down.Status < 500 {
+				s.Errorf("con la base parada la ruta respondió %d, quiero un 5xx", down.Status)
+			}
+		}()
+		s.Eventually(func() bool { return s.Post(route, nil, probeAuth(s)).Status == 404 }, 30*time.Second, "el servidor no volvió a leer la base")
+	})
 	f.Scenario("FL-PROBE-001-E: la réplica arranca, responde y se para sin tocar el servidor del flujo", func(s *Scenario) {
 		replicaURL := s.StartReplica()
 		defer s.StopReplica()
@@ -487,13 +513,14 @@ func TestProbeEarlyPanic(t *testing.T) {
   const lines = run1.output;
   const has = (pattern) => pattern.test(lines);
   step('score: un escenario en verde sale OK', has(/OK\s+FL-PROBE-001-A/) && has(/OK\s+FL-PROBE-001-B/) && has(/OK\s+FL-PROBE-001-C/) && has(/OK\s+FL-PROBE-001-D/) && has(/OK\s+FL-PROBE-001-E/) && has(/OK\s+FL-PROBE-001-F/) && has(/OK\s+FL-PROBE-001-G/), has(/OK\s+FL-PROBE-001-E/) && has(/OK\s+FL-PROBE-001-F/) ? '' : lines.slice(-2500));
+  step('la palanca de la base la para y la devuelve con el servidor reconectado (FL-PROBE-001-H)', has(/OK\s+FL-PROBE-001-H/), has(/FL-PROBE-001-H/) ? '' : 'sin fila FL-PROBE-001-H');
   step('el reset conserva los recurrentes del cronómetro y FireTimer despierta al sondeador de la app (FL-PROBE-001-G)', has(/OK\s+FL-PROBE-001-G/), has(/FL-PROBE-001-G/) ? '' : 'sin fila FL-PROBE-001-G');
   step('score: los escenarios de un flujo corren en el orden escrito', has(/OK\s+FL-PROBE-005-B/), has(/FL-PROBE-005-B/) ? '' : 'sin fila FL-PROBE-005-B');
   step('score: el que falla sale FALLO con la ruta de su evidencia', has(/FALLO\s+FL-PROBE-002-A\s+\S+\s+build\/keel-failures\/FL-PROBE-002-A\.json/));
   step('score: un pánico es el FALLO de su escenario y la suite sigue', has(/FALLO\s+FL-PROBE-006-A/) && has(/OK\s+FL-PROBE-005-A/));
   step('score: el flujo que no arranca deja sus casos OMITIDOS', has(/OMITIDO\s+FL-PROBE-003-A/), has(/OMITIDO/) ? '' : 'sin fila OMITIDO');
   step('score: y lo nombra como arnés roto, con su causa', has(/ARNÉS/) && has(/TestProbeInit\s+\(arranque del flujo\)/) && has(/keel_tabla_que_no_existe/));
-  step('score: un id FL-* que el documento no declara sale AJENO y no puntúa', has(/AJENO\s+FL-PROBE-099-A/) && !has(/^\s+OK\s+FL-PROBE-099-A/m) && /RESULTADO: KO — 10 OK/.test(lines), lines.match(/RESULTADO:.*/)?.[0] ?? '');
+  step('score: un id FL-* que el documento no declara sale AJENO y no puntúa', has(/AJENO\s+FL-PROBE-099-A/) && !has(/^\s+OK\s+FL-PROBE-099-A/m) && /RESULTADO: KO — 11 OK/.test(lines), lines.match(/RESULTADO:.*/)?.[0] ?? '');
   step('score: un flujo del documento sin prueba sale NO_EJERC', has(/NO_EJERC\s+FL-PROBE-004/) && !has(/NO_EJERC\s+FL-PROBE-00[12356]/));
   step('score: con algo que arbitrar sale con 1', run1.status === 1, `código ${run1.status}`);
   const readJson = (name) => {

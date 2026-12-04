@@ -172,6 +172,7 @@ conectado a él (SMOKE-8 lo comprueba en el humo).
 | `s.DeadLetterMessages(suscripción)` | siempre | lo que acabó en el descarte de una suscripción: úsalo también para la aserción NEGATIVA (el duplicado absorbido no acaba aquí) |
 | `s.PurgeMessages(canal o suscripción)` | siempre | vacía un canal justo antes de la acción cuyo Then afirma que NO se publica nada (con Kafka, que no borra, mueve la marca de lectura al final; con SNS/SQS, lo publicado se lee y se purga en la cola de arnés de cada canal) |
 | `s.StopBroker()` / `s.StartBroker()` | siempre | el canal indisponible: lo para, y lo levanta esperando a que el servidor vuelva a estar conectado |
+| `s.StopDatabase()` / `s.StartDatabase()` | con persistencia | el almacén indisponible: para la base y la levanta esperando a que acepte sentencias; los datos sobreviven. Restáurala con `defer s.StartDatabase()`; si el escenario no llega, la levanta la preparación del flujo siguiente. Nunca el runtime de contenedores a mano |
 | `s.DeadLetteredEvents()` | con `reliability: outbox` | cuántos eventos se rindió el outbox: el Then natural de casi cualquier escenario del outbox es que siga en 0 |
 | `s.AbandonOutboxEvent(evento)` / `s.ClearAbandonedOutboxEvents()` | con `reliability: outbox` | agota el presupuesto de reintentos del evento pendiente de ese tipo (la precondición de la rendición) y lo retira después |
 

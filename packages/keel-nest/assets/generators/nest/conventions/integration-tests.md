@@ -45,6 +45,7 @@ Lo genera build y **no se edita** (ver § El arnés es del generador). Lo que tr
 | `deadLetterMessages(suscripción, n?)` | lo que acabó en el descarte de esa suscripción; también para la aserción NEGATIVA (un duplicado absorbido no acaba ahí) |
 | `await purgeMessages(canal)` | vacía un canal justo antes de la acción cuyo Then afirma que no se publica nada (con Kafka, que no borra, mueve la marca de lectura) |
 | `await stopBroker()` / `await startBroker()` | el canal indisponible; `startBroker` espera a que la conexión del servicio vuelva (con SNS/SQS, además resiembra la topología y espera a que la suscripción entregue) |
+| `await stopDatabase()` / `await startDatabase()` | el almacén indisponible (con persistencia): para la base y la levanta esperando a que acepte sentencias; los datos sobreviven. Restáurala en un `finally`; si el escenario no llega, la levanta `useFlow()` al empezar el flujo siguiente. Nunca el runtime de contenedores a mano |
 | `await deadLetteredEvents()` | cuántos eventos se rindió el outbox: el Then natural de un escenario del outbox es que siga en 0 |
 | `await abandonOutboxEvent(evento)`, `clearAbandonedOutboxEvents()` | agota los reintentos de un evento pendiente (la rendición, sin esperar 40 intentos) y lo retira después |
 | `await pauseOutboxRelay()` / `resumeOutboxRelay()` | deja filas pendientes sin entregar mientras el escenario lo necesite |

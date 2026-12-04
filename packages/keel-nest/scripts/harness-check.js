@@ -8,7 +8,10 @@
 // base, que `reset-db.sh` vacía los datos y RESPETA el historial de migraciones, que Vitest escribe el
 // XML que `score-scenarios.sh` sabe leer, y que cada desenlace sale con su código y su evidencia.
 //
-//   node packages/keel-nest/scripts/harness-check.js [--keep]
+//   node packages/keel-nest/scripts/harness-check.js [--keep] [--sabotage=reset-timer|db-lever]
+//
+// --sabotage=db-lever (G31, corrida notifications-dotnet 2026-12-03) deja stopDatabase sin parar nada (`inspect` en vez
+// de `stop`): la sonda de la palanca (FL-PROBE-001-D) tiene que salir en rojo, y solo ella.
 //   npm run harness-check --workspace packages/keel-nest
 //
 // Las pruebas de flujo son SONDAS escritas aquí (los handlers del proyecto recién generado son TODOs):
@@ -96,6 +99,18 @@ if (process.argv.includes('--sabotage=reset-timer')) {
   }
   fs.writeFileSync(reset, sabotaged);
 }
+// --sabotage=db-lever (G31): stopDatabase pregunta por el contenedor en vez de pararlo. Verde es que caiga FL-PROBE-001-D.
+if (process.argv.includes('--sabotage=db-lever')) {
+  const flowTs = path.join(projectDir, 'test', 'integration', 'support', 'flow.ts');
+  const original = fs.readFileSync(flowTs, 'utf8');
+  const sabotaged = original.replace("['stop', DATABASE_CONTAINER]", "['inspect', DATABASE_CONTAINER]");
+  if (sabotaged === original) {
+    console.error('sabotaje db-lever: flow.ts ya no tiene la forma que el sabotaje rompe');
+    process.exit(2);
+  }
+  fs.writeFileSync(flowTs, sabotaged);
+}
+const sabotaged = process.argv.some((arg) => arg.startsWith('--sabotage='));
 const install = npm(projectDir, ['install', '--no-audit', '--no-fund']);
 if (!step('npm install', install.ok)) {
   console.error(install.output);
@@ -105,6 +120,24 @@ if (!step('npm install', install.ok)) {
 const flowsDir = path.join(projectDir, 'test', 'integration');
 const probe = (name, content) => fs.writeFileSync(path.join(flowsDir, `${name}.test.ts`), content);
 const unprobe = (name) => fs.rmSync(path.join(flowsDir, `${name}.test.ts`), { force: true });
+
+// La credencial de las sondas: con seguridad, la autorización se decide ANTES de enrutar, así que un camino sin ella es
+// 401 y la sonda mediría la seguridad en vez de la API. Es la misma que lleva el humo (SMOKE-4), leída de lo que emitió
+// build para no tener una segunda fuente; sin seguridad, ninguna. El mismo arreglo que el harness-check de keel-go.
+{
+  const smoke = fs.readFileSync(path.join(flowsDir, 'harness-smoke.test.ts'), 'utf8');
+  const credential = /\{ \.\.\.(.+), 'X-Correlation-Id'/.exec(smoke)?.[1] ?? null;
+  const exported = /import \{ ([^}]+) \} from '\.\/support\/flow\.js';/.exec(smoke)?.[1].split(',').map((name) => name.trim()) ?? [];
+  const used = credential ? exported.filter((name) => new RegExp(`\\b${name}\\b`).test(credential)) : [];
+  fs.writeFileSync(
+    path.join(flowsDir, 'support', 'probe-auth.ts'),
+    `${used.length > 0 ? `import { ${used.join(', ')} } from './flow.js';\n\n` : ''}/** La credencial con la que piden a la API las sondas de harness-check. */
+export async function probeAuth(): Promise<Record<string, string>> {
+  return ${credential ? `{ ...${credential} }` : '{}'};
+}
+`
+  );
+}
 
 // ── La caja negra: una prueba de flujo que importa el servicio no pasa check:architecture ──
 probe(
@@ -149,16 +182,23 @@ if (!step('bash infra/up.sh', up.status === 0, up.status === 0 ? '' : up.output.
 try {
   const validate = bash(projectDir, 'infra/validate-infra.sh');
   step('bash infra/validate-infra.sh', validate.status === 0, validate.status === 0 ? '' : validate.output.slice(-1200));
+  // El realm de prueba lo siembra init-keycloak.sh tras cada up.sh, como dice el README (up.sh dejó de hacerlo): sin él, el
+  // humo del arnés cae en las credenciales. El mismo arreglo que el harness-check de keel-go y keel-dotnet.
+  if (fs.existsSync(path.join(projectDir, 'infra', 'init-keycloak.sh'))) {
+    const seeded = bash(projectDir, 'infra/init-keycloak.sh');
+    step('bash infra/init-keycloak.sh siembra el realm de prueba', seeded.status === 0, seeded.status === 0 ? '' : seeded.output.slice(-1200));
+  }
 
   // Una que pasa, y que además mide el reset contra la base real: vacía los datos y respeta el
   // historial de migraciones (el placeholder {history} del catálogo, sustituido por la plataforma).
   probe(
     'probe-ok',
-    `import { INSTANT_SHAPE, ROUTE_BASE, UUID_SHAPE, db, eventually, fireTimer, resetState, useFlow } from './support/flow.js';
+    `import { INSTANT_SHAPE, ROUTE_BASE, UUID_SHAPE, db, eventually, fireTimer, resetState, startDatabase, stopDatabase, useFlow } from './support/flow.js';
+import { probeAuth } from './support/probe-auth.js';
 describe('FL-PROBE-001 · sonda en verde', () => {
   const flow = useFlow();
   it('FL-PROBE-001-A: una ruta inexistente responde 404 con ErrorResponse', async () => {
-    const response = await flow.get(\`\${ROUTE_BASE}/keel-probe\`);
+    const response = await flow.get(\`\${ROUTE_BASE}/keel-probe\`, await probeAuth());
     expect(response.status, response.body).toBe(404);
     // Las piezas de aserción del arnés: el número con su texto exacto y la forma de lo generado.
     expect(response.jsonExact().status).toBe('404');
@@ -190,6 +230,20 @@ describe('FL-PROBE-001 · sonda en verde', () => {
     // El sondeador duerme como mucho timer.max-sleep-ms (30 s en local): lo recoge, lo ejecuta y lo rearma.
     await eventually(() => db("SELECT due_at FROM keel_timer WHERE kind = 'purge:keel_timer'").trim() !== fired, 45_000, 'el sondeador de la app no recogió el recurrente adelantado');
   }, 70_000);
+  // La palanca del almacén indisponible (G31, corrida notifications-dotnet 2026-12-03): con la base parada, la sentencia
+  // del arnés falla; levantada, vuelve a contestar y el servidor del flujo sigue vivo. Mide la PALANCA, no una ruta: recién
+  // generado, todo handler que lee la base es un TODO del agente y responde 500.
+  it('FL-PROBE-001-D: stopDatabase para la base y startDatabase la devuelve', async () => {
+    expect(db('SELECT 1').trim()).toContain('1');
+    try {
+      await stopDatabase();
+      expect(() => db('SELECT 1')).toThrow();
+    } finally {
+      await startDatabase();
+    }
+    expect(db('SELECT 1').trim()).toContain('1');
+    expect((await flow.get('/livez')).status).toBe(200);
+  }, 300_000);
   // Un id que el documento no declara: sale AJENO y no puntúa (keel-core/gen/junit-scoring).
   it('FL-PROBE-099-A: un caso fuera del documento', () => expect(true).toBe(true));
 });
@@ -199,10 +253,11 @@ describe('FL-PROBE-001 · sonda en verde', () => {
   probe(
     'probe-fail',
     `import { ROUTE_BASE, useFlow } from './support/flow.js';
+import { probeAuth } from './support/probe-auth.js';
 describe('FL-PROBE-002 · sonda en rojo', () => {
   const flow = useFlow();
   it('FL-PROBE-002-A: espera un 200 que no llega', async () => {
-    const response = await flow.get(\`\${ROUTE_BASE}/keel-probe-rojo\`);
+    const response = await flow.get(\`\${ROUTE_BASE}/keel-probe-rojo\`, await probeAuth());
     expect(response.status).toBe(200);
   });
 });
@@ -248,10 +303,11 @@ describe('FL-PROBE-003 · sonda que no arranca', () => {
   const has = (pattern) => pattern.test(lines);
   step('score: un escenario en verde sale OK', has(/OK\s+FL-PROBE-001-A/) && has(/OK\s+FL-PROBE-001-B/), has(/OK\s+FL-PROBE-001-B/) ? '' : lines.slice(-2500));
   step('el reset conserva los recurrentes del cronómetro y fireTimer despierta al sondeador de la app', has(/OK\s+FL-PROBE-001-C/), has(/OK\s+FL-PROBE-001-C/) ? '' : lines.slice(-2500));
+  step('la palanca de la base la para y la devuelve (FL-PROBE-001-D)', has(/OK\s+FL-PROBE-001-D/), has(/FL-PROBE-001-D/) ? '' : 'sin fila FL-PROBE-001-D');
   step('score: el que falla sale FALLO con la ruta de su evidencia', has(/FALLO\s+FL-PROBE-002-A\s+probe-fail\s+build\/keel-failures\/FL-PROBE-002-A\.json/));
   step('score: el flujo que no arranca deja sus casos OMITIDOS', has(/OMITIDO\s+FL-PROBE-003-A/), has(/OMITIDO/) ? '' : 'sin fila OMITIDO');
   step('score: y lo nombra como arnés roto, con su causa', has(/ARNÉS/) && has(/probe-init\s+\(arranque del flujo\)/) && has(/DB_URL|obligatori/i));
-  step('score: un id FL-* que el documento no declara sale AJENO y no puntúa', has(/AJENO\s+FL-PROBE-099-A/) && !has(/^\s+OK\s+FL-PROBE-099-A/m) && has(/RESULTADO: KO — 3 OK/));
+  step('score: un id FL-* que el documento no declara sale AJENO y no puntúa', has(/AJENO\s+FL-PROBE-099-A/) && !has(/^\s+OK\s+FL-PROBE-099-A/m) && new RegExp(`RESULTADO: KO — ${sabotaged ? 3 : 4} OK`).test(lines));
   step('score: un flujo del documento sin prueba sale NO_EJERC', has(/NO_EJERC\s+FL-PROBE-004/) && !has(/NO_EJERC\s+FL-PROBE-00[123]/));
   step('score: con algo que arbitrar sale con 1', run1.status === 1, `código ${run1.status}`);
   let report = null;

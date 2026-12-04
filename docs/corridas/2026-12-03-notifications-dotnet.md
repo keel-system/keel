@@ -52,7 +52,10 @@ input `recipient` no declara `filter`, y la nota del handler lo dice), `ListVers
   solo tenía `StopBroker` y `StopStorage`. Ahora `StopDatabase`/`StartDatabase` (con persistencia, relacional o
   documental; en MongoDB la espera pide primario) y `StopMailRelay`/`StartMailRelay` (con correo), con
   `RestoreInfrastructure` antes de arrancar el servidor de cada flujo (`infra-levers.js`, y `MailHarness.AnswersAsync`
-  en `Support/Mail.cs`). keel-nest y keel-go tampoco los tienen: queda como seguimiento.
+  en `Support/Mail.cs`). keel-nest y keel-go tampoco los tenían: ahora los emiten con los mismos nombres y el mismo
+  contenedor (`stopDatabase`/`stopMailRelay` en `flow.ts`; `s.StopDatabase()`/`s.StopMailRelay()` en
+  `infra_levers_test.go`), y `keel-go/test/infra-levers.test.js` compara la paridad en los cuatro. En keel-nest, la
+  restauración pregunta en vez de recordar, porque Vitest puede aislar los módulos por archivo.
 
 Descartado como defecto del generador: la lista fija de `serviceClients` en `NotificationRequestsListener`. La regla de
 resolución del emisor («un source solo resuelve si es un serviceClient con `notification:send`») va en la prosa de
@@ -74,6 +77,13 @@ resolución del emisor («un source solo resuelve si es un serviceClient con `no
 - `mail-check`, en verde: `Support/Mail.cs`, con `AnswersAsync`, sigue compilando solo. `StopMailRelay` no tiene sonda en vivo:
   el diseño de `harness-check` (product-catalog) no tiene correo, y la palanca solo está medida por la compilación de
   notification-mailer.
+
+- keel-nest y keel-go: la sonda de la palanca en su `harness-check` (`FL-PROBE-001-D` en keel-nest, que mide la palanca
+  y el servidor vivo, porque recién generado todo handler que lee la base es un TODO; `FL-PROBE-001-H` en keel-go, con la
+  ruta de `FL-PROBE-001-F`, que lee la base sin handler y mide además la reconexión). 29/29 y 33/33. Con
+  `--sabotage=db-lever` cae exactamente la sonda y lo que arrastra: 3 pasos en keel-nest y 4 en keel-go, su lista
+  declarada. keel-nest arrastraba el mismo hueco que keel-dotnet: no sembraba el realm y sus sondas iban sin token.
+  Ahora siembra, y las sondas llevan `probeAuth()`, con la credencial del SMOKE-4 de `harness-smoke.test.ts`.
 
 De paso, `harness-check` de keel-dotnet estaba roto de antes, con el mismo defecto que el de keel-go. No sembraba el realm
 (`up.sh` ya no lo hace), así que el humo caía y la suite no llegaba a ejecutarse. Además, sus sondas pedían sin token a

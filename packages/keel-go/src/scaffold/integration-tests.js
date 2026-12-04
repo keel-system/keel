@@ -33,6 +33,7 @@ import { documentFlowMembers, documentProbe, documentSmokeCase, mongoEvalSection
 import { MAIL_HARNESS_FILE, MAIL_HARNESS_IMPORTS, mailHarnessBody, mailSmokeCase } from './mail-harness.js';
 import { CACHE_HARNESS_FILE, cacheHarnessBody } from './cache.js';
 import { STORAGE_HARNESS_FILE, storageHarnessBody, usesStorageControl } from './storage.js';
+import { INFRA_LEVERS_FILE, infraLeverBody, infraLeverImports, restoreInfrastructureCall } from './infra-levers.js';
 import { alignRows, goString } from '../lib/go-source.js';
 import { missingClockCountSql, rescueProbes, stallSql } from '@keel-system/keel-core/gen';
 import { GO_INFRA } from './infra.js';
@@ -86,9 +87,18 @@ export function generate(model) {
           }
         ]
       : []),
+    // Con base o correo, la palanca del almacén y la del relay caídos (G31).
+    ...(infraLeverBody(model, leverProbes(model))
+      ? [{ path: `${dir}/${INFRA_LEVERS_FILE}`, content: integrationFile(model, { imports: infraLeverImports(model, leverProbes(model)), body: infraLeverBody(model, leverProbes(model)) }) }]
+      : []),
     { path: SCORE_SCENARIOS_SH, content: scoreScenariosScript(model) },
     { path: CHECK_FLOWS_SH, content: checkFlowsScript(model) }
   ];
+}
+
+/** Los dos caminos del arnés a la base, para saber si hay palanca de la base (infra-levers.js). */
+function leverProbes(model) {
+  return { relationalProbe: dbProbe(model), documentProbe: documentProbe(model) };
 }
 
 /** ¿Hay `infra/reset-db.sh`? Las mismas condiciones con las que lo escribe infra-scripts.js. */
@@ -389,7 +399,7 @@ func StartFlow(t *testing.T, given func(s *Scenario)) *Flow {
 
 func (f *Flow) prepare(given func(s *Scenario)) error {${usesReplica(model) ? `
 	// Red: una réplica que el flujo anterior dejó viva seguiría publicando y barriendo sobre este.
-	replica.stop()` : ''}
+	replica.stop()` : ''}${restoreInfrastructureCall(model, leverProbes(model))}
 	if err := server.ensureStarted(f.t.Context()); err != nil {
 		return err
 	}${reset ? `

@@ -207,6 +207,20 @@ async function mailIdsTo(address: string): Promise<string[]> {
   return (body.messages ?? []).map((message) => message.ID);
 }
 
+/**
+ * ¿Contesta el buzón? El sondeo de stopMailRelay/startMailRelay y de la restauración de flow.ts: aquí el fallo es la
+ * respuesta, no un error. Con el contenedor parado, la conexión se rechaza. No se reexporta a los flujos.
+ */
+export async function mailAnswers(): Promise<boolean> {
+  try {
+    const response = await fetch(\`\${MAIL_API}${ROUTES.info()}\`, { signal: AbortSignal.timeout(5_000) });
+    await response.body?.cancel();
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** El mensaje COMPLETO por su id: la búsqueda solo trae el resumen, y sin esto no se afirma sobre el cuerpo. */
 async function mailMessage(id: string): Promise<MailMessageView> {
   return (await mailApi(\`${ROUTES.message('')}\${id}\`)) as MailMessageView;

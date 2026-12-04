@@ -34,6 +34,7 @@ import { documentHarnessSection, documentProbe } from './document-harness.js';
 import { usesClusterScenarios } from '@keel-system/keel-core/gen/cluster-scenarios';
 import { cacheHarnessSection } from './cache.js';
 import { storageHarnessSection, usesMultipart } from './storage.js';
+import { infraLeverImports, infraLeverSection, restoreInfrastructureCall } from './infra-levers.js';
 import { usesStatementCount } from '@keel-system/keel-core/gen/features';
 import { ageDeadlineScript, fireTimerScript } from '@keel-system/keel-core/gen/mongo-probes';
 import { deadlineAgingSection, fireScheduleCall, firesTimer, timerFireSection } from './timer.js';
@@ -175,7 +176,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from '../../../src/app.module.js';
 import { loadConfiguration } from '../../../src/infrastructure/config/configuration.js';
-import { HTTP_APPLICATION_OPTIONS, configureHttp, createHttpAdapter } from '../../../src/infrastructure/http/http-platform.js';${statementCountImports(model)}${messagingHarnessImports(model)}${stub ? `
+import { HTTP_APPLICATION_OPTIONS, configureHttp, createHttpAdapter } from '../../../src/infrastructure/http/http-platform.js';${statementCountImports(model)}${messagingHarnessImports(model)}${infraLeverImports(model)}${stub ? `
 import { forgetSequences } from './http-stub.js';
 
 // El proveedor de prueba (WireMock de infra/): los flujos lo programan con estos helpers, importados de aquí.
@@ -336,7 +337,7 @@ export function useFlow(): Flow {
   // Vitest 5: el primer argumento es el contexto de fixtures (tiene que desestructurarse) y la
   // suite llega en el segundo.
   beforeAll(async ({}, suite) => {
-    try {
+    try {${restoreInfrastructureCall(model, { relationalProbe: probe, documentProbe: documentProbe(model) })}
       app = await startServer();
       currentApp = app;
       const address = app.getHttpServer().address() as AddressInfo;
@@ -519,7 +520,7 @@ const DB_QUERY_ARGV: readonly string[] = ${JSON.stringify(probe.argv)};
 export function db(sql: string): string {
   return run(containerRuntime(), ['exec', DB_CONTAINER, ...DB_QUERY_ARGV, sql], '¿Está la base arriba (bash infra/up.sh)?');
 }
-${rescueSection(model)}${httpStubHarness.reconciliationAgingSection(model, { idLiteralDeclared: rescueSection(model) !== '' })}${deadlineAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${deletionAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${timerFireSection(model, { relational: true })}` : ''}${statementCountSection(model)}${documentHarnessSection(model)}${documentProbe(model) ? deadlineAgingSection(model, { document: true, ageDeadlineScript }) + deletionAgingSection(model, { document: true }) + timerFireSection(model, { document: true, fireTimerScript }) : ''}${identitySection(model)}${messagingHarnessSection(model)}${cacheHarnessSection(model)}${storageHarnessSection(model)}
+${rescueSection(model)}${httpStubHarness.reconciliationAgingSection(model, { idLiteralDeclared: rescueSection(model) !== '' })}${deadlineAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${deletionAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${timerFireSection(model, { relational: true })}` : ''}${statementCountSection(model)}${documentHarnessSection(model)}${documentProbe(model) ? deadlineAgingSection(model, { document: true, ageDeadlineScript }) + deletionAgingSection(model, { document: true }) + timerFireSection(model, { document: true, fireTimerScript }) : ''}${identitySection(model)}${messagingHarnessSection(model)}${cacheHarnessSection(model)}${storageHarnessSection(model)}${infraLeverSection(model, { relationalProbe: probe, documentProbe: documentProbe(model) })}
 
 /** Espera hasta que \`condition\` se cumpla o se agote \`timeoutMs\`; lanza con \`message\` si no llega. */
 export async function eventually(condition: () => boolean | Promise<boolean>, timeoutMs = 10_000, message = 'la condición no se cumplió a tiempo'): Promise<void> {

@@ -389,7 +389,9 @@ test('lo que enseñan la skill de RabbitMQ y integration-tests.md de la mensajer
   const harness = rabbit['tests/integration/messaging_test.go'];
   const taught = [...section.matchAll(/`s\.([A-Z]\w*)\(/g)].map((match) => match[1]).filter((name) => name !== 'Deliver');
   assert.ok(taught.length >= 9, taught.join(', '));
-  for (const name of taught) assert.match(harness + rabbit['tests/integration/flow_test.go'], new RegExp(`func \\(s \\*Scenario\\) ${name}\\(`), name);
+  // Las palancas de la base y del relay (G31) viven en su propio archivo del arnés.
+  const scenario = harness + rabbit['tests/integration/flow_test.go'] + (rabbit['tests/integration/infra_levers_test.go'] ?? '');
+  for (const name of taught) assert.match(scenario, new RegExp(`func \\(s \\*Scenario\\) ${name}\\(`), name);
   for (const member of ['RoutingKey string', 'func (m BrokerMessage) EventID() string', 'func (m BrokerMessage) EventType() string', 'func (m BrokerMessage) Type() string', 'func (m BrokerMessage) Payload() map[string]any']) {
     assert.ok(harness.includes(member), member);
   }
