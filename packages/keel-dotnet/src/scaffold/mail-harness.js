@@ -229,6 +229,23 @@ ${waitDoc}
     }
 
     /// <summary>El mensaje COMPLETO por su id: la búsqueda solo trae el resumen, y sin esto no se afirma sobre el cuerpo.</summary>
+    /// <summary>
+    /// ¿Contesta el buzón? El sondeo de StopMailRelay/StartMailRelay (Support/FlowTest.cs): aquí el fallo es la respuesta,
+    /// no un error. Con el contenedor parado, la conexión se rechaza.
+    /// </summary>
+    public static async Task<bool> AnswersAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync($"{Api}${ROUTES.info()}");
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
+
     private static Task<JsonElement> MessageAsync(string id) => GetAsync($"${ROUTES.message('')}{id}");
 
     private static async Task<JsonElement> GetAsync(string path)

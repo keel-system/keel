@@ -12,6 +12,7 @@ keel-nest.
 | `MailCount(address)` | Cuántos hay AHORA, sin esperar. Solo después de un `AwaitMailTo`: contar antes mide el estado de antes. |
 | `AssertNoMailTo(address)` | Que NO salió. Espera el mismo techo a propósito: sin él, «no ha llegado» y «todavía no ha llegado» son lo mismo. |
 | `RelayRejectsRecipients()` / `RelayAccepts()` | El relay rechaza a TODOS con un 550 (el envío que acaba fallido), hasta que se le diga o hasta el siguiente reset. |
+| `await StopMailRelay()` / `await StartMailRelay()` | El relay CAÍDO: el servicio no puede ni conectar, así que el envío falla sin respuesta (el error de entrega, no el rechazo). Con él parado tampoco contesta el buzón: los Then sobre el correo van después de `StartMailRelay()`, en un `finally`. Al volver el buzón está vacío. Nunca `Harness.Run` con el runtime a mano. |
 | `RejectedAddress(localPart)` | Una dirección que el relay rechaza ella sola (`@rejected.invalid`): el rechazo SELECTIVO. El correo de los demás la sigue NOMBRANDO en `To`: que no le llegó se afirma por el desenlace del envío, no con `AssertNoMailTo`. |
 
 ```csharp

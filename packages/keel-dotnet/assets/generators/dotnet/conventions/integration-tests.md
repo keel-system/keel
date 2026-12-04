@@ -49,6 +49,7 @@ Lo genera build y **no se edita** (ver § El arnés es del generador). Un flujo 
 | `DeadLetterMessages(suscripción, n?)` | lo que acabó en el descarte de una suscripción: úsalo también para la aserción NEGATIVA (el duplicado absorbido no acaba aquí) |
 | `await PurgeMessages(canal o suscripción)` | vacía un canal justo antes de la acción cuyo Then afirma que NO se publica nada |
 | `await StopBroker()` / `await StartBroker()` | el canal indisponible: lo para, y lo levanta esperando a que el servidor vuelva a estar conectado |
+| `await StopDatabase()` / `await StartDatabase()` | el almacén indisponible (con persistencia): para la base y la levanta esperando a que acepte sentencias; los datos sobreviven. Restáurala en un `finally`; si el escenario no llega, la levanta la preparación del flujo siguiente. Nunca `Harness.Run` con el runtime a mano |
 | `DeadLetteredEvents()` | cuántos eventos se rindió el outbox (solo con `reliability: outbox`): el Then natural de casi cualquier escenario del outbox es que siga en 0 |
 | `AbandonOutboxEvent(evento)` / `ClearAbandonedOutboxEvents()` | agota el presupuesto de reintentos del evento pendiente de ese tipo (la precondición de la rendición) y lo retira después |
 

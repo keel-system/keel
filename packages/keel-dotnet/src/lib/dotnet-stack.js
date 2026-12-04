@@ -39,6 +39,10 @@ export const PACKAGES = {
   // ASP.NET Core para pedir las rutas del servidor sin abrir un puerto.
   'xunit.v3': { version: '4.0.2', license: 'Apache-2.0', use: 'pruebas' },
   'Microsoft.AspNetCore.Mvc.Testing': { version: '10.0.13', license: 'MIT', use: 'pruebas del servidor en memoria' },
+  // El log de un caso de uso (G30, corrida notifications-dotnet, 2026-12-03): Application no ve el framework compartido de
+  // ASP.NET Core —abrírselo rompería la frontera—, así que un handler no podía pedir `ILogger<T>` y un diseño que dice
+  // «solo se registra en el log» quedaba sin cumplir. Solo las abstracciones, alineadas con el resto de Microsoft.*.
+  'Microsoft.Extensions.Logging.Abstractions': { version: '10.0.13', license: 'MIT', use: 'ILogger<T> en los casos de uso (Application)' },
   // La persistencia relacional (incremento 6): EF Core y su proveedor de PostgreSQL, que trae Npgsql. La licencia
   // de Npgsql es la de PostgreSQL (permisiva, tipo MIT). Verificadas el 2026-10-13.
   'Microsoft.EntityFrameworkCore': { version: '10.0.13', license: 'MIT', use: 'persistencia relacional (ORM)' },

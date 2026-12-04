@@ -587,7 +587,9 @@ ${exists.shadow ? `        var folded = ${value};
   }
   // Los finders de las búsquedas (DSL 2.22): los filtros del diseño sobre la fila, y solo esos.
   methods.push(...relationalFinderMethods(model, entity));
-  if (finderEnums(model, entity)) usings.push(namespaceOf(model, 'enums'));
+  // El relevo de un índice condicionado sobre una hija compara con la constante de un enum (G29, corrida
+  // notifications-dotnet, 2026-12-03: la condición `status: active` de EmailTemplateVersion no compilaba).
+  if (finderEnums(model, entity) || reliefUsesEnum(model, entity)) usings.push(namespaceOf(model, 'enums'));
   // La lectura acotada (DSL 2.27): las cargas y el predicado que los finders acotados suman a su consulta.
   const scoped = readScopeRelationalMethods(model, entity);
   if (scoped.length > 0 && scopedLoadsOf(model, entity).length > 0) usings.push(namespaceOf(model, 'errors'));
@@ -713,6 +715,11 @@ ${entries.join('\n')}
  * que tenía la condición muere con la unicidad del diseño en el camino feliz (corrida payment-dotnet, FL-MTH-003, donde el
  * agente lo escribió a mano en el adaptador). Un agregado nuevo no tiene filas que relevar.
  */
+/** ¿Compara el relevo de alguna hija con la constante de un enum? Entonces el adaptador necesita el `using` de Enums. */
+function reliefUsesEnum(model, entity) {
+  return childReliefs(model, entity).some((relief) => relief.child.fields.find((candidate) => candidate.name === relief.field)?.kind === 'enum');
+}
+
 function childReliefLines(model, entity) {
   return childReliefs(model, entity).map((relief) => {
     const { collection, child, idName, field, stored } = relief;

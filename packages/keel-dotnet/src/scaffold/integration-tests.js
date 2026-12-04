@@ -43,6 +43,7 @@ import { storageFlowMembers, uploadHarnessSection, uploadPartRecord, usesMultipa
 import { httpStubFile, idLiteralMember, reconciliationAgingMembers, usesHttpStub } from './http-stub-harness.js';
 import { usesLastKnown } from './http-clients.js';
 import { mailHarnessFile, mailSmokeCase } from './mail-harness.js';
+import { infraLeverMembers, restoreInfrastructureCall } from './infra-levers.js';
 import { usesClusterScenarios } from '@keel-system/keel-core/gen/cluster-scenarios';
 import { statementCountHarnessSection, statementCountLaunch, statementCountMembers, statementCountSmokeCase } from './statement-count.js';
 
@@ -164,6 +165,8 @@ function flowTestCs(model) {
   helpers.push(...cacheHarnessMembers(model));
   // Con storage, la subida y la palanca del almacén caído.
   helpers.push(...storageFlowMembers(model));
+  // Con base o correo, la palanca del almacén y la del relay caídos (G31).
+  helpers.push(...infraLeverMembers(model));
   // Con API y persistencia relacional, el coste de una petición (statement-count.js).
   helpers.push(...statementCountMembers(model));
   return csFile({
@@ -225,7 +228,7 @@ ${api ? `    /// <summary>Prefijo de todas las rutas del servicio (basePath del 
             return;
         }
         try
-        {
+        {${restoreInfrastructureCall(model)}
             await FlowServer.EnsureStartedAsync(TestContext.Current.CancellationToken);${usesReplica(model) ? `
             // Red: una réplica que el flujo anterior dejó viva seguiría publicando y barriendo sobre este.
             ReplicaServer.Stop();` : ''}${reset ? `

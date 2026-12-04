@@ -67,6 +67,10 @@ Se leen al arrancar: cambian con un reinicio, nunca en caliente. Solo se declara
   traza en cada línea. Nada de `Console.WriteLine`, que se salta el formato y los niveles. Lo veta
   `infra/check-logging.sh`, junto con loguear un objeto de entrada entero, construir el mensaje a mano, un `LogError`
   desde Domain o Application y lanzar trabajo sin el contexto de la petición.
+- **Un caso de uso que el diseño manda registrar** («solo se registra en el log») pide `ILogger<T>` en el constructor
+  primario de su handler: Application referencia `Microsoft.Extensions.Logging.Abstractions` (y nada más del
+  framework) y `AddUseCases` lo resuelve por DI. Información o aviso, con el id y nunca el dato personal; el log de
+  frontera del mediator no basta, porque va en `Debug` y solo lleva el nombre de la operación.
 
 ## Perfiles
 

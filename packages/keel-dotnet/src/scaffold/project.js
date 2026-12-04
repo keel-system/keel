@@ -29,9 +29,12 @@ import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
 import { DOCKERIGNORE } from './deploy.js';
 import { PROVIDER_PACKAGES, relationalEngine } from './relational-engine.js';
 
+/** Lo único que Application referencia además de Domain: las abstracciones del log (sin el framework de ASP.NET Core). */
+export const APPLICATION_LOGGING = 'Microsoft.Extensions.Logging.Abstractions';
+
 /** Los paquetes que usa ESTA solución: los del esqueleto y los de las capas que el diseño declara. */
 export function packagesFor(model) {
-  return ['YamlDotNet', 'xunit.v3', 'Microsoft.AspNetCore.Mvc.Testing', ...infrastructurePackages(model).filter((id) => id !== 'YamlDotNet')];
+  return ['YamlDotNet', 'xunit.v3', 'Microsoft.AspNetCore.Mvc.Testing', APPLICATION_LOGGING, ...infrastructurePackages(model).filter((id) => id !== 'YamlDotNet')];
 }
 
 /**
@@ -88,7 +91,8 @@ export function generate(model) {
     { path: '.gitattributes', content: '*.sh            text eol=lf\nDockerfile*     text eol=lf\n' },
     ...(toolsFor(model).length > 0 ? [{ path: '.config/dotnet-tools.json', content: toolsJson(toolsFor(model)) }] : []),
     { path: sln.domain.csproj, content: csproj({}) },
-    { path: sln.application.csproj, content: csproj({ references: [sln.domain], from: sln.application }) },
+    // Application ve a Domain y las abstracciones del log: un caso de uso puede pedir ILogger<T> (G30).
+    { path: sln.application.csproj, content: csproj({ references: [sln.domain], from: sln.application, packages: [APPLICATION_LOGGING] }) },
     {
       path: sln.infrastructure.csproj,
       content: csproj({

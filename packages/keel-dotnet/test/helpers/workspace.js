@@ -21,6 +21,7 @@ import { CHILD_CONDITIONAL_DESIGNS } from '../../../keel-core/test/helpers/child
 import { ENUM_KEY_DESIGNS } from '../../../keel-core/test/helpers/enum-key-designs.js';
 import { OPTIONAL_VO_DESIGNS } from '../../../keel-core/test/helpers/optional-vo-designs.js';
 import { INTERNAL_UNIQUE_DESIGNS } from '../../../keel-core/test/helpers/internal-unique-designs.js';
+import { ENUM_SHADOW_DESIGNS } from '../../../keel-core/test/helpers/enum-shadow-designs.js';
 
 const here = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const repoRoot = path.join(here, '..', '..', '..');
@@ -184,7 +185,9 @@ export const UNCOVERED_BRANCHES = [
   // puerto de la raíz (corrida payment-dotnet, 2026-11-27). Los MISMOS diseños que recorren los otros tres.
   // Y una raíz con clave natural ENUM (enum-key-designs.js; corrida notifications-spring, 2026-12-02).
   // Y un value object persistido con campos opcionales (optional-vo-designs.js).
-  ...[...INTERNAL_UNIQUE_DESIGNS, ...ENUM_KEY_DESIGNS, ...OPTIONAL_VO_DESIGNS].map((design) => ({
+  // Y las dos formas de un enum que no compilaban (enum-shadow-designs.js; corrida notifications-dotnet, 2026-12-03, G28 y
+  // G29): el campo opcional que se llama como su enum en un check, y el relevo de una hija condicionada por un enum.
+  ...[...INTERNAL_UNIQUE_DESIGNS, ...ENUM_KEY_DESIGNS, ...OPTIONAL_VO_DESIGNS, ...ENUM_SHADOW_DESIGNS].map((design) => ({
     name: design.name,
     from: design.from,
     mutate(manifest, layers, name) {

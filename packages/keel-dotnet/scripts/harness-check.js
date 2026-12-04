@@ -8,7 +8,7 @@
 // vacía los datos y RESPETA el historial de migraciones, que xUnit escribe el XML que `score-scenarios.sh` sabe
 // leer, y que cada desenlace sale con su código y su evidencia.
 //
-//   node packages/keel-dotnet/scripts/harness-check.js [--keep] [--sabotage=statement-count|reset-timer] [--database=mysql]
+//   node packages/keel-dotnet/scripts/harness-check.js [--keep] [--sabotage=statement-count|reset-timer|db-lever] [--database=mysql]
 //   npm run harness-check --workspace packages/keel-dotnet
 //
 // --database=mysql genera el proyecto sobre MySQL: la misma cadena con su CLI, su reset y sus literales (UUID_TO_BIN).
@@ -19,6 +19,10 @@
 //
 // --sabotage=reset-timer (DSL 2.26, inc. 8) devuelve al reset el vaciado entero de keel_timer: la sonda del cronómetro
 // (FL-PROBE-001-F) tiene que salir en rojo, y solo ella. Medido el 2026-11-08: los mismos 3 pasos rojos.
+//
+// --sabotage=db-lever (G31, corrida notifications-dotnet 2026-12-03) deja StopDatabase sin parar nada (`inspect` en vez
+// de `stop`): la sonda de la palanca (FL-PROBE-001-G) tiene que salir en rojo, y solo ella. Medido el 2026-12-03: los
+// mismos 3 pasos rojos que los otros dos sabotajes.
 //
 // Las pruebas de flujo son SONDAS escritas aquí (los handlers del proyecto recién generado son TODOs): una que pasa,
 // una que falla a propósito, una cuyo flujo no llega a arrancar, una que comprueba el orden de los escenarios y una
@@ -39,8 +43,8 @@ import { loadService } from '@keel-system/keel-core';
 
 const keep = process.argv.includes('--keep');
 const sabotage = process.argv.find((arg) => arg.startsWith('--sabotage='))?.split('=')[1] ?? null;
-if (sabotage && !['statement-count', 'reset-timer'].includes(sabotage)) {
-  console.error(`Sabotaje desconocido: ${sabotage}. Los hay: statement-count, reset-timer.`);
+if (sabotage && !['statement-count', 'reset-timer', 'db-lever'].includes(sabotage)) {
+  console.error(`Sabotaje desconocido: ${sabotage}. Los hay: statement-count, reset-timer, db-lever.`);
   process.exit(2);
 }
 const isWindows = process.platform === 'win32';
@@ -151,6 +155,18 @@ if (sabotage === 'reset-timer') {
   fs.writeFileSync(reset, sabotaged);
   console.log('(sabotaje: reset-timer)');
 }
+// --sabotage=db-lever (G31): StopDatabase pregunta por el contenedor en vez de pararlo. Verde es que caiga FL-PROBE-001-G.
+if (sabotage === 'db-lever') {
+  const flowTest = path.join(projectDir, 'tests', 'ProductCatalog.IntegrationTests', 'Support', 'FlowTest.cs');
+  const original = fs.readFileSync(flowTest, 'utf8');
+  const sabotaged = original.replace('["stop", DatabaseContainer]', '["inspect", DatabaseContainer]');
+  if (sabotaged === original) {
+    console.error('El sabotaje db-lever no se aplica a lo emitido hoy (¿cambió StopDatabase?).');
+    process.exit(2);
+  }
+  fs.writeFileSync(flowTest, sabotaged);
+  console.log('(sabotaje: db-lever)');
+}
 const compiled = dotnet(projectDir, ['build', 'ProductCatalog.slnx', '-c', 'Debug']);
 if (!step('la solución compila (con el proyecto de flujos)', compiled.ok, compiled.ok ? '' : compiled.output.slice(-1500))) process.exit(1);
 
@@ -162,6 +178,25 @@ const flowsDir = path.join(projectDir, 'tests', 'ProductCatalog.IntegrationTests
 const probe = (name, content) => fs.writeFileSync(path.join(flowsDir, `${name}.cs`), content);
 const unprobe = (name) => fs.rmSync(path.join(flowsDir, `${name}.cs`), { force: true });
 const probeHeader = 'namespace ProductCatalog.IntegrationTests;\n\nusing ProductCatalog.IntegrationTests.Support;\nusing Xunit;\n';
+
+// La credencial de las sondas: con seguridad, la autorización se decide ANTES de enrutar, así que un camino sin ella es
+// 401 y la sonda mediría la seguridad en vez de la API. Es la misma que lleva el humo (SMOKE-4), leída de lo que emitió
+// build para no tener una segunda fuente; sin seguridad, ninguna. El mismo arreglo que el harness-check de keel-go.
+const smokeCredential = /Dictionary<string, string> headers = (.+);/.exec(fs.readFileSync(path.join(flowsDir, 'HarnessSmoke.cs'), 'utf8'))?.[1] ?? null;
+probe(
+  'ProbeAuth',
+  `namespace ProductCatalog.IntegrationTests.Support;
+
+public abstract partial class FlowTest
+{
+    /// <summary>La credencial con la que piden a la API las sondas de harness-check.</summary>
+    protected static async Task<Dictionary<string, string>?> ProbeAuth()
+    {
+        ${smokeCredential ? `Dictionary<string, string> headers = ${smokeCredential};\n        return headers;` : 'await Task.CompletedTask;\n        return null;'}
+    }
+}
+`
+);
 
 // ── La caja negra: un flujo que nombra un tipo del servicio no compila ──
 probe('ProbeImportFlow', `${probeHeader}using ProductCatalog.Domain.Aggregate;\n\npublic sealed class ProbeImportFlow : FlowTest\n{\n    [Scenario("FL-PROBE-009-A: nombra el agregado")]\n    public void NombraElAgregado() => Assert.Equal("Product", nameof(Product));\n}\n`);
@@ -197,6 +232,12 @@ if (!step('bash infra/up.sh', up.status === 0, up.status === 0 ? '' : up.output.
 try {
   const validate = bash(projectDir, 'infra/validate-infra.sh');
   step('bash infra/validate-infra.sh', validate.status === 0, validate.status === 0 ? '' : validate.output.slice(-1200));
+  // El realm de prueba lo siembra init-keycloak.sh tras cada up.sh, como dice el README (up.sh dejó de hacerlo): sin él, el
+  // humo del arnés cae en las credenciales y la suite no se ejecuta. El mismo arreglo que el harness-check de keel-go.
+  if (fs.existsSync(path.join(projectDir, 'infra', 'init-keycloak.sh'))) {
+    const seeded = bash(projectDir, 'infra/init-keycloak.sh');
+    step('bash infra/init-keycloak.sh siembra el realm de prueba', seeded.status === 0, seeded.status === 0 ? '' : seeded.output.slice(-1200));
+  }
 
   // Una que pasa, y que además mide el reset contra la base real: vacía los datos y respeta el historial de
   // migraciones (el placeholder {history} del catálogo, sustituido por la plataforma).
@@ -208,7 +249,7 @@ public sealed class ProbeOkFlow : FlowTest
     [Scenario("FL-PROBE-001-A: una ruta inexistente responde 404 con ErrorResponse")]
     public async Task RutaInexistente()
     {
-        var response = await Get($"{RouteBase}/keel-probe");
+        var response = await Get($"{RouteBase}/keel-probe", await ProbeAuth());
         Assert.True(response.Status == 404, response.ToString());
         // Las piezas de aserción del arnés: el JSON estricto con la forma de lo generado.
         AssertJson("""{"timestamp":"<instant>","status":404,"error":"Not Found","code":null,"message":"Recurso no encontrado","details":null,"correlationId":"<uuid>"}""", response);
@@ -237,7 +278,7 @@ public sealed class ProbeOkFlow : FlowTest
             var url = await StartReplica();
             Assert.NotEqual(BaseUrl, url);
             Assert.Equal(url, await StartReplica());
-            var response = await OnReplica("GET", $"{RouteBase}/keel-probe");
+            var response = await OnReplica("GET", $"{RouteBase}/keel-probe", null, await ProbeAuth());
             Assert.True(response.Status == 404, response.ToString());
             Assert.Equal(404, response.Json().GetProperty("status").GetInt32());
         }
@@ -266,17 +307,17 @@ public sealed class ProbeOkFlow : FlowTest
     public async Task ElCosteSeCuenta()
     {
         var route = $"{RouteBase}/products";
-        var warm = await Get(route + "?size=2");
+        var warm = await Get(route + "?size=2", await ProbeAuth());
         Assert.True(warm.Status == 200, warm.ToString());
         var before = await QueryCount();
         var reads = await QueryExecutions();
         Assert.Equal(before, await QueryCount());
-        Assert.True((await Get(route + "?size=2")).Status == 200);
+        Assert.True((await Get(route + "?size=2", await ProbeAuth())).Status == 200);
         var small = await QueryCount() - before;
         Assert.True(small > 0, "un listado que lee la base no sumó ninguna sentencia");
         Assert.True(await QueryExecutions() - reads > 0, "las lecturas del listado no cuentan como lecturas");
         before = await QueryCount();
-        Assert.True((await Get(route + "?size=100")).Status == 200);
+        Assert.True((await Get(route + "?size=100", await ProbeAuth())).Status == 200);
         Assert.True(await QueryCount() - before <= small, "la página grande cuesta más que la pequeña");
     }
 
@@ -299,6 +340,27 @@ public sealed class ProbeOkFlow : FlowTest
         await Eventually(() => Task.FromResult(Count("kind = 'purge:keel_timer' AND due_at > " + DbNow) == "1"), TimeSpan.FromSeconds(45), "el sondeador de la app no recogió el recurrente adelantado");
     }
 
+    // La palanca del almacén indisponible (G31, corrida notifications-dotnet 2026-12-03): con la base parada, la sentencia
+    // del arnés falla y la ruta que lee la base no responde 200; levantada, el pool del servidor reconecta solo.
+    [Scenario("FL-PROBE-001-G: StopDatabase para la base y StartDatabase la devuelve con el servidor reconectado")]
+    public async Task LaPalancaDeLaBase()
+    {
+        var route = $"{RouteBase}/products?size=1";
+        Assert.True((await Get(route, await ProbeAuth())).Status == 200);
+        try
+        {
+            await StopDatabase();
+            Assert.Throws<InvalidOperationException>(() => Db("SELECT 1"));
+            var down = await Get(route, await ProbeAuth());
+            Assert.True(down.Status >= 500, down.ToString());
+        }
+        finally
+        {
+            await StartDatabase();
+        }
+        await Eventually(async () => (await Get(route, await ProbeAuth())).Status == 200, TimeSpan.FromSeconds(30), "el servidor no volvió a leer la base");
+    }
+
     // Un id que el documento no declara: sale AJENO y no puntúa (keel-core/gen/junit-scoring).
     [Scenario("FL-PROBE-099-A: un caso fuera del documento")]
     public void FueraDelDocumento() => Assert.True(true);
@@ -314,7 +376,7 @@ public sealed class ProbeFailFlow : FlowTest
     [Scenario("FL-PROBE-002-A: espera un 200 que no llega")]
     public async Task EsperaUn200()
     {
-        var response = await Get($"{RouteBase}/keel-probe-rojo");
+        var response = await Get($"{RouteBase}/keel-probe-rojo", await ProbeAuth());
         Assert.Equal(200, response.Status);
     }
 }
@@ -381,11 +443,12 @@ public sealed class ProbeOrderFlow : FlowTest
   step('score: un escenario en verde sale OK', has(/OK\s+FL-PROBE-001-A/) && has(/OK\s+FL-PROBE-001-B/) && has(/OK\s+FL-PROBE-001-C/) && has(/OK\s+FL-PROBE-001-D/), has(/OK\s+FL-PROBE-001-D/) ? '' : lines.slice(-2500));
   step('score: el coste de una petición se cuenta en el servidor (FL-PROBE-001-E)', has(/OK\s+FL-PROBE-001-E/), has(/FL-PROBE-001-E/) ? '' : 'sin fila FL-PROBE-001-E');
   step('el reset conserva los recurrentes del cronómetro y FireTimer despierta al sondeador de la app (FL-PROBE-001-F)', has(/OK\s+FL-PROBE-001-F/), has(/FL-PROBE-001-F/) ? '' : 'sin fila FL-PROBE-001-F');
+  step('la palanca de la base la para y la devuelve con el servidor reconectado (FL-PROBE-001-G)', has(/OK\s+FL-PROBE-001-G/), has(/FL-PROBE-001-G/) ? '' : 'sin fila FL-PROBE-001-G');
   step('score: los escenarios de un flujo corren en el orden escrito', has(/OK\s+FL-PROBE-005-B/), has(/FL-PROBE-005-B/) ? '' : 'sin fila FL-PROBE-005-B');
   step('score: el que falla sale FALLO con la ruta de su evidencia', has(/FALLO\s+FL-PROBE-002-A\s+ProbeFailFlow\s+build\/keel-failures\/FL-PROBE-002-A\.json/));
   step('score: el flujo que no arranca deja sus casos OMITIDOS', has(/OMITIDO\s+FL-PROBE-003-A/), has(/OMITIDO/) ? '' : 'sin fila OMITIDO');
   step('score: y lo nombra como arnés roto, con su causa', has(/ARNÉS/) && has(/ProbeInitFlow\s+\(arranque del flujo\)/) && has(/keel_tabla_que_no_existe/));
-  step('score: un id FL-* que el documento no declara sale AJENO y no puntúa', has(/AJENO\s+FL-PROBE-099-A/) && !has(/^\s+OK\s+FL-PROBE-099-A/m) && new RegExp(`RESULTADO: KO — ${sabotage ? 8 : 9} OK`).test(lines));
+  step('score: un id FL-* que el documento no declara sale AJENO y no puntúa', has(/AJENO\s+FL-PROBE-099-A/) && !has(/^\s+OK\s+FL-PROBE-099-A/m) && new RegExp(`RESULTADO: KO — ${sabotage ? 9 : 10} OK`).test(lines));
   step('score: un flujo del documento sin prueba sale NO_EJERC', has(/NO_EJERC\s+FL-PROBE-004/) && !has(/NO_EJERC\s+FL-PROBE-00[1235]/));
   step('score: con algo que arbitrar sale con 1', run1.status === 1, `código ${run1.status}`);
   let report = null;

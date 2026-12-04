@@ -129,7 +129,7 @@ function absentExpr(value, helpers) {
 }
 
 /** Un literal del diseño para comparar con `value` (de categoría `category`). */
-function literal(model, value, field, category, base, usings) {
+function literal(model, entity, value, field, category, base, usings) {
   if (category === 'numeric') {
     const text = String(value);
     return field?.csType === 'decimal' || text.includes('.') ? `${text}m` : field?.csType === 'long' ? `${text}L` : text;
@@ -140,8 +140,21 @@ function literal(model, value, field, category, base, usings) {
       ? `DateOnly.Parse(${csString(String(value))}, CultureInfo.InvariantCulture)`
       : `DateTimeOffset.Parse(${csString(String(value))}, CultureInfo.InvariantCulture)`;
   }
-  if (field?.kind === 'enum') return `${field.namedType}.${enumValue(model, field.namedType, value)}`;
+  if (field?.kind === 'enum') return enumLiteral(model, entity, field.namedType, value);
   return typeof value === 'string' ? csString(value) : String(value);
+}
+
+/**
+ * El literal C# del valor `value` del enum `enumName` dentro de la entidad. Si un miembro de la entidad se llama como el
+ * enum, `Tipo.Miembro` se resuelve a la PROPIEDAD y no al tipo: la regla «Color Color» de C# solo lo salva cuando la
+ * propiedad es exactamente de ese tipo, y una opcional es `Tipo?` (`Nullable<Tipo>`), así que no compila (corrida
+ * notifications-dotnet, 2026-12-03, G28: `FailureReason == FailureReason.DeliveryRejected`). Entonces va cualificado con
+ * `global::`. El campo del lifecycle (entities.js) nunca es opcional, así que allí no hace falta.
+ */
+function enumLiteral(model, entity, enumName, value) {
+  const shadowed = [...entity.fields, ...entity.relations].some((member) => csMember(member.name) === enumName);
+  const type = shadowed ? `global::${namespaceOf(model, 'enums')}.${enumName}` : enumName;
+  return `${type}.${enumValue(model, enumName, value)}`;
 }
 
 /** El miembro C# del valor `literal` de un enum del diseño. */
@@ -155,7 +168,7 @@ function conditionExpr(model, entity, condition) {
   if (!condition) return null;
   const field = entity.fields.find((candidate) => candidate.name === condition.field);
   const tests = condition.values.map((value) => {
-    const right = field?.kind === 'enum' ? `${field.namedType}.${enumValue(model, field.namedType, value)}` : typeof value === 'string' ? csString(value) : String(value);
+    const right = field?.kind === 'enum' ? enumLiteral(model, entity, field.namedType, value) : typeof value === 'string' ? csString(value) : String(value);
     return `${csMember(condition.field)} == ${right}`;
   });
   const inside = tests.length === 1 ? tests[0] : `(${tests.join(' || ')})`;
@@ -170,7 +183,7 @@ function compareHolds(model, entity, check, usings) {
   const left = pathValue(model, entity, fieldPath);
   const right = thanPath ? pathValue(model, entity, thanPath) : null;
   const base = left.field?.base;
-  const rightExpr = right ? right.expr : literal(model, check.value, left.field, fieldPath.category, base, usings);
+  const rightExpr = right ? right.expr : literal(model, entity, check.value, left.field, fieldPath.category, base, usings);
   const nulls = [left, ...(right ? [right] : [])].filter((value) => value.nullable).map((value) => `${value.expr} is null`);
   // Los operadores de C# sobre int, long y decimal comparan por cantidad, y sobre DateTimeOffset por instante.
   const comparison = `${left.expr} ${CMP[check.op]} ${rightExpr}`;
