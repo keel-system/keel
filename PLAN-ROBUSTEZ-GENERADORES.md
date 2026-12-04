@@ -116,7 +116,7 @@ Hecho:
   escribe el agente, como en `catalog-extended`). Lectura: la clase B ya estaba cerrada a mano por los G28–G35; el
   registro impide que se reabra.
 
-**Para retomar:** inc. 1 cerrado salvo el commit (pendiente de que el usuario lo pida). Siguiente: inc. 2, la matriz
+**Para retomar:** inc. 1 cerrado (commit 9608a4fa). Siguiente: inc. 2, la matriz
 de formas en keel-core.
 
 ### Inc. 2 a 6 — pendientes
