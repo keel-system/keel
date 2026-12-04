@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { subjectsBeyond } from '../../../keel-core/test/helpers/subjects.js';
 
 const here = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // Las fixtures viven en la raíz del monorepo (fixtures/), fuera de cualquier paquete: son diseños, no
@@ -36,3 +37,15 @@ export function mountDesign(root, name) {
   }
   return specDir;
 }
+
+/**
+ * Los sujetos compartidos que keel-spring NO compila, cada uno con su motivo (`keel-core/test/helpers/subjects.js`). Vacío:
+ * todos entran en SPRING_SUBJECTS. Lo vigila `test/subjects-registered.test.js`.
+ */
+export const SUBJECT_EXCLUSIONS = {};
+
+/**
+ * Los diseños derivados que recorren java-syntax (sin JDK, en `npm test`) y `compile-check <nombre>` (javac): todos los
+ * sujetos compartidos, los MISMOS que compilan keel-nest, keel-dotnet y keel-go. Un sujeto nuevo entra aquí sin tocar nada.
+ */
+export const SPRING_SUBJECTS = subjectsBeyond([], SUBJECT_EXCLUSIONS);

@@ -21,6 +21,7 @@ import { CHILD_CONDITIONAL_DESIGNS } from '../../../keel-core/test/helpers/child
 import { ENUM_KEY_DESIGNS } from '../../../keel-core/test/helpers/enum-key-designs.js';
 import { OPTIONAL_VO_DESIGNS } from '../../../keel-core/test/helpers/optional-vo-designs.js';
 import { INTERNAL_UNIQUE_DESIGNS } from '../../../keel-core/test/helpers/internal-unique-designs.js';
+import { subjectsBeyond } from '../../../keel-core/test/helpers/subjects.js';
 import { ENUM_SHADOW_DESIGNS } from '../../../keel-core/test/helpers/enum-shadow-designs.js';
 
 const here = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -86,7 +87,7 @@ export async function runCommand(workspace, command, ...args) {
 const replicaOf = (layers) => Object.values(layers.dependencies.dependencies.pricing.needs).find((need) => need.replica).replica;
 const DEGRADED_REPLICA = 'Se cotiza sin precio del proveedor y la ficha lo dice.';
 const DEGRADED_ACTIVATION = 'El producto queda sin reindexar hasta el próximo cambio; la búsqueda lo encuentra con sus datos viejos.';
-export const UNCOVERED_BRANCHES = [
+const BRANCHES_BY_HAND = [
   // Las dos formas de la corrida order de prueba-gelsa que ninguna fixture tiene, la misma silueta que keel-nest: la
   // réplica cuya clave es la identidad (G6: se busca por FindById y su lote va por FindAllById) y la activación HTTP que
   // deja esperando (G5: se despacha sin transacción).
@@ -302,6 +303,25 @@ export const UNCOVERED_BRANCHES = [
       layers.payments.capabilities = [...layers.payments.capabilities, 'partial-capture'];
     }
   }
+];
+
+/**
+ * Los sujetos compartidos que keel-dotnet NO compila, cada uno con su motivo (`keel-core/test/helpers/subjects.js`). Vacío: todo
+ * sujeto del índice entra en UNCOVERED_BRANCHES, los que no trae a mano con la adaptación por defecto (su nombre como nombre
+ * del servicio, que es el namespace raíz). Lo vigila `test/subjects-registered.test.js`.
+ */
+export const SUBJECT_EXCLUSIONS = {};
+
+export const UNCOVERED_BRANCHES = [
+  ...BRANCHES_BY_HAND,
+  ...subjectsBeyond(BRANCHES_BY_HAND.map((branch) => branch.name), SUBJECT_EXCLUSIONS).map((design) => ({
+    name: design.name,
+    from: design.from,
+    mutate(manifest, layers, name) {
+      manifest.service.name = name;
+      design.mutate(layers);
+    }
+  }))
 ];
 
 /** Las fixtures compartidas (las que tienen manifiesto). */

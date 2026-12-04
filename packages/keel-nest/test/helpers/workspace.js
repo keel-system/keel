@@ -16,6 +16,7 @@ import { ENUM_SHADOW_DESIGNS } from '../../../keel-core/test/helpers/enum-shadow
 import { SCHEDULED_OUTPUT_DESIGNS } from '../../../keel-core/test/helpers/scheduled-output-designs.js';
 import { DATA_LIFECYCLE_DESIGNS } from '../../../keel-core/test/helpers/data-lifecycle-designs.js';
 import { READ_SCOPE_DESIGNS } from '../../../keel-core/test/helpers/read-scope-designs.js';
+import { subjectsBeyond } from '../../../keel-core/test/helpers/subjects.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpDir } from './tmp.js';
@@ -111,7 +112,7 @@ export async function mountOutsideFrontier(workspace) {
  * La mensajería SIN persistencia estuvo aquí hasta el incremento 16 de keel-dotnet, que midió que no publicaba: sin
  * adaptador de repositorio no se emitía ni puente ni publisher. Ahora la rechazan los tres (keel-core/gen/messaging-frontier.js).
  */
-export const DERIVED_SILHOUETTES = [
+const SILHOUETTES_BY_HAND = [
   // La identidad del cliente máquina con correspondencia 1:1 (identity-designs.js): solo traduce con `--auth=cognito`.
   {
     name: 'mailer-one-to-one',
@@ -182,6 +183,23 @@ export const DERIVED_SILHOUETTES = [
   // por un enum tampoco compilaba aquí: G32— y una operación programada con salida (scheduled-output-designs.js, G33);
   // corrida notifications-nest, 2026-12-04.
   ...[...ENUM_SHADOW_DESIGNS, ...SCHEDULED_OUTPUT_DESIGNS].map((design) => ({ name: design.name, fixture: design.from, withoutLayers: [], mutate: design.mutate }))
+];
+
+/**
+ * Los sujetos compartidos que keel-nest NO compila, cada uno con su motivo (`keel-core/test/helpers/subjects.js`). Vacío: todo
+ * sujeto del índice entra en DERIVED_SILHOUETTES, los que no trae a mano tal cual (la fixture de la que salen, con su
+ * parche). Lo vigila `test/subjects-registered.test.js`.
+ */
+export const SUBJECT_EXCLUSIONS = {};
+
+export const DERIVED_SILHOUETTES = [
+  ...SILHOUETTES_BY_HAND,
+  ...subjectsBeyond(SILHOUETTES_BY_HAND.map((silhouette) => silhouette.name), SUBJECT_EXCLUSIONS).map((design) => ({
+    name: design.name,
+    fixture: design.from,
+    withoutLayers: [],
+    mutate: design.mutate
+  }))
 ];
 
 /** La autoría declarada por el dominio de Template y de su hija TemplateVariable (la misma que keel-dotnet). */

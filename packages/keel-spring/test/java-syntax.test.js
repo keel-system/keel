@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpDir } from './helpers/tmp.js';
 import { loadService } from '@keel-system/keel-core';
 import { scaffoldService } from '../src/scaffold/index.js';
-import { FIXTURES_DIR } from './helpers/workspace.js';
+import { FIXTURES_DIR, SPRING_SUBJECTS } from './helpers/workspace.js';
 
 const fixturesDir = path.join(FIXTURES_DIR);
 
@@ -148,10 +148,12 @@ function missingImports(source, resolvableTypes) {
   return [...missing];
 }
 
-/** Genera un proyecto y devuelve todos sus .java con su paquete. */
+/** Genera un proyecto (de una fixture o de un sujeto compartido, por su nombre) y devuelve todos sus .java con su paquete. */
 function generatedJava(fixture, stack) {
-  const { manifest, layers, errors } = loadService(path.join(fixturesDir, fixture));
+  const subject = SPRING_SUBJECTS.find((design) => design.name === fixture);
+  const { manifest, layers, errors } = loadService(path.join(fixturesDir, subject?.from ?? fixture));
   assert.deepEqual(errors, [], `${fixture}: la fixture no carga`);
+  subject?.mutate(layers, manifest);
   const workspace = tmpDir('keel-syntax-');
   scaffoldService({ manifest, layers, workspace, force: true, stack });
   const files = [];
@@ -267,7 +269,11 @@ const MATRIX = [
   // con su alias de fila), el rechazo tardío del dominio y el almacén documental con sus pipelines de $$NOW.
   ['verification-codes', {}],
   ['verification-codes', { database: 'mysql' }],
-  ['verification-codes-mongo', {}]
+  ['verification-codes-mongo', {}],
+  // Y todos los sujetos compartidos (keel-core/test/helpers/subjects.js), con el stack por defecto: las formas que ninguna
+  // fixture declara y que compilan los otros tres generadores. El enum en la condición del relevo de una hija (G32) o la
+  // operación programada con salida (G33) los tokeniza aquí cada `npm test`; javac los compila con `compile-check <nombre>`.
+  ...SPRING_SUBJECTS.map((subject) => [subject.name, {}])
 ];
 
 // El comprobador se comprueba a sí mismo. Un linter que solo sale en verde no

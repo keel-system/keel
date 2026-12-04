@@ -20,6 +20,7 @@ import { CHILD_CONDITIONAL_DESIGNS } from '../../../keel-core/test/helpers/child
 import { ENUM_KEY_DESIGNS } from '../../../keel-core/test/helpers/enum-key-designs.js';
 import { OPTIONAL_VO_DESIGNS } from '../../../keel-core/test/helpers/optional-vo-designs.js';
 import { INTERNAL_UNIQUE_DESIGNS } from '../../../keel-core/test/helpers/internal-unique-designs.js';
+import { subjectsBeyond } from '../../../keel-core/test/helpers/subjects.js';
 
 const here = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const repoRoot = path.join(here, '..', '..', '..');
@@ -120,7 +121,7 @@ const replicaOf = (layers) => Object.values(layers.dependencies.dependencies.pri
  * sus UNCOVERED_BRANCHES, con cuidado de que cada uno sea su propio módulo. Las recorren `uncovered-branches.test.js` (la rama
  * en lo emitido, sin red), go-syntax y go-check, que las compila y ejecuta sus pruebas emitidas.
  */
-export const UNCOVERED_BRANCHES = [
+const BRANCHES_BY_HAND = [
   // Las dos formas de la corrida order de prueba-gelsa que ninguna fixture tiene, la misma silueta que keel-nest y
   // keel-dotnet: la réplica cuya clave es la identidad (G6: se busca por FindByID y su lote va por FindAllByID) y la
   // activación HTTP que deja esperando (G5: se despacha sin transacción).
@@ -333,6 +334,25 @@ export const UNCOVERED_BRANCHES = [
   // El relevo de un índice único condicionado sobre una HIJA (G12, corrida payment-dotnet 2026-11-30): el MISMO sujeto que
   // miden keel-nest y keel-dotnet. Lo ejecuta db-check (las sondas del relevo, `--sabotage=child-relief`).
   ...CHILD_CONDITIONAL_DESIGNS.map((design) => ({
+    name: design.name,
+    from: design.from,
+    mutate(manifest, layers) {
+      manifest.service.name = design.name;
+      design.mutate(layers);
+    }
+  }))
+];
+
+/**
+ * Los sujetos compartidos que keel-go NO compila, cada uno con su motivo (`keel-core/test/helpers/subjects.js`). Vacío: todo
+ * sujeto del índice entra en UNCOVERED_BRANCHES, los que no trae a mano con la adaptación por defecto (su nombre como nombre
+ * del servicio, que es el módulo). Lo vigila `test/subjects-registered.test.js`.
+ */
+export const SUBJECT_EXCLUSIONS = {};
+
+export const UNCOVERED_BRANCHES = [
+  ...BRANCHES_BY_HAND,
+  ...subjectsBeyond(BRANCHES_BY_HAND.map((branch) => branch.name), SUBJECT_EXCLUSIONS).map((design) => ({
     name: design.name,
     from: design.from,
     mutate(manifest, layers) {
