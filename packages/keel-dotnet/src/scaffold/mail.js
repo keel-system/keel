@@ -556,7 +556,8 @@ public sealed partial class HandlebarsTemplateRenderer : ${TEMPLATE_RENDERER_POR
     /// correo. El diseño no conoce esas palabras y no tiene por qué: el motor es mecánica del generador. Si la plantilla
     /// usa bloques ({{#…}}, {{^…}}), else y this conservan su sentido: ahí son sintaxis del bloque. Una llave justo detrás del
     /// marcador es texto, pero el motor la leería como el cierre de una triple y la plantilla no compilaría: se separa con
-    /// un espacio que el ~ se come.
+    /// un espacio que el ~ se come. Un marcador ESCAPADO (\\{{nombre}}) es texto y se deja como está: reescrito, el correo
+    /// diría {{this.[nombre]}}.
     /// </summary>
     public static string LiteralMarkers(string source)
     {
@@ -569,7 +570,7 @@ public sealed partial class HandlebarsTemplateRenderer : ${TEMPLATE_RENDERER_POR
         });
     }
 
-    [GeneratedRegex(@"(?<!\\{)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*\\}\\}(\\}?)")]
+    [GeneratedRegex(@"(?<!\\{)(?<!(?:^|[^\\\\])\\\\)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*\\}\\}(\\}?)")]
     private static partial Regex SimpleMarker();
 
     /// <summary>

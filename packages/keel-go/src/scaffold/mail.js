@@ -679,7 +679,8 @@ func (r *Renderer) templateFor(key, source string) (*raymond.Template, error) {
 // LiteralMarkers compila un marcador simple —{{ nombre }}— como {{this.[nombre]}}: el segmento literal, que Handlebars
 // resuelve SIEMPRE como variable del contexto. Sin esto, el nombre de la variable compite con el motor (else no compila;
 // if, each, with y unless se resuelven como helpers; this vuelca el mapa entero). Si la plantilla usa bloques ({{#…}},
-// {{^…}}), else y this conservan su sentido: ahí son sintaxis del bloque.
+// {{^…}}), else y this conservan su sentido: ahí son sintaxis del bloque. Un marcador ESCAPADO (\\{{nombre}}) es texto y se
+// deja como está: reescrito, el correo diría {{this.[nombre]}}.
 func LiteralMarkers(source string) string {
 	blocks := strings.Contains(source, "{{#") || strings.Contains(source, "{{^")
 	var out strings.Builder
@@ -688,7 +689,8 @@ func LiteralMarkers(source string) string {
 		start, end := match[0], match[1]
 		name := source[match[2]:match[3]]
 		triple := start > 0 && source[start-1] == '{'
-		if triple || (blocks && (name == "else" || name == "this")) {
+		escaped := start > 0 && source[start-1] == '\\\\' && (start == 1 || source[start-2] != '\\\\')
+		if triple || escaped || (blocks && (name == "else" || name == "this")) {
 			continue
 		}
 		out.WriteString(source[last:start])

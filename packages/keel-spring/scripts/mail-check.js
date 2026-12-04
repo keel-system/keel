@@ -22,8 +22,8 @@
 // no que el generador acierta.
 //
 // Y el adaptador y el renderizador EMITIDOS, ejecutados con una prueba JUnit escrita en el proyecto (JDK y Gradle): MK-* los
-// marcadores con una llave detrás (MARKER_CASES de keel-core) y MID-* el Message-ID propio, leído del buzón. Dos sabotajes,
-// y con ellos el verde es que caigan EXACTAMENTE sus casos: `marker-brace` y `message-id`.
+// marcadores con una llave detrás o escapados (MARKER_CASES de keel-core) y MID-* el Message-ID propio, leído del buzón.
+// Tres sabotajes, y con ellos el verde es que caigan EXACTAMENTE sus casos: `marker-brace`, `marker-escape` y `message-id`.
 //
 //   node packages/keel-spring/scripts/mail-check.js [fixture] [--keep] [--sabotage=<id>]
 //   npm run mail-check --workspace packages/keel-spring
@@ -63,6 +63,8 @@ const keep = args.includes('--keep');
 // [archivo, texto, sustituto, casos que tienen que caer]. Conservan la forma: el proyecto sigue compilando.
 const SABOTAGES = {
   'marker-brace': ['HandlebarsTemplateRenderer.java', '"]~}} }"', '"]}}}"', ['MK-1', 'MK-2', 'MK-3']],
+  // El renderizador vuelve a reescribir un marcador escapado (\{{x}}): el correo dice {{[x]}}.
+  'marker-escape': ['HandlebarsTemplateRenderer.java', String.raw`"(?<![{\\\\])`, String.raw`"(?<!\\{)`, ['MK-5', 'MK-6']],
   'message-id': ['SmtpMailSender.java', 'if (message.messageId() != null) {', 'if ("nadie".equals(message.messageId())) {', ['MID-1', 'MID-2']]
 };
 const sabotage = args.find((arg) => arg.startsWith('--sabotage='))?.split('=')[1] ?? null;

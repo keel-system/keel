@@ -37,6 +37,8 @@ const SABOTAGES = {
   partial: [`${MAIL}/SmtpMailSender.cs`, 'if (client.Rejected.Count > 0)', 'if (client.Rejected.Count < 0)'],
   // Una llave justo detrás de un marcador, como la daba el renderizador de antes: la plantilla no compila.
   'marker-brace': [`${MAIL}/HandlebarsTemplateRenderer.cs`, '"]~}} }"', '"]}}}"'],
+  // El renderizador vuelve a reescribir un marcador escapado (\{{x}}): el correo dice {{this.[x]}}. Caen MK-5 y MK-6.
+  'marker-escape': [`${MAIL}/HandlebarsTemplateRenderer.cs`, String.raw`(?<!(?:^|[^\\])\\)`, ''],
   'message-id': [`${MAIL}/SmtpMailSender.cs`, 'if (message.MessageId is not null)', 'if (message.MessageId is "nadie")'],
   fallback: [`${MAIL}/SmtpMailSender.cs`, 'var from = HasText(message.From) ? message.From : settings.SenderFallback;', 'var from = message.From;']
 };

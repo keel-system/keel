@@ -38,6 +38,9 @@ const SABOTAGES = {
   // Una llave justo detrás del marcador vuelve a pegarse: el motor lee una triple y la plantilla no compila. Lo ve la
   // prueba EMITIDA del renderizador (MARKER_CASES de keel-core).
   'marker-brace': { file: 'internal/infrastructure/smtp/renderer.go', from: '"]~}} ")', to: '"]}}")', expect: /ABraceAfterAMarker/ },
+  // El renderizador vuelve a reescribir un marcador escapado (\{{x}}): el correo dice {{this.[x]}}. Caen MK-5 y MK-6, que
+  // ejecuta la misma prueba emitida.
+  'marker-escape': { file: 'internal/infrastructure/smtp/renderer.go', from: 'if triple || escaped ||', to: 'if triple || (escaped && false) ||', expect: /ABraceAfterAMarker/ },
   // Sin el remitente de respaldo: un dato sin remitente deja de enviarse.
   fallback: { file: 'internal/infrastructure/smtp/sender.go', from: '\tfrom := s.settings.SenderFallback\n', to: '\tfrom := ""\n', expect: /Fallback/ },
   // El sobre vuelve a llevar el From de la cabecera, con su nombre visible: el relay rechaza el MAIL FROM.

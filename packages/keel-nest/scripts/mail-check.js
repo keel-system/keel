@@ -19,6 +19,7 @@
 //   escape    el renderizador deja el escapado por defecto de Handlebars (&#x27;)
 //   partial   el adaptador da por bueno un envío con destinatarios rechazados
 //   marker-brace  una llave justo detrás de un marcador vuelve a pegarse, y la plantilla no compila
+//   marker-escape el renderizador reescribe también un marcador escapado (\{{x}}): caen MK-5 y MK-6
 //   fallback  el adaptador ignora el remitente de respaldo
 
 import { MAIL_SINK } from '@keel-system/keel-core/gen/infra-catalog';
@@ -57,6 +58,7 @@ const SABOTAGES = {
   partial: ['src/infrastructure/mail/smtp-mail-sender.ts', 'if (rejected.length > 0) {', 'if (rejected.length > 0 && rejected.length < 0) {'],
   'message-id': ['src/infrastructure/mail/smtp-mail-sender.ts', 'messageId: message.messageId == null ? undefined :', 'messageId: message.messageId == null || message.messageId != null ? undefined :'],
   'marker-brace': ['src/infrastructure/mail/handlebars-template-renderer.ts', '~}} }`', '}}}`'],
+  'marker-escape': ['src/infrastructure/mail/handlebars-template-renderer.ts', String.raw`(?<!(?:^|[^\\])\\)`, ''],
   fallback: ['src/infrastructure/mail/smtp-mail-sender.ts', 'const from = hasText(message.from) ? message.from : this.settings.senderFallback;', 'const from = message.from;']
 };
 

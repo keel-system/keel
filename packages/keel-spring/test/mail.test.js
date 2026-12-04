@@ -572,7 +572,8 @@ test('un marcador simple se compila como segmento literal: el nombre nunca compi
   const impl = scaffoldMailer().read(`${JAVA}/infrastructure/mail/HandlebarsTemplateRenderer.java`);
   assert.ok(impl.includes('engine.compileInline(literalMarkers(source))'), 'compile/render no pasan por literalMarkers');
   assert.ok(
-    impl.includes(String.raw`Pattern.compile("(?<!\\{)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*}}(}?)")`),
+    // Ni con una llave delante (la triple) ni con una barra (el marcador escapado, G35: es texto).
+    impl.includes(String.raw`Pattern.compile("(?<![{\\\\])\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*}}(}?)")`),
     'el patrón del marcador cambió'
   );
   assert.match(impl, /"\{\{\[" \+ name \+ \(match\.group\(2\)\.isEmpty\(\) \? "\]\}\}" : "\]~\}\} \}"\)/);

@@ -641,9 +641,12 @@ public class HandlebarsTemplateRenderer implements TemplateRenderer {
      *
      * <p>Una llave justo detrás del marcador es texto, pero el motor la leería como el cierre de una triple y la plantilla
      * no compilaría: se separa con un espacio que el {@code ~} se come.
+     *
+     * <p>Un marcador ESCAPADO ({@code \\{{nombre}}}) es texto y se deja como está: reescrito, el correo diría
+     * {@code {{[nombre]}}}.
      */
     private static final Pattern SIMPLE_MARKER =
-            Pattern.compile("(?<!\\\\{)\\\\{\\\\{\\\\s*([A-Za-z_][A-Za-z0-9_-]*)\\\\s*}}(}?)");
+            Pattern.compile("(?<![{\\\\\\\\])\\\\{\\\\{\\\\s*([A-Za-z_][A-Za-z0-9_-]*)\\\\s*}}(}?)");
 
     static String literalMarkers(String source) {
         if (source == null) {

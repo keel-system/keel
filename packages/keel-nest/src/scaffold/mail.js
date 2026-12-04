@@ -472,8 +472,11 @@ function escapeHtmlFive(value: unknown): string {
  *
  * Una llave justo detrás del marcador es texto, pero el motor la leería como el cierre de una triple y la plantilla
  * no compilaría: se separa con un espacio que el ~ se come.
+ *
+ * Un marcador ESCAPADO (\\{{nombre}}) es texto y se deja como está: reescrito, el correo diría {{this.[nombre]}}. Una
+ * barra escapada (\\\\{{nombre}}) es una barra y un marcador.
  */
-const SIMPLE_MARKER = /(?<!\\{)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*\\}\\}(\\}?)/g;
+const SIMPLE_MARKER = /(?<!\\{)(?<!(?:^|[^\\\\])\\\\)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*\\}\\}(\\}?)/g;
 
 export function literalMarkers(source: string): string {
   const blocks = source.includes('{{#') || source.includes('{{^');

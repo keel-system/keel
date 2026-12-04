@@ -36,13 +36,21 @@ export const COMPILED_TEMPLATES_LIMIT = 500;
  * plantilla no compila, en los cuatro motores: el diseño la aceptaba al publicar y el correo acababa en fallo (corrida
  * notifications-spring, 2026-12-02). El renderizador compila ese marcador como `{{…~}} }`: el `~` se come el espacio que
  * separa las llaves. Con `--sabotage=marker-brace` caen los tres que llevan llave detrás.
+ *
+ * Y un marcador ESCAPADO (`\{{name}}`) es texto: el motor lo escribe tal cual, sin la barra. El renderizador reescribía
+ * también ese marcador y el correo decía `{{this.[name]}}` (corrida notifications-nest, 2026-12-04, G35: el agente
+ * escapaba así los `{{` mal formados de una versión anterior a la regla del diseño). Con `--sabotage=marker-escape` caen
+ * MK-5 y MK-6. La barra escapada delante de un marcador (`\\{{name}}`) NO es contrato: Handlebars.js y Handlebars.Net
+ * escriben una barra y la variable, y Handlebars.java una barra y el marcador literal (medido en sus mail-check).
  */
 export const MARKER_VARIABLES = { amount: '5', log: 'L' };
 export const MARKER_CASES = [
   { id: 'MK-1', source: 'Total {{amount}}} y fin }}', text: 'Total 5} y fin }}' },
   { id: 'MK-2', source: '{{ log }}}}', text: 'L}}' },
   { id: 'MK-3', source: '{"x":{{amount}}}', text: '{"x":5}' },
-  { id: 'MK-4', source: '{{amount}}{{log}} {{ amount }}', text: '5L 5' }
+  { id: 'MK-4', source: '{{amount}}{{log}} {{ amount }}', text: '5L 5' },
+  { id: 'MK-5', source: '\\{{amount}}', text: '{{amount}}' },
+  { id: 'MK-6', source: '\\{{ amount }} y {{log}}', text: '{{ amount }} y L' }
 ];
 
 /**
