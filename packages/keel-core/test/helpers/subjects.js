@@ -6,7 +6,8 @@
 // (`SUBJECT_EXCLUSIONS` de su `test/helpers/workspace.js`).
 //
 // Un `*-designs.js` nuevo, o una lista nueva dentro de uno, entra aquí: `keel-core/test/subjects.test.js` recorre el
-// directorio y falla con cualquier lista de sujetos que el índice no tenga.
+// directorio y falla con cualquier lista de sujetos que el índice no tenga. La matriz de formas (`shape-matrix.js`) entra
+// igual: sus diseños son sujetos, generados en vez de escritos a mano.
 
 import { BATCH_DESIGNS, BATCH_JOB_DESIGNS, BATCH_KEY_DESIGNS } from './batch-designs.js';
 import { CHILD_CONDITIONAL_DESIGNS } from './child-conditional-designs.js';
@@ -23,6 +24,7 @@ import { OPTIONAL_VO_DESIGNS } from './optional-vo-designs.js';
 import { PAYMENT_DOCUMENT_DESIGNS } from './payment-designs.js';
 import { READ_SCOPE_DESIGNS } from './read-scope-designs.js';
 import { SCHEDULED_OUTPUT_DESIGNS } from './scheduled-output-designs.js';
+import { SHAPE_MATRIX_DESIGNS } from './shape-matrix.js';
 
 /** Las listas del índice, por el nombre con que se exportan (lo que lee `subjects.test.js`). */
 export const SUBJECT_LISTS = Object.freeze({
@@ -44,7 +46,8 @@ export const SUBJECT_LISTS = Object.freeze({
   OPTIONAL_VO_DESIGNS,
   PAYMENT_DOCUMENT_DESIGNS,
   READ_SCOPE_DESIGNS,
-  SCHEDULED_OUTPUT_DESIGNS
+  SCHEDULED_OUTPUT_DESIGNS,
+  SHAPE_MATRIX_DESIGNS
 });
 
 /** Todos los sujetos, cada uno con la lista de la que sale (`list`). */

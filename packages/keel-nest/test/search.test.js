@@ -144,3 +144,14 @@ test('una base desplegada sin la collation del orden deja su ALTER en el trabajo
   assert.equal(collation.length, 1, collation.join('\n'));
   assert.match(collation[0], /`products\.name`/);
 });
+
+test('un filtro con un enum EN LÍNEA de la entrada se escribe con SU enum, no con el de la entidad (matriz de formas)', async () => {
+  // La entrada de la query declara su propio enum (`SearchShapeFilteredFilterEnum`), otro tipo que el de la entidad aunque
+  // lleve sus valores: convertirlo con el de la entidad no compilaba en el finder documental (TS2769). Lo vio ts-check sobre
+  // shape-finder-filter-mongo; el enum NOMBRADO de la línea siguiente siempre fue el mismo tipo.
+  const { SHAPE_MATRIX_DESIGNS } = await import('../../keel-core/test/helpers/shape-matrix.js');
+  const { from, mutate } = SHAPE_MATRIX_DESIGNS.find((entry) => entry.name === 'shape-finder-filter-mongo');
+  const adapter = fileOf(planFixture(from, { mutate, stack: { database: 'mongodb' } }).files, 'shape-filtered-repository-impl.ts');
+  assert.match(adapter, /'filter_enum': toEnumName\(SearchShapeFilteredFilterEnum, filter\.filterEnum\)/);
+  assert.match(adapter, /'filter_enum_type': toEnumName\(ShapeKind, filter\.filterEnumType\)/);
+});

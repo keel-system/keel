@@ -116,7 +116,39 @@ Hecho:
   escribe el agente, como en `catalog-extended`). Lectura: la clase B ya estaba cerrada a mano por los G28–G35; el
   registro impide que se reabra.
 
-**Para retomar:** inc. 1 cerrado (commit 9608a4fa). Siguiente: inc. 2, la matriz
-de formas en keel-core.
+**Para retomar:** inc. 1 cerrado (commit 9608a4fa).
 
-### Inc. 2 a 6 — pendientes
+### Inc. 2 — matriz de formas (HECHO, 2026-12-04)
+
+Evaluación antes de empezar: la línea 1 seguía siendo la de mejor rendimiento, y el inc. 1 la abarataba: una lista nueva
+del índice entra sola en la red de compilación de los cuatro. Dos ajustes al plan:
+- Un diseño por PUNTO y MODELO con un campo por tipo (el tipo en el nombre: `filterEnum`, `whenBoolean`), no uno por
+  combinación: el rojo sigue nombrando la combinación exacta y son 15 diseños, no ~150, cada uno compilado en cuatro redes.
+- La declaración «qué interpola cada mecanismo» vive en la matriz (`MECHANISM_POINTS`), no en `gen/mechanisms.js`: es un
+  dato de prueba, y el catálogo de `src/` no debe cargar con él. La prueba exige una entrada por id del catálogo.
+
+Hecho:
+- `keel-core/test/helpers/shape-matrix.js`: 15 tipos (string, text, enum en línea y nombrado, uuid, int, long, decimal,
+  boolean, date, timestamp, value type escalar, value object, lista y lista de value objects) × 8 puntos (`entity-field`,
+  `natural-key`, `unique-index`, `when-root`, `when-child`, `schedule-output`, `event-payload`, `finder-filter`) sobre
+  notification-mailer y job-dispatch en sus dos modelos: 15 diseños `shape-*`. Cada punto dice de cada tipo si lo
+  recorre o por qué no; cada mecanismo del catálogo, qué puntos interpola o por qué ninguno (36 ids).
+- `keel-core/test/shape-matrix.test.js`: lo anterior, y cada diseño pasa `validateService` (schema y referencias) sin
+  errores. Los diseños están en `SUBJECT_LISTS` (`SHAPE_MATRIX_DESIGNS`).
+- Redes de sintaxis sobre los 15: java-syntax, ts-syntax, cs-syntax, go-syntax y uncovered-branches de keel-go, en verde.
+- Falsado: con G32 y G33 revertidos en keel-nest, `ts-check --only=shape-when-child,shape-schedule-output,-mongo` cae
+  en TS2367 sobre `ShapeSlotWhenEnum` y `ShapeKind` (el enum en línea y el nombrado) y TS2322 en los dos modelos.
+- `ts-check` de keel-nest sobre los 15: 14 en verde y **G36** (hueco nuevo, el primero que encuentra la matriz): un
+  filtro de búsqueda con un enum EN LÍNEA en la entrada es otro tipo que el de la entidad, y el finder documental lo
+  convertía con el de la entidad (TS2769). Arreglado en `documentTarget` (`src/scaffold/document-repositories.js`);
+  `test/search.test.js` lo fija sin red (rojo sin el arreglo).
+- Suites: keel-core 1849, keel-go 1835, keel-dotnet 1153, keel-nest 1407, keel-spring 2274. `ts-check` de keel-nest sobre `shape-finder-filter` y `-mongo` con el arreglo: verde (110 siluetas).
+
+Pista para el inc. 3: el enum en línea de la entrada es un tipo aparte en los CUATRO (`SearchShapeFilteredFilterEnum`
+frente a `ShapeFilteredFilterEnum`; en keel-dotnet la query lleva el suyo y la fila el de la entidad). Sus compiladores
+sobre `shape-finder-filter` y `-mongo` son lo primero que mirar.
+
+**Para retomar:** inc. 2 cerrado. Siguiente: inc. 3, `typecheck-all` y `docs/redes/estado.json`; empezar pasando
+`go-check`, `cs-check` y `compile-check` sobre los `shape-*` (en secuencia, cachés en `D:`).
+
+### Inc. 3 a 6 — pendientes

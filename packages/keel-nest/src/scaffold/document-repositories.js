@@ -631,7 +631,12 @@ function documentTarget(model, entity, criterion, use) {
     return { key: member?.column ?? `${snakeCase(target.relation.name)}_id`, write: (expr) => writeScalar(refIdField(model, target.relation), expr, use) };
   }
   if (target.kind === 'vo') return { key: `${keyOf(model, entity, target.field.name)}.${snakeCase(target.sub.name)}`, write: (expr) => writeScalar(target.sub, expr, use) };
-  return { key: keyOf(model, entity, target.field.name), write: (expr) => writeScalar(target.field, expr, use) };
+  // Un enum EN LÍNEA de la entrada es otro tipo que el de la entidad aunque tenga sus valores: el filtro llega con el
+  // suyo, y convertirlo con el de la entidad no compila (TS2769; matriz de formas, shape-finder-filter-mongo). El
+  // nombre guardado sale del valor, así que el de la entrada da el mismo.
+  const input = criterion.input;
+  const source = target.field.kind === 'enum' && input?.kind === 'enum' && input.namedType !== target.field.namedType ? input : target.field;
+  return { key: keyOf(model, entity, target.field.name), write: (expr) => writeScalar(source, expr, use) };
 }
 
 function documentFinderMethods(model, entity, use, imports) {
