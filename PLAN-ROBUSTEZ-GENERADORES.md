@@ -299,9 +299,15 @@ Corridas registradas:
   del DSL (el «no existe» que no se reintenta y la resolución de `metadata.source`, ambos solo en prosa). Cinco huecos
   del generador frente a cinco (G18–G22) en la corrida anterior, pero de otra clase: ninguno rompe la compilación,
   cuatro los declaró el agente y el quinto lo cazó `audit`. Los arreglos, después de las cuatro corridas.
+- **nest** (2026-12-05, `docs/corridas/2026-12-05-notifications-nest.md`): 40/40 tras un ciclo (los mismos 40 `FL-*`;
+  spring contó subcasos). Puerta OK con un sellado cambiado y **declarado** (`timer-poller.ts`), `audit` sin candidatos.
+  Un hueco nuevo, G44 (el cronómetro asegura sus recurrentes una sola vez: también en keel-spring y keel-dotnet; keel-go
+  ya reintenta), y G40–G43 repetidos. Los dos designGaps de spring se repiten (candidatos obligatorios a id), y uno más:
+  los dos agentes rodean el `HandlebarsTemplateRenderer` de build porque la gramática de marcadores del diseño no es la
+  de Handlebars y el DSL no tiene dónde decirla (`templating-marker-grammar`, candidato a `templating.syntax`).
 
-**Para retomar:** lanzar nest, dotnet y go (secuencial); auditar y registrar cada una; después, arreglar G39–G43 y lo
-que se repita.
+**Para retomar:** lanzar dotnet y go (secuencial); auditar y registrar cada una; después, arreglar G39–G44 y lo que se
+repita, y llevar a `/keel-evolve` o al DSL los tres designGaps repetidos.
 
 ### Inc. 7 — generalidad: un diseño que no ajustó el generador (PENDIENTE)
 
