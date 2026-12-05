@@ -1276,12 +1276,18 @@ export class TimerPoller implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   private async loop(): Promise<void> {
-    try {
-      await this.ensureRecurring();
-    } catch (failure) {
-      this.logger.error(\`El cronómetro no pudo asegurar sus recurrentes: \${failure instanceof Error ? failure.message : String(failure)}\`);
-    }
+    // Sin sus recurrentes no corre ningún barrido en esta réplica: se reintenta en cada pasada hasta asegurarlos
+    // (la primera conexión del pool puede vencer al arrancar).
+    let ensured = false;
     while (this.running) {
+      if (!ensured) {
+        try {
+          await this.ensureRecurring();
+          ensured = true;
+        } catch (failure) {
+          this.logger.error(\`El cronómetro no pudo asegurar sus recurrentes; lo reintenta en la siguiente pasada: \${failure instanceof Error ? failure.message : String(failure)}\`);
+        }
+      }
       let sleep: number;
       try {
         sleep = await this.pollOnce();

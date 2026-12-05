@@ -270,7 +270,7 @@ Hecho:
 **Para retomar:** inc. 5 cerrado. Siguiente: inc. 6, la corrida de control (notifications o shop-api en los cuatro),
 con `audit` sobre cada proyecto antes de registrarla y la fila «Huecos del generador» en `docs/corridas/`.
 
-### Inc. 6 — corrida de control (PREPARADA, 2026-12-05; la lanza el usuario)
+### Inc. 6 — corrida de control (CERRADO, 2026-12-05, en 2 de 4: spring y nest)
 
 Evaluación: la medida más limpia del antes y el después es repetir EXACTAMENTE las cuatro corridas que dieron G18–G35:
 notifications v0.4.0 (sigue en 10/10 de `--ready`), postgresql + rabbitmq + keycloak, en los cuatro generadores. El
@@ -306,8 +306,28 @@ Corridas registradas:
   los dos agentes rodean el `HandlebarsTemplateRenderer` de build porque la gramática de marcadores del diseño no es la
   de Handlebars y el DSL no tiene dónde decirla (`templating-marker-grammar`, candidato a `templating.syntax`).
 
-**Para retomar:** lanzar dotnet y go (secuencial); auditar y registrar cada una; después, arreglar G39–G44 y lo que se
-repita, y llevar a `/keel-evolve` o al DSL los tres designGaps repetidos.
+Cerrado en 2 de 4 (decidido con el usuario el 2026-12-05). Las corridas de dotnet y go sobre el generador sin
+arreglar habrían vuelto a encontrar casi lo mismo: los huecos repetidos ya se buscaron en el código de los cuatro
+(G40 y G43 en los cuatro, G44 en spring, nest y dotnet). Lo que dotnet y go tengan de propio lo mide el inc. 7, en los
+cuatro y sobre un diseño que ningún arreglo vio. Medida: 5 huecos del generador por corrida en las dos (frente a ~4,5),
+pero ninguno de clase A ni contado como decisión, y el de nest declarado por el agente con la puerta en verde. Los
+designGaps repetidos (`subscription-identity-resolution`, `subscription-business-rejection`,
+`templating-marker-grammar`) son del DSL y se dejan para después del inc. 7: tocarlos ahora sería ajustar a notifications.
+
+### Inc. 6b — arreglos G39–G44 (EN CURSO, 2026-12-05)
+
+Uno a uno, generador a generador desde main; cada arreglo con su prueba sin red, su sabotaje y su red en vivo.
+
+| Hueco | Generadores | Arreglo | Red |
+|---|---|---|---|
+| G44 | spring, nest, dotnet | reintentar `ensureRecurring` en cada pasada hasta asegurarlo, como keel-go | prueba del sondeador con un almacén que falla la primera vez |
+| G40 | los cuatro | el adaptador SMTP no registra el asunto; la regla `personal` de `check-logging.sh` mira también `MailMessage` | `mail-check` |
+| G41 | spring, nest (dotnet y go por mirar) | la topología declara la cola y el exchange de la propiedad, no un literal | `broker-check` |
+| G42 | spring, nest (dotnet y go por mirar) | «canal ilegible» distinto de «canal vacío» con el broker parado | `harness-check` |
+| G43 | los cuatro | la precondición compara `git rev-parse --show-toplevel` con la raíz | prueba de la skill |
+| G39 | spring | `JpaSpecificationExecutor` también en la raíz con un listado sin finder | `compile-check` |
+
+**Para retomar:** arreglar en el orden de la tabla; después, el inc. 7.
 
 ### Inc. 7 — generalidad: un diseño que no ajustó el generador (PENDIENTE)
 

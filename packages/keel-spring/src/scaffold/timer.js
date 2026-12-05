@@ -1246,12 +1246,18 @@ ${telemetry ? timerTelemetryMethods() : ''}
     }
 
     private void loop() {
-        try {
-            ensureRecurring();
-        } catch (RuntimeException failure) {
-            log.error("El cronómetro no pudo asegurar sus recurrentes; lo reintenta en la siguiente pasada", failure);
-        }
+        // Sin sus recurrentes no corre ningún barrido en esta réplica: se reintenta en cada pasada hasta asegurarlos
+        // (la primera conexión del pool puede vencer al arrancar).
+        boolean ensured = false;
         while (running) {
+            if (!ensured) {
+                try {
+                    ensureRecurring();
+                    ensured = true;
+                } catch (RuntimeException failure) {
+                    log.error("El cronómetro no pudo asegurar sus recurrentes; lo reintenta en la siguiente pasada", failure);
+                }
+            }
             long sleep;
             try {
                 sleep = pollOnce();

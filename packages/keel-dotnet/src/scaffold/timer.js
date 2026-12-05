@@ -1541,16 +1541,23 @@ ${telemetry ? TELEMETRY_MEMBERS : ''}    /// <summary>Un temporizador armado en 
             return;
         }${telemetry ? `
         RegisterGauges();` : ''}
-        try
-        {
-            await EnsureRecurring(stoppingToken);
-        }
-        catch (Exception error) when (error is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
-        {
-            LogEnsureFailed(error);
-        }
+        // Sin sus recurrentes no corre ningún barrido en esta réplica: se reintenta en cada pasada hasta asegurarlos
+        // (la primera conexión del pool puede vencer al arrancar).
+        var ensured = false;
         while (!stoppingToken.IsCancellationRequested)
         {
+            if (!ensured)
+            {
+                try
+                {
+                    await EnsureRecurring(stoppingToken);
+                    ensured = true;
+                }
+                catch (Exception error) when (error is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                {
+                    LogEnsureFailed(error);
+                }
+            }
             long sleep;
             try
             {
@@ -1595,7 +1602,7 @@ ${telemetry ? TELEMETRY_MEMBERS : ''}    /// <summary>Un temporizador armado en 
     [LoggerMessage(Level = LogLevel.Information, Message = "Cronómetro apagado (${TIMER_SWITCH.key}: false): esta réplica no dispara temporizadores")]
     private partial void LogDisabled();
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "El cronómetro no pudo asegurar sus recurrentes; lo reintenta la réplica siguiente que arranque")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "El cronómetro no pudo asegurar sus recurrentes; lo reintenta en la siguiente pasada")]
     private partial void LogEnsureFailed(Exception error);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "La pasada del cronómetro falló; se reintenta tras el sueño máximo")]
