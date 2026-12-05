@@ -107,3 +107,22 @@ for (const [name, branch] of [['catalog-search', 'relational'], ['catalog-search
     }
   });
 }
+
+test('un filtro con un enum EN LÍNEA de la entrada se convierte al de la entidad antes de escribirlo (G38, matriz de formas)', async () => {
+  // La entrada de la query declara su propio enum (`SearchShapeFilteredFilterEnum`), otro tipo que el de la entidad aunque
+  // lleve sus valores: pasárselo al conversor del de la entidad no compilaba, en el finder relacional ni en el documental.
+  // Lo vio go-check --fixtures sobre shape-finder-filter y -mongo; el enum NOMBRADO de la línea siguiente es el mismo tipo.
+  const { SHAPE_MATRIX_DESIGNS } = await import('../../keel-core/test/helpers/shape-matrix.js');
+  for (const [name, pattern, named] of [
+    ['shape-finder-filter', /shapeFilteredFilterEnumColumn\(domain\.ShapeFilteredFilterEnum\(filterEnum\)\)/, /shapeKindColumn\(filterEnumType\)/],
+    ['shape-finder-filter-mongo', /shapeFilteredFilterEnumStored\[domain\.ShapeFilteredFilterEnum\(filterEnum\)\]/, /shapeKindStored\[filterEnumType\]/]
+  ]) {
+    const { from, mutate } = SHAPE_MATRIX_DESIGNS.find((entry) => entry.name === name);
+    const { manifest, layers } = loadService(path.join(FIXTURES_DIR, from));
+    mutate(layers, manifest);
+    const plan = planService({ manifest, layers, workspace: FIXTURES_DIR });
+    const adapter = plan.files.find((file) => /infrastructure\/\w+\/shape_filtered_repository\.go$/.test(file.path)).content;
+    assert.match(adapter, pattern, name);
+    assert.match(adapter, named, name);
+  }
+});

@@ -72,6 +72,19 @@ function fixedValue(model, entry, imports) {
   return typeof entry.value === 'string' ? JSON.stringify(entry.value) : String(entry.value);
 }
 
+/**
+ * Un enum EN LÍNEA de la entrada es otro tipo que el de la entidad aunque lleve sus valores. javac no lo ve —`cb.equal` y
+ * `Criteria.is` toman un Object—, pero Hibernate rechaza el valor de otro tipo contra la columna del enum y el documento
+ * se compararía con otro nombre. Se convierte POR NOMBRE (matriz de formas, shape-finder-filter: G38, el gemelo de G36).
+ */
+function asEntityEnum(model, criterion, value, imports) {
+  const { input, target } = criterion;
+  const field = target?.kind === 'vo' ? target.sub : target?.field;
+  if (field?.kind !== 'enum' || input?.kind !== 'enum' || input.namedType === field.namedType) return value;
+  enumImport(model, field, imports);
+  return `${field.namedType}.valueOf(${value}.name())`;
+}
+
 /** La propiedad del espejo (JPA o documento) que restringe un criterio (o una entrada de `targets` de un search). */
 function mirrorProperty(model, entity, criterion, documental) {
   const { target } = criterion;
@@ -87,14 +100,17 @@ function mirrorProperty(model, entity, criterion, documental) {
 
 /** El valor buscado, plegado con la MISMA función que estampa la sombra al guardar. */
 function prepared(model, criterion, value, imports) {
-  if (!criterion.shadow) return value;
+  if (!criterion.shadow) return asEntityEnum(model, criterion, value, imports);
   imports.add(textFoldImport(model));
   return `TextFold.${criterion.shadow.accents ? 'foldCaseAndAccents' : 'foldCase'}(${value})`;
 }
 
 /** Cada elemento de la lista de un `in` (DSL 2.32, D12), plegado como su sombra; sin sombra, la lista tal cual. */
 function preparedList(model, criterion, value, imports) {
-  if (!criterion.shadow) return value;
+  if (!criterion.shadow) {
+    const item = asEntityEnum(model, criterion, 'item', imports);
+    return item === 'item' ? value : `${value}.stream().map(item -> ${item}).toList()`;
+  }
   imports.add(textFoldImport(model));
   return `${value}.stream().map(TextFold::${criterion.shadow.accents ? 'foldCaseAndAccents' : 'foldCase'}).toList()`;
 }

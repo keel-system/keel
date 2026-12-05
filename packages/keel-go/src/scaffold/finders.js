@@ -131,6 +131,17 @@ const foldCall = (shadow) => (shadow.accents ? 'textfold.CaseAndAccents' : 'text
 /** El patrón de LIKE de un texto buscado, LITERAL: sus comodines no lo son. */
 const likePattern = (match, value) => (match === 'contains' ? `"%"+likeLiteral(${value})+"%"` : match === 'prefix' ? `likeLiteral(${value})+"%"` : `likeLiteral(${value})`);
 
+/**
+ * Un enum EN LÍNEA de la entrada es otro tipo que el de la entidad aunque tenga sus valores: el filtro llega con el suyo y
+ * pasárselo al conversor del de la entidad no compila (matriz de formas, shape-finder-filter: G38, el gemelo de G36 en
+ * keel-nest). Los dos son `string` por debajo, y el valor guardado sale del valor: la conversión de Go da el mismo.
+ */
+export function asEntityEnum(criterion, field, expr) {
+  const input = criterion.input;
+  if (field?.kind !== 'enum' || input?.kind !== 'enum' || input.namedType === field.namedType) return expr;
+  return `domain.${field.goType.replace(/^\[\]/, '')}(${expr})`;
+}
+
 /** Las líneas que restringen `f` con un criterio cuyo valor es `local` (ya desreferenciado). */
 function criterionLines(model, entity, criterion, local, writeValue) {
   // La búsqueda libre (DSL 2.32, D13): el texto, plegado una vez, contra la columna o la sombra de cada campo de over.
@@ -143,7 +154,7 @@ function criterionLines(model, entity, criterion, local, writeValue) {
   const { column, field } = columnOf(model, entity, criterion);
   // `in` (D12): uno de la lista, con cada elemento escrito (o plegado) como lo guarda la columna.
   if (criterion.op === 'in') {
-    const item = criterion.shadow ? `${foldCall(criterion.shadow)}(item)` : field ? writeValue(field, 'item', false) : 'item';
+    const item = criterion.shadow ? `${foldCall(criterion.shadow)}(item)` : field ? writeValue(field, asEntityEnum(criterion, field, 'item'), false) : 'item';
     return [
       `${local}Values := make([]any, 0, len(${local}))`,
       `for _, item := range ${local} {`,
@@ -154,7 +165,7 @@ function criterionLines(model, entity, criterion, local, writeValue) {
   }
   let value = local;
   if (criterion.shadow) value = `${foldCall(criterion.shadow)}(${local})`;
-  else if (field) value = writeValue(field, local, false);
+  else if (field) value = writeValue(field, asEntityEnum(criterion, field, local), false);
   // Distinto, y la fila sin valor también lo es (D11): el <> de SQL a pelo la dejaría fuera.
   if (criterion.op === 'ne') return [`f.distinct(${goString(column)}, ${value})`];
   if (criterion.match === 'contains') return [`f.contains(${goString(column)}, ${value})`];

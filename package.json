@@ -8,10 +8,13 @@
     "type": "git",
     "url": "git+https://github.com/keel-system/keel.git"
   },
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
-    "clean": "node scripts/clean-tmp.js"
+    "clean": "node scripts/clean-tmp.js",
+    "typecheck-all": "node scripts/typecheck-all.js"
   },
   "engines": {
     "node": ">=18"

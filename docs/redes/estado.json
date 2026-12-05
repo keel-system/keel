@@ -1,0 +1,22 @@
+{
+  "keel-dotnet:cs-check --fixtures": {
+    "commit": "b8dab94fbf024cb4fc62b266b54f2e3988692ed9",
+    "dirty": true,
+    "date": "2026-12-04"
+  },
+  "keel-go:go-check --fixtures": {
+    "commit": "b8dab94fbf024cb4fc62b266b54f2e3988692ed9",
+    "dirty": true,
+    "date": "2026-12-04"
+  },
+  "keel-nest:ts-check": {
+    "commit": "b8dab94fbf024cb4fc62b266b54f2e3988692ed9",
+    "dirty": true,
+    "date": "2026-12-04"
+  },
+  "keel-spring:compile-check --subjects": {
+    "commit": "b8dab94fbf024cb4fc62b266b54f2e3988692ed9",
+    "dirty": true,
+    "date": "2026-12-04"
+  }
+}

@@ -26,7 +26,7 @@ import { documentScopeLines, isScopedRoot, readScopeDocumentMethods, scopedLoads
 import { enumConstant, goExported } from '../lib/go-projection.js';
 import { alignRows, goString } from '../lib/go-source.js';
 import { isDeclaredLockVersion } from './entities.js';
-import { entityFinders, finderMethod, finderParams, finderResult, fixedArg, isListCriterion } from './finders.js';
+import { asEntityEnum, entityFinders, finderMethod, finderParams, finderResult, fixedArg, isListCriterion } from './finders.js';
 import { docComment, goFileName, isOptional, layout, localName, packageFile } from './render.js';
 import { declaredAuthorship, usesDeclaredAuthorship } from './audit-actor.js';
 import { emitsEvents, usesGoOutbox } from './messaging.js';
@@ -696,7 +696,7 @@ function criterionTarget(model, entity, criterion, value, uses) {
   }
   const key = documentShape(model, entity).find((entry) => entry.member === target.field.name)?.name ?? snakeCase(target.field.name);
   if (target.kind === 'vo') return { key: `${key}.${snakeCase(target.sub.name)}`, value: writer(target.sub, value, uses) };
-  return { key, value: writer(target.field, value, uses) };
+  return { key, value: writer(target.field, asEntityEnum(criterion, target.field, value), uses) };
 }
 
 /** La condición de texto sobre una clave: la expresión regular CITADA (literal) o la igualdad. */

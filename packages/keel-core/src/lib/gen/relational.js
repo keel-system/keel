@@ -368,6 +368,17 @@ export function uniqueFields(entity) {
  * POR NOMBRE al error declarado. El prefijo lo decide la unicidad: `uk_` es el que se busca.
  */
 export function indexName(entity, index) {
+  const base = baseIndexName(entity, index);
+  // Dos índices sobre las MISMAS columnas solo pueden diferir en su condición (`when`): con el nombre de las columnas
+  // a secas chocaban en la base (dos índices con un nombre) y en el traductor de errores (una clave repetida en el mapa,
+  // que keel-go no compila). El condicionado lleva entonces el campo de su condición; el nombre de un índice que no
+  // choca con nadie no cambia, porque ya está en las migraciones desplegadas (matriz de formas, `shape-when-*`).
+  const siblings = (entity.indexes ?? []).filter((other) => baseIndexName(entity, other) === base);
+  if (!index.when || siblings.length < 2) return base;
+  return `${base}_when_${snakeCase(index.when.field.split('.').join('_'))}`;
+}
+
+function baseIndexName(entity, index) {
   const suffix = index.fields.map((field) => snakeCase(field.split('.').join('_'))).join('_');
   return `${index.unique ? 'uk' : 'idx'}_${entity.tableName ?? entity.collectionName}_${suffix}`;
 }

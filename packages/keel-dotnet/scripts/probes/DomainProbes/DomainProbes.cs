@@ -193,8 +193,8 @@ public sealed class DomainProbes
         Assert.Equal("10.01", Text(Charge(10.005m).Amount));
         Assert.Equal("10.50", Text(Charge(10.5m).Amount));
         // El opcional: null entra, null sale; con valor, se redondea igual.
-        var refund = new PaymentCheckoutRound.Application.Commands.RefundPaymentCommand { ChargeRequestId = "c-1", Amount = null };
+        var refund = new PaymentCheckoutRound.Application.Commands.RefundPaymentCommand { ChargeRequestId = "c-1", RefundRequestId = "r-1", Amount = null };
         Assert.Null(refund.Amount);
-        Assert.Equal("3.00", Text(new PaymentCheckoutRound.Application.Commands.RefundPaymentCommand { ChargeRequestId = "c-1", Amount = 3m }.Amount!.Value));
+        Assert.Equal("3.00", Text(new PaymentCheckoutRound.Application.Commands.RefundPaymentCommand { ChargeRequestId = "c-1", RefundRequestId = "r-1", Amount = 3m }.Amount!.Value));
     }
 }

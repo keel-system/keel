@@ -56,6 +56,7 @@ import { DATABASES } from '@keel-system/keel-core/gen/infra-catalog';
 import { usesRelational } from '@keel-system/keel-core/gen/features';
 import { planService } from '../src/scaffold/index.js';
 import { FIXTURES_DIR } from '../test/helpers/workspace.js';
+import { recordGreen } from '../../keel-core/scripts/lib/net-status.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -314,6 +315,8 @@ fs.writeFileSync(cacheFile, `${JSON.stringify(greenCache, null, 2)}\n`);
 if (onlyFixtures) {
   const failed = results.filter((result) => !result.ok).length;
   console.log(failed === 0 ? `\ngo-check --fixtures: ${results.length}/${results.length} en verde.` : `\ngo-check --fixtures: ${failed} paso(s) en rojo.`);
+  // Entera: la red de tipos del corpus de keel-go en docs/redes/estado.json (las fixtures sin cambios ya pasaron en verde).
+  if (failed === 0) recordGreen('keel-go:go-check --fixtures');
   process.exit(failed === 0 ? 0 : 1);
 }
 

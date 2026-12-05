@@ -41,6 +41,7 @@ import { loadService } from '@keel-system/keel-core';
 import { DERIVED_SILHOUETTES, FIXTURES_DIR, derivedDesign } from '../test/helpers/workspace.js';
 import { resolveRuntime, startDatabase, stopDatabase } from './lib/database-container.js';
 import { JOSE_VERSION, AMQPLIB_VERSION, KAFKA_JAVASCRIPT_VERSION, AWS_SDK_VERSION, MONGODB_VERSION, NODEMAILER_VERSION, HANDLEBARS_VERSION, REDIS_CLIENT_VERSION, FASTIFY_MULTIPART_VERSION } from '../src/lib/assets.js';
+import { recordGreen } from '../../keel-core/scripts/lib/net-status.js';
 
 const keep = process.argv.includes('--keep');
 const only = process.argv.find((arg) => arg.startsWith('--only='))?.split('=')[1]?.split(',') ?? null;
@@ -322,4 +323,6 @@ if (keep) {
   console.log(`Proyecto conservado en ${kept}`);
 }
 console.log(failed === 0 ? `\nts-check: ${results.length}/${results.length} en verde.` : `\nts-check: ${failed} paso(s) en rojo.`);
+// Entera, sin sabotaje, --only ni otro proveedor: la red de tipos del corpus de keel-nest en docs/redes/estado.json.
+if (failed === 0 && !sabotage && !only && !auth) recordGreen('keel-nest:ts-check');
 process.exit(failed === 0 ? 0 : 1);

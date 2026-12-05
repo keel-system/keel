@@ -49,6 +49,7 @@ import { tokenCases } from '@keel-system/keel-core/gen/token-cases';
 import { tokenCaseMethod } from '../src/scaffold/token-contract-test.js';
 import { TOKEN_SABOTAGES } from './lib/token-sabotages.js';
 import { resolveRuntime, startDatabase, stopDatabase, run } from '../../keel-nest/scripts/lib/database-container.js';
+import { recordGreen } from '../../keel-core/scripts/lib/net-status.js';
 
 const keep = process.argv.includes('--keep');
 const sabotage = process.argv.find((arg) => arg.startsWith('--sabotage='))?.split('=')[1] ?? null;
@@ -341,7 +342,10 @@ if (process.argv.includes('--fixtures')) {
     fs.cpSync(root, kept, { recursive: true });
     console.log(`Fixtures conservadas en ${kept}`);
   }
-  process.exit(results.every((result) => result.ok) ? 0 : 1);
+  const green = results.every((result) => result.ok);
+  // Entera, sin sabotaje ni --only: la red de tipos del corpus de keel-dotnet en docs/redes/estado.json.
+  if (green && !sabotage && !process.argv.some((arg) => arg.startsWith('--only='))) recordGreen('keel-dotnet:cs-check --fixtures');
+  process.exit(green ? 0 : 1);
 }
 
 const workspace = makeWorkspace('keel-dotnet-cs-check-');

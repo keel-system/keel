@@ -49,6 +49,7 @@
 // relacional/documental del mismo diseño, y el `mongoEval` del segundo lleva sus comillas
 // escapadas dentro de un literal Java: tres niveles de plantilla.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,11 +59,115 @@ import { loadService } from '@keel-system/keel-core';
 import { mainCompilable } from '../src/lib/main-compilable.js';
 import { scaffoldService } from '../src/scaffold/index.js';
 import { SPRING_SUBJECTS } from '../test/helpers/workspace.js';
+import { recordGreen } from '../../keel-core/scripts/lib/net-status.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturesDir = path.join(here, '..', '..', '..', 'fixtures', 'designs');
 
 const args = process.argv.slice(2);
+
+// --subjects[=<a,b>]: el CORPUS entero —cada fixture y cada sujeto compartido de keel-core/test/helpers/subjects.js, la
+// matriz de formas incluida—, UNA pasada por diseño con el stack por defecto y kafka (los ejes de broker, motor,
+// proveedor y telemetría siguen en las pasadas del npm script). Es la red de tipos de keel-spring en `typecheck-all`:
+// java-syntax solo tokeniza, y G18/G23/G28 eran tipos. Un diseño cuyo Java emitido no cambió desde su última pasada en
+// verde se salta (caché en `node_modules/.cache/keel-spring-compile-check/subjects.json`); --no-cache los compila todos.
+// Sin nombres y en verde, escribe su fila en docs/redes/estado.json.
+const subjectsArg = args.find((arg) => arg === '--subjects' || arg.startsWith('--subjects='));
+if (subjectsArg) {
+  process.exit(compileCorpus(subjectsArg.includes('=') ? subjectsArg.split('=')[1].split(',') : null));
+}
+
+function javaVersion() {
+  const java = spawnSync('java', ['-version'], { encoding: 'utf8' });
+  if (java.error) {
+    console.error('No hay JDK en el PATH. Este check lo necesita; el resto de la suite no.');
+    process.exit(2);
+  }
+  return `${java.stdout ?? ''}${java.stderr ?? ''}`;
+}
+
+function treeDigest(dir, seed) {
+  const hash = crypto.createHash('sha256').update(seed);
+  const walk = (relative) => {
+    for (const entry of fs.readdirSync(path.join(dir, relative), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const child = path.posix.join(relative, entry.name);
+      if (entry.isDirectory()) {
+        if (!['build', '.gradle', 'docs', '.claude', '.opencode'].includes(entry.name)) walk(child);
+      } else if (!entry.name.endsWith('.md')) {
+        hash.update(`\0${child}\0`).update(fs.readFileSync(path.join(dir, child)));
+      }
+    }
+  };
+  walk('');
+  return hash.digest('hex');
+}
+
+function compileCorpus(names) {
+  const version = javaVersion();
+  const fixtures = fs.readdirSync(fixturesDir).filter((name) => fs.existsSync(path.join(fixturesDir, name, 'service.keel.yaml')));
+  const designs = [...fixtures.map((name) => ({ name, from: name, mutate: null })), ...SPRING_SUBJECTS].filter((design) => !names || names.includes(design.name));
+  if (names && designs.length !== names.length) {
+    const unknown = names.filter((name) => !designs.some((design) => design.name === name));
+    console.error(`--subjects: no hay fixture ni sujeto con el nombre ${unknown.join(', ')}.`);
+    return 2;
+  }
+  const cacheFile = path.join(here, '..', '..', '..', 'node_modules', '.cache', 'keel-spring-compile-check', 'subjects.json');
+  let cache = {};
+  try {
+    if (!args.includes('--no-cache')) cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+  } catch {
+    cache = {};
+  }
+  const saveCache = () => {
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    fs.writeFileSync(cacheFile, `${JSON.stringify(cache, null, 2)}\n`);
+  };
+  const failures = [];
+  let skipped = 0;
+  for (const design of designs) {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'keel-compile-subject-'));
+    try {
+      const { manifest, layers, errors } = loadService(path.join(fixturesDir, design.from));
+      if (errors.length > 0) throw new Error(`la fixture ${design.from} no carga: ${errors.join('; ')}`);
+      design.mutate?.(layers, manifest);
+      scaffoldService({ manifest, layers, workspace, force: true, stack: { broker: 'kafka' } });
+      const project = fs.readdirSync(path.join(workspace, 'services'), { withFileTypes: true }).find((entry) => entry.isDirectory());
+      const projectDir = path.join(workspace, 'services', project.name);
+      const digest = treeDigest(projectDir, version);
+      if (cache[design.name] === digest) {
+        skipped++;
+        continue;
+      }
+      const { compilable, motivo } = mainCompilable(layers);
+      const tasks = compilable ? ['compileJava', 'compileIntegrationTestJava'] : ['compileIntegrationTestJava'];
+      process.stdout.write(`${design.name}: compilando ${compilable ? 'el arnés y el main' : 'el arnés'}… `);
+      const result = spawnSync('sh', ['gradlew', ...tasks, '--console=plain', '--quiet'], { cwd: projectDir, encoding: 'utf8' });
+      if (result.status === 0) {
+        console.log(compilable ? 'OK' : `OK (main fuera: ${motivo})`);
+        cache[design.name] = digest;
+      } else {
+        console.log('FALLA');
+        console.error(`${result.stdout ?? ''}${result.stderr ?? ''}`.slice(0, 6000));
+        delete cache[design.name];
+        failures.push(design.name);
+      }
+      saveCache();
+    } catch (error) {
+      console.log(`${design.name}: FALLA (${error.message})`);
+      failures.push(design.name);
+    } finally {
+      // El daemon de Gradle (que aquí se reutiliza entre diseños) puede tener aún abierto algo del proyecto en Windows.
+      fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    }
+  }
+  console.log(
+    failures.length === 0
+      ? `\ncompile-check --subjects: ${designs.length}/${designs.length} en verde (${skipped} sin cambios desde su última pasada en verde).`
+      : `\ncompile-check --subjects: ${failures.length} en rojo: ${failures.join(', ')}.`
+  );
+  if (failures.length === 0 && !names) recordGreen('keel-spring:compile-check --subjects');
+  return failures.length === 0 ? 0 : 1;
+}
 const fixture = args.find((arg) => !arg.startsWith('--')) ?? 'catalog-extended';
 const brokerArg = args.find((arg) => arg.startsWith('--broker='))?.split('=')[1];
 // Los tres brokers tienen ramas distintas de `deliverMessage` en el arnés: si no se

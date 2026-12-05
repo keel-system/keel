@@ -100,3 +100,21 @@ test('la clave de la caché de un listado paginado suma la página, el tamaño y
   const cached = fileOf(files, '/CachedOperations.java');
   assert.match(cached, /key\(query\.q\(\), query\.pageable\(\)\.getPageNumber\(\), query\.pageable\(\)\.getPageSize\(\), query\.pageable\(\)\.getSort\(\)\)/);
 });
+
+test('un filtro con un enum EN LÍNEA de la entrada se convierte POR NOMBRE al de la entidad (G38, matriz de formas)', async () => {
+  // La entrada de la query declara su propio enum (`SearchShapeFilteredFilterEnum`), otro tipo que el de la entidad aunque
+  // lleve sus valores. javac no lo veía (`cb.equal` y `Criteria.is` toman un Object), pero Hibernate rechaza el valor de otro
+  // tipo contra la columna: lo destaparon los compiladores de keel-go y keel-dotnet sobre shape-finder-filter.
+  const { SHAPE_MATRIX_DESIGNS } = await import('../../keel-core/test/helpers/shape-matrix.js');
+  for (const [name, pattern, named] of [
+    ['shape-finder-filter', /cb\.equal\(root\.get\("filterEnum"\), ShapeFilteredFilterEnum\.valueOf\(filter\.filterEnum\(\)\.name\(\)\)\)/, /cb\.equal\(root\.get\("filterEnumType"\), filter\.filterEnumType\(\)\)/],
+    ['shape-finder-filter-mongo', /Criteria\.where\("filterEnum"\)\.is\(ShapeFilteredFilterEnum\.valueOf\(filter\.filterEnum\(\)\.name\(\)\)\)/, /Criteria\.where\("filterEnumType"\)\.is\(filter\.filterEnumType\(\)\)/]
+  ]) {
+    const { from, mutate } = SHAPE_MATRIX_DESIGNS.find((entry) => entry.name === name);
+    const { manifest, layers } = loadService(path.join(FIXTURES_DIR, from));
+    mutate(layers, manifest);
+    const adapter = planService({ manifest, layers, workspace: FIXTURES_DIR, stack: { broker: 'kafka' } }).files.find((file) => /ShapeFilteredRepositoryImpl\.java$/.test(file.path)).content;
+    assert.match(adapter, pattern, name);
+    assert.match(adapter, named, name);
+  }
+});

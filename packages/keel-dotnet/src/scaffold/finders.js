@@ -114,6 +114,18 @@ function textPredicate(property, match, value, nullable) {
 
 const foldCall = (shadow) => `TextFold.${shadow.accents ? 'FoldCaseAndAccents' : 'FoldCase'}`;
 
+/**
+ * Un enum EN LÍNEA de la entrada es otro tipo que el de la entidad aunque lleve sus valores: compararlo con la columna no
+ * compila (CS0019 en EF, CS1503 en el convertidor documental; matriz de formas, shape-finder-filter: G38, el gemelo de G36
+ * en keel-nest). Se convierte por NOMBRE, no con un cast, que iría por ordinal.
+ */
+export function asEntityEnum(criterion, expr) {
+  const { input, target } = criterion;
+  const field = target?.kind === 'vo' ? target.sub : target?.field;
+  if (field?.kind !== 'enum' || input?.kind !== 'enum' || input.namedType === field.namedType) return expr;
+  return `System.Enum.Parse<${field.csType.replace(/\?$/, '')}>(${expr}.ToString())`;
+}
+
 /** El cuerpo de las condiciones de un criterio: el valor ya preparado (plegado, en UTC) y su Where. */
 function relationalCondition(model, entity, criterion) {
   const local = csLocal(criterion.name).replace(/^@/, '');
@@ -140,6 +152,9 @@ function relationalCondition(model, entity, criterion) {
     if (criterion.shadow) {
       prepared.push(`var ${local}Folded = ${local}.Select(item => ${foldCall(criterion.shadow)}(item)).ToList();`);
       value = `${local}Folded`;
+    } else if (asEntityEnum(criterion, 'item') !== 'item') {
+      prepared.push(`var ${local}Values = ${local}.Select(item => ${asEntityEnum(criterion, 'item')}).ToList();`);
+      value = `${local}Values`;
     }
     return { local, prepared, predicate: `${value}.Contains(r.${property})` };
   }
@@ -147,6 +162,9 @@ function relationalCondition(model, entity, criterion) {
   if (criterion.shadow) {
     prepared.push(`var ${local}Folded = ${foldCall(criterion.shadow)}(${local});`);
     value = `${local}Folded`;
+  } else if (asEntityEnum(criterion, local) !== local) {
+    prepared.push(`var ${local}Value = ${asEntityEnum(criterion, local)};`);
+    value = `${local}Value`;
   }
   // Distinto, y la fila sin valor también lo es (D11): se escribe el nulo aunque EF ya compense la semántica de SQL. Una
   // columna que no lo admite (una relación obligatoria) no lo lleva: comparar un Guid con null es CS8073.

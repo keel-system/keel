@@ -19,8 +19,10 @@ import {
   storedWhenValue,
   quoteIdentifierFor,
   foreignKeyIndexColumns,
-  elementTable
+  elementTable,
+  indexName
 } from '../src/lib/gen/relational.js';
+import { SHAPE_MATRIX_DESIGNS } from './helpers/shape-matrix.js';
 
 const FIXTURES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'fixtures', 'designs');
 
@@ -151,4 +153,25 @@ test('la operación que RELEVA en un índice condicionado es la que declara entr
   const relieving = relievingOperations(modelOf('notification-mailer'));
   assert.deepEqual(relieving.map((r) => [r.operation.name, r.entity.name, r.state]), [['publishTemplate', 'Template', 'active']]);
   assert.deepEqual(relievingOperations(modelOf('product-catalog')), []);
+});
+
+test('dos índices únicos condicionados sobre las MISMAS columnas no comparten nombre; el que no choca conserva el suyo (G37)', () => {
+  // La matriz de formas declara un índice `slot` por cada tipo de la condición `when`: con el nombre de las columnas a secas
+  // salían todos `uk_shape_conditionals_slot`, dos índices con un nombre en la base y una clave repetida en el traductor de
+  // errores, que keel-go no compilaba (go-check --fixtures sobre shape-when-root y shape-when-child).
+  for (const name of ['shape-when-root', 'shape-when-child']) {
+    const { from, mutate } = SHAPE_MATRIX_DESIGNS.find((entry) => entry.name === name);
+    const { manifest, layers } = loadService(path.join(FIXTURES_DIR, from));
+    mutate(layers, manifest);
+    const model = buildModel({ manifest, layers, projection: PROBE });
+    const entity = model.entities.find((candidate) => (candidate.indexes ?? []).filter((index) => index.when).length > 1);
+    const names = entity.indexes.map((index) => indexName(entity, index));
+    assert.equal(new Set(names).size, names.length, `${name}: ${names.join(', ')}`);
+    assert.ok(names.every((indexed) => /_when_when_/.test(indexed)), names.join(', '));
+  }
+  // Un índice condicionado solo en su columna conserva el nombre que ya está en las migraciones desplegadas.
+  const mailer = modelOf('notification-mailer');
+  for (const entity of mailer.entities) {
+    for (const index of (entity.indexes ?? []).filter((candidate) => candidate.when)) assert.doesNotMatch(indexName(entity, index), /_when_/);
+  }
 });

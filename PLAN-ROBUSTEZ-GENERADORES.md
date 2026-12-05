@@ -151,4 +151,42 @@ sobre `shape-finder-filter` y `-mongo` son lo primero que mirar.
 **Para retomar:** inc. 2 cerrado. Siguiente: inc. 3, `typecheck-all` y `docs/redes/estado.json`; empezar pasando
 `go-check`, `cs-check` y `compile-check` sobre los `shape-*` (en secuencia, cachés en `D:`).
 
-### Inc. 3 a 6 — pendientes
+### Inc. 3 — typecheck-all y estado de las redes (HECHO, 2026-12-04)
+
+Evaluación antes de empezar: la línea seguía siendo la siguiente de mejor rendimiento, porque la matriz del inc. 2 solo
+había pasado por las redes de sintaxis y por `ts-check`. Dos ajustes al plan:
+- El registro de redes cubre las cuatro redes de TIPOS (las que recorren el corpus). Las redes en vivo (harness-check,
+  db-check…) entran cuando escriban su verde; registrarlas antes pondría la prueba en rojo sin que nadie pudiera cerrarla.
+- «Avisa» es una prueba que CAE: sin verde registrado, o con más de `STALE_AFTER` (10) commits sobre lo que juzga.
+
+Hecho:
+- `keel-core/scripts/lib/net-status.js`: `NETS` (id, orden y `judges`: el `src/` del generador, `keel-core/src/lib/gen`,
+  `keel-core/test/helpers` y `fixtures/designs`), `recordGreen` y `netStaleness`. `docs/redes/estado.json` lo escriben las
+  propias redes, ENTERAS y en verde (no con `--only`, sabotaje ni otro proveedor). `keel-core/test/net-status.test.js`
+  cae con una red podrida; falsado contando desde el primer commit del repo.
+- `npm run typecheck-all` (raíz, `scripts/typecheck-all.js`): `compile-check --subjects`, `ts-check`, `cs-check --fixtures`
+  y `go-check --fixtures`, en secuencia. `compile-check --subjects` es nuevo: cada fixture y cada sujeto, una pasada por
+  diseño con kafka y caché de verdes (`npm run compile-check-subjects --workspace packages/keel-spring`).
+- Lo que encontraron las redes sobre el corpus entero:
+  - **G37** (keel-core, los cuatro): dos índices únicos condicionados sobre las MISMAS columnas salían con el mismo nombre
+    (`uk_shape_conditionals_slot`): dos índices con un nombre en la base y una clave repetida en el traductor de errores,
+    que keel-go no compilaba. `indexName` añade `_when_<campo>` solo cuando chocan: el nombre de un índice que no choca
+    no cambia (está en migraciones desplegadas). `test/gen-relational.test.js`, falsado.
+  - **G38** (keel-go, keel-dotnet y keel-spring; el gemelo de G36): el enum EN LÍNEA de la entrada de un filtro es otro
+    tipo que el de la entidad. keel-go lo convierte con Go (`domain.<Enum>(v)`), keel-dotnet y keel-spring POR NOMBRE
+    (`Enum.Parse`, `valueOf(name())`). En keel-spring javac no lo veía (`cb.equal` toma un Object): fallaba en ejecución.
+    `test/search.test.js` de los tres, cada uno falsado.
+  - **Red podrida** (clase E): la sonda `DomainProbes.cs` de cs-check no compilaba desde el 2026-11-27 (70a2691f,
+    `RefundRequestId` obligatorio): nadie había lanzado `cs-check --fixtures` entero desde entonces, solo con `--only`.
+    Es exactamente lo que `estado.json` hace visible.
+- Redes: `go-check --fixtures` 268/268; `cs-check --fixtures` 738/738 ensamblados y 19 179 pruebas emitidas;
+  `ts-check` de keel-nest 13/13 (110 siluetas strict y sus pruebas emitidas); `compile-check --subjects` de keel-spring 81/81
+  (cada fixture y cada sujeto, la matriz incluida). Las cuatro filas están en `docs/redes/estado.json`.
+- Entorno: en esta máquina go-check da «Acceso denegado» al ejecutar un `*.test.exe` del Temp de C: (siempre en la misma
+  variante); con `GOTMPDIR` en D: pasa.
+
+**Para retomar:** inc. 3 cerrado. Siguiente: inc. 4, `valueLiteral` y el recolector de imports en el contrato de
+proyección; G36 y G38 son la misma falta que G18/G28/G29/G32 (el emisor escribe a mano el tipo o el literal de un enum),
+así que los finders entran en la migración junto al relevo, la clave natural, el índice condicionado y los invariantes.
+
+### Inc. 4 a 6 — pendientes

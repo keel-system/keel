@@ -28,7 +28,7 @@ import { reconciliationDependencies } from './reconciliation-claim.js';
 import * as paymentSweepClaim from './payment-sweep-claim.js';
 import { documentGuardMethods, documentOwnTransactionHelper, documentReconciliationMethods, documentSweepClaimMethods } from './document-stores.js';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
-import { defaultSortConstant, entityFinders, finderParameters, fixedValue, hasFilter, methodName, needsOrdering, resultType, sortConstants } from './finders.js';
+import { asEntityEnum, defaultSortConstant, entityFinders, finderParameters, fixedValue, hasFilter, methodName, needsOrdering, resultType, sortConstants } from './finders.js';
 import { adapterClass, portClass, repositoriesNamespace, isPaginated, naturalKeyFinder, occupantFinders, uniqueFieldFinders, internalUniqueFinders, emitsEvents, credentialFinders, replicaOwnTransaction, replicaDependencies, naturalKeyBatchFinder } from './repositories.js';
 import { sortablePaths } from '@keel-system/keel-core/gen/document';
 import { listsUnscoped } from '@keel-system/keel-core/gen/features';
@@ -620,7 +620,7 @@ function documentTarget(model, entity, criterion) {
   if (criterion.shadow) return { key: keyOf(model, entity, criterion.shadow.name), write: (expr) => `BsonValues.Of(${expr})` };
   if (target.kind === 'relation') return { key: `${snakeCase(target.relation.name)}_id`, write: (expr) => writeScalar(targetIdField(model, target.relation), expr) };
   if (target.kind === 'vo') return { key: `${keyOf(model, entity, target.field.name)}.${snakeCase(target.sub.name)}`, write: (expr) => writeScalar(target.sub, expr) };
-  return { key: keyOf(model, entity, target.field.name), write: (expr) => writeScalar(target.field, expr) };
+  return { key: keyOf(model, entity, target.field.name), write: (expr) => writeScalar(target.field, asEntityEnum(criterion, expr)) };
 }
 
 const foldCall = (shadow) => `TextFold.${shadow.accents ? 'FoldCaseAndAccents' : 'FoldCase'}`;

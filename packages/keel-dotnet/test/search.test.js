@@ -88,3 +88,20 @@ for (const [name, branch] of [['catalog-search', 'relational'], ['catalog-search
     }
   });
 }
+
+test('un filtro con un enum EN LÍNEA de la entrada se convierte POR NOMBRE al de la entidad (G38, matriz de formas)', async () => {
+  // La entrada de la query declara su propio enum (`SearchShapeFilteredFilterEnum`), otro tipo que el de la entidad aunque
+  // lleve sus valores: compararlo con la columna no compilaba (CS0019 en EF, CS1503 en el documental). Lo vio cs-check
+  // --fixtures sobre shape-finder-filter y -mongo; el enum NOMBRADO de la línea siguiente es el mismo tipo.
+  const { SHAPE_MATRIX_DESIGNS } = await import('../../keel-core/test/helpers/shape-matrix.js');
+  for (const [name, pattern, named] of [
+    ['shape-finder-filter', /var filterEnumValue = System\.Enum\.Parse<ShapeFilteredFilterEnum>\(filterEnum\.ToString\(\)\);\s+query = query\.Where\(r => r\.FilterEnum == filterEnumValue\);/, /r\.FilterEnumType == filterEnumType\)/],
+    ['shape-finder-filter-mongo', /BsonValues\.Enum\(System\.Enum\.Parse<ShapeFilteredFilterEnum>\(filterEnum\.ToString\(\)\), /, /BsonValues\.Enum\(filterEnumType, /]
+  ]) {
+    const { from, mutate } = SHAPE_MATRIX_DESIGNS.find((entry) => entry.name === name);
+    const { files } = await planFixture(from, { mutate: (manifest, layers) => mutate(layers) });
+    const adapter = files.find((file) => /Infrastructure\/.*ShapeFilteredRepository\.cs$/.test(file.path)).content;
+    assert.match(adapter, pattern, name);
+    assert.match(adapter, named, name);
+  }
+});
