@@ -18,6 +18,7 @@ export const PROBE = {
   uploadValidation: (required) => ({ validation: required ? ['required'] : [], inputValidation: required ? ['required'] : [] }),
   replicaKey: (keyField) => ({ keyRef: keyField?.typeRef ?? 'ref:uuid' }),
   errorBase: (http) => `error-${http}`,
+  valueLiteral: (field, value) => ({ code: `ref:${field?.namedType ?? 'value'}:${String(value)}`, imports: [] }),
   fieldDetails: () => ({ validation: [], numeric: null, inputValidation: [], inheritedPattern: null, columns: [], elementColumns: [], initializer: null }),
   messages: {
     lockVersionReserved: (entity) => `lockVersion reservado en ${entity}`,

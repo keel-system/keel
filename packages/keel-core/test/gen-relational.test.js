@@ -42,6 +42,7 @@ const PROBE = {
   uploadValidation: () => ({ validation: [], inputValidation: [] }),
   replicaKey: () => ({}),
   errorBase: () => 'base',
+  valueLiteral: (field, value) => ({ code: String(value), imports: [] }),
   fieldDetails: () => ({ validation: [], numeric: null, inputValidation: [], inheritedPattern: null, columns: [], elementColumns: [], initializer: null }),
   messages: { lockVersionReserved: () => '', readQueriesRef: () => '', pathParamFallback: () => '', providerSkill: () => '' }
 };

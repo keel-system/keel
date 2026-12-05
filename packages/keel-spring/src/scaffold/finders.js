@@ -10,6 +10,7 @@ import { subPackage } from './render.js';
 import { textFoldImport } from './text-fold.js';
 import { JPA_SCOPE_LINE, MONGO_SCOPE_LINES, readScopeImport } from './read-scope.js';
 import { JPA_LIVE_LINE, MONGO_LIVE_LINE } from './data-lifecycle.js';
+import { JAVA_PROJECTION } from '../lib/java-projection.js';
 
 export const entityFinders = (model, entity) => findersOf(model, entity.name);
 const hasFilter = (finder) => finder.criteria.length > 0;
@@ -65,11 +66,9 @@ export function portFinderMethods(model, entity, imports) {
 
 /** El valor fijo de un `where` como expresión Java. */
 function fixedValue(model, entry, imports) {
-  if (entry.field.kind === 'enum') {
-    enumImport(model, entry.field, imports);
-    return `${entry.field.namedType}.${screamingSnake(String(entry.value))}`;
-  }
-  return typeof entry.value === 'string' ? JSON.stringify(entry.value) : String(entry.value);
+  const { code, imports: needed } = JAVA_PROJECTION.valueLiteral(entry.field, entry.value, { model });
+  for (const imp of needed) imports.add(imp);
+  return code;
 }
 
 /**

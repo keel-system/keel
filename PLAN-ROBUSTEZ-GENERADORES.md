@@ -189,4 +189,41 @@ Hecho:
 proyección; G36 y G38 son la misma falta que G18/G28/G29/G32 (el emisor escribe a mano el tipo o el literal de un enum),
 así que los finders entran en la migración junto al relevo, la clave natural, el índice condicionado y los invariantes.
 
-### Inc. 4 a 6 — pendientes
+### Inc. 4 — `valueLiteral` en el contrato de proyección (HECHO, 2026-12-05)
+
+Evaluación antes de empezar: la línea seguía siendo la siguiente, y G36/G38 confirmaban la falta común (el emisor escribía
+a mano el tipo o el valor de un enum). Dos ajustes al plan:
+- Sin «recolector de imports por archivo» común: cada generador ya tiene el suyo y en formas que no se parecen (un `Set` de
+  nombres cualificados en Java, `{ symbol, from }` en TS, namespaces en C#, rutas que `goFile` poda en Go). `valueLiteral`
+  devuelve `{ code, imports }` con los imports EN LA FORMA DE SU GENERADOR, y el emisor los vuelca en su colector. Lo que
+  faltaba no era un colector, sino que el literal y su import salieran del mismo sitio.
+- La conversión del enum en línea de la entrada al de la entidad (G36/G38: `valueOf(name())`, `Enum.Parse`,
+  `domain.<Enum>(v)`) no es un literal y se queda en el finder de cada uno; la mide la matriz de formas (`shape-finder-filter`).
+
+Hecho:
+- `keel-core/src/lib/gen/enum-values.js`: `designEnumValue(model, enum, valor)` → `{ literal, constant }`, desde el literal o la
+  constante guardada; `storedWhenValue` lo usa. `test/enum-values.test.js`.
+- `valueLiteral(field, value, { model, local, stored })` → `{ code, imports }` en `PROJECTION_MEMBERS` (`assertProjection` lo
+  exige) y en las cuatro proyecciones: el enum CUALIFICADO por su tipo y su constante, con su import; `local` junto al tipo
+  (sin import ni `domain.`); `stored` el valor guardado como texto (un parámetro de una consulta); el texto, el booleano y el
+  número del lenguaje.
+- Migrados todos los sitios que escribían el valor de un enum de un CAMPO: el relevo (los cuatro), el valor fijo del `where`
+  del finder (los cuatro, y el documental de keel-nest) y la condición y los literales de las invariantes (los cuatro; en
+  keel-dotnet sigue la cualificación `global::` cuando un miembro tapa el tipo). La clave natural y el índice condicionado no
+  escriben un literal del lenguaje (el tipo del parámetro y el predicado SQL): no había nada que migrar.
+- **Equivalencia medida** (`keel-core/scripts/corpus-snapshot.js`, con `--diff`): una foto del corpus de los cuatro (fixtures y sujetos, stack por defecto y MySQL: 187 296
+  archivos, un digest por archivo) antes y después del refactor: 0 diferencias. Las redes de tipos no se
+  relanzaron: juzgan esos mismos bytes (su caché de verdes es por digest), y `estado.json` las sigue contando.
+- Suites: keel-core 1857, keel-spring 2275, keel-nest 1407, keel-dotnet 1154, keel-go 1842.
+- `keel-go/test/value-literal.test.js`: `valueLiteral` de los cuatro sobre `shape-when-root` (literal y constante iguales,
+  import fuera del paquete, `local`, `stored`, el enum en línea con su propio tipo) y la red que impide volver atrás:
+  ningún `src/scaffold/` de los cuatro escribe el valor de un enum de un campo por su cuenta (cinco formas, cada una con el
+  hueco que causó). Falsado: un `${entry.field.namedType}.${…}` en un emisor de keel-nest y `local` roto en la proyección de
+  keel-go ponen en rojo exactamente sus dos pruebas.
+- Fuera, a propósito: los estados del ciclo de vida (`enumType` + la constante del lifecycle) y la declaración del propio enum
+  no son valores de un campo.
+
+**Para retomar:** inc. 4 cerrado. Siguiente: inc. 5, `corrida-metrics.js audit` y `check-footprint.sh` con
+`generator-gaps.yaml` en los cuatro agentes de calidad.
+
+### Inc. 5 y 6 — pendientes

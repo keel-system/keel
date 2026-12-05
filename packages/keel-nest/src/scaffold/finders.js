@@ -6,9 +6,10 @@
 import { criterionNullable, findersOf, RANGE_OPERATORS } from '@keel-system/keel-core/gen';
 import { persistedMembers } from '@keel-system/keel-core/gen/relational';
 import { screamingSnake } from '@keel-system/keel-core/gen/naming';
-import { classPath, DIRS, fieldImports, tsString } from './render.js';
+import { fieldImports, tsString } from './render.js';
 import { RELATIONAL_SCOPE_LINE, readScopeImport } from './read-scope.js';
 import { RELATIONAL_LIVE_LINE } from './data-lifecycle.js';
+import { TS_PROJECTION } from '../lib/ts-projection.js';
 
 export const entityFinders = (model, entity) => findersOf(model, entity.name);
 export const hasFilter = (finder) => finder.criteria.length > 0;
@@ -63,12 +64,10 @@ ${finder.criteria.map((criterion) => `  readonly ${criterion.name}: ${criterion.
 }
 
 /** El valor fijo de un `where`: la constante del enum, el booleano o el literal. */
-function fixedValue(entry, imports) {
-  if (entry.field.kind === 'enum') {
-    imports.push({ symbol: entry.field.namedType, from: classPath(DIRS.enums, entry.field.namedType) });
-    return `${entry.field.namedType}.${screamingSnake(String(entry.value))}`;
-  }
-  return typeof entry.value === 'string' ? tsString(entry.value) : String(entry.value);
+function fixedValue(model, entry, imports) {
+  const { code, imports: needed } = TS_PROJECTION.valueLiteral(entry.field, entry.value, { model });
+  imports.push(...needed);
+  return code;
 }
 
 /** La propiedad de la entidad ORM que restringe un criterio. */
@@ -112,7 +111,7 @@ export function relationalFinderMethods(model, entity, imports, { ormClass, hasR
     const lines = [];
     for (const entry of finder.fixed) {
       imports.push({ symbol: 'Equal', from: 'typeorm' });
-      lines.push(`    and(${tsString(entry.name)}, Equal(${fixedValue(entry, imports)}));`);
+      lines.push(`    and(${tsString(entry.name)}, Equal(${fixedValue(model, entry, imports)}));`);
     }
     const searches = [];
     for (const criterion of finder.criteria) {

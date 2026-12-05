@@ -13,6 +13,7 @@ import { declaredErrorFor } from '@keel-system/keel-core/gen/declared-errors';
 import { guardsAggregate, invariantMessage, collectPlans } from '@keel-system/keel-core/gen/entity-checks';
 import { DECIMAL_PRECISION } from '@keel-system/keel-core/gen/constraints';
 import { DIRS, classPath, tsModule, tsString } from './render.js';
+import { TS_PROJECTION } from '../lib/ts-projection.js';
 
 export const INVARIANT_EXCEPTION = 'InvariantViolatedException';
 export const INVARIANT_EXCEPTION_TS = classPath(DIRS.errors, INVARIANT_EXCEPTION);
@@ -131,11 +132,9 @@ function absentExpr(value, category, helpers) {
 /** El literal TS de un valor de enum del diseño (`ProductStatus.ACTIVE`), o null si el campo no es un enum. */
 function enumLiteral(model, field, value, imports) {
   if (field?.kind !== 'enum') return null;
-  const enumDef = (model.enums ?? []).find((candidate) => candidate.name === field.namedType);
-  const constant = enumDef?.values.find((entry) => entry.literal === String(value))?.constant;
-  if (!constant) return null;
-  imports.push({ symbol: field.namedType, from: classPath(DIRS.enums, field.namedType) });
-  return `${field.namedType}.${constant}`;
+  const { code, imports: needed } = TS_PROJECTION.valueLiteral(field, value, { model });
+  imports.push(...needed);
+  return code;
 }
 
 /** La condición de un check como expresión TS, o null si aplica siempre. */

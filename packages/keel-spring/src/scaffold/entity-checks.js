@@ -12,7 +12,7 @@ import { declaredErrorFor } from '@keel-system/keel-core/gen/declared-errors';
 import { guardsAggregate, invariantMessage, collectPlans } from '@keel-system/keel-core/gen/entity-checks';
 import { DECIMAL_PRECISION } from '@keel-system/keel-core/gen/constraints';
 import { javaFile, javaPath, subPackage } from './render.js';
-import { screamingSnake } from '../lib/naming.js';
+import { JAVA_PROJECTION } from '../lib/java-projection.js';
 
 const ERRORS_PKG = 'domain.errors';
 export const INVARIANT_EXCEPTION = 'InvariantViolatedException';
@@ -130,7 +130,11 @@ function conditionExpr(model, entity, condition, imports) {
   if (!condition) return null;
   const field = entity.fields.find((candidate) => candidate.name === condition.field);
   const tests = condition.values.map((value) => {
-    if (field?.kind === 'enum') return `${condition.field} == ${field.namedType}.${screamingSnake(String(value))}`;
+    if (field?.kind === 'enum') {
+      const { code, imports: needed } = JAVA_PROJECTION.valueLiteral(field, value, { model });
+      for (const imp of needed) imports.add(imp);
+      return `${condition.field} == ${code}`;
+    }
     imports.add('java.util.Objects');
     return `Objects.equals(${condition.field}, ${typeof value === 'string' ? java(value) : String(value)})`;
   });

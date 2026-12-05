@@ -18,7 +18,7 @@
 import { persistedMembers, collectInternalEntities, LOCK_VERSION, orderingFieldOf, orderingTieBreakerOf } from '@keel-system/keel-core/gen';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
 import { documentShape, DOCUMENT_ID, storageOf } from '@keel-system/keel-core/gen/document';
-import { screamingSnake, snakeCase } from '@keel-system/keel-core/gen/naming';
+import { snakeCase } from '@keel-system/keel-core/gen/naming';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { DIRS, classPath, entityDir, tsModule, tsString } from './render.js';
 import { PRECONDITION_FAILED_TS, loadExpectingAdapter, loadsExpecting } from './conditional-writes.js';
@@ -38,6 +38,7 @@ import * as history from './history.js';
 import * as paymentSweepClaim from './payment-sweep-claim.js';
 import { saveGuardLine, DERIVED_MARK } from './entity-checks.js';
 import { sortablePaths } from '@keel-system/keel-core/gen/document';
+import { TS_PROJECTION } from '../lib/ts-projection.js';
 
 // ─── Valores ─────────────────────────────────────────────────────────────────
 
@@ -646,11 +647,8 @@ function documentFinderMethods(model, entity, use, imports) {
   return finders.map((finder) => {
     const lines = ['    const conditions: Filter<StoredDocument>[] = [];'];
     for (const entry of finder.fixed) {
-      let value = typeof entry.value === 'string' ? tsString(entry.value) : String(entry.value);
-      if (entry.field.kind === 'enum') {
-        use.enum(entry.field.namedType);
-        value = `${entry.field.namedType}.${screamingSnake(String(entry.value))}`;
-      }
+      const { code: value, imports: needed } = TS_PROJECTION.valueLiteral(entry.field, entry.value, { model });
+      for (const imp of needed) use.import(imp);
       lines.push(`    conditions.push({ ${tsString(keyOf(model, entity, entry.name))}: ${writeScalar(entry.field, value, use)} });`);
     }
     const folded = (shadow, value) => {

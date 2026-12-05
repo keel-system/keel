@@ -17,6 +17,7 @@ import { screamingSnake, basePackage } from './naming.js';
 import { toJava, beanValidationAnnotations, elementBeanValidationAnnotations, columnAnnotations } from './type-mapper.js';
 import { numericConstraints, inheritedFormat } from '@keel-system/keel-core/gen/constraints';
 import { errorBaseFor } from '@keel-system/keel-core/gen/error-bases';
+import { designEnumValue } from '@keel-system/keel-core/gen/enum-values';
 
 // http declarado en el diseño → excepción base de shared/exception que extiende
 // el error generado; los status sin subclase dedicada extienden DomainException
@@ -143,6 +144,18 @@ export const JAVA_PROJECTION = {
    * Validación, cotas, columnas e inicializador de un campo: todo lo que el renderizador escribe
    * como anotación o como expresión Java. El orden de las claves es el del campo.
    */
+  // El literal de un valor del diseño para este campo (contrato: keel-core/gen/projection.js, `valueLiteral`). Un enum va
+  // CUALIFICADO por su tipo y con su constante, con su import: escribirlo a mano en cada emisor fue G18, G28, G29, G32,
+  // G36 y G38.
+  valueLiteral(field, value, { model, local = false, stored = false } = {}) {
+    if (field?.kind === 'enum' && field.namedType) {
+      const { constant } = designEnumValue(model, field.namedType, value);
+      if (stored) return { code: JSON.stringify(constant), imports: [] };
+      return { code: `${field.namedType}.${constant}`, imports: local ? [] : [`${model.service.basePackage}.domain.enums.${field.namedType}`] };
+    }
+    return { code: typeof value === 'string' ? JSON.stringify(value) : String(value), imports: [] };
+  },
+
   fieldDetails(field, resolved, { fieldName, isList, persisted, collation }) {
     const java = toJava(resolved);
     return {

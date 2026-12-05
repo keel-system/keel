@@ -13,6 +13,8 @@
 
 import { pascalCase, numericConstraints, inheritedFormat, textConstraints, validationRules, elementValidationRules, columnSpec } from '@keel-system/keel-core/gen';
 import { errorBaseFor } from '@keel-system/keel-core/gen/error-bases';
+import { designEnumValue } from '@keel-system/keel-core/gen/enum-values';
+import { csString, namespaceOf } from '../scaffold/render.js';
 
 const BASE_CS_TYPES = {
   string: { csType: 'string', usings: [] },
@@ -138,6 +140,19 @@ export const CS_PROJECTION = {
 
   errorBase(http) {
     return errorBaseFor(http);
+  },
+
+  // El literal de un valor del diseño para este campo (contrato: keel-core/gen/projection.js, `valueLiteral`). Un enum va
+  // CUALIFICADO por su tipo y con su constante, con su import: escribirlo a mano en cada emisor fue G18, G28, G29, G32,
+  // G36 y G38.
+  valueLiteral(field, value, { model, local = false, stored = false } = {}) {
+    if (field?.kind === 'enum' && field.namedType) {
+      const { literal, constant } = designEnumValue(model, field.namedType, value);
+      if (stored) return { code: csString(constant), imports: [] };
+      return { code: `${field.namedType}.${enumMember(literal)}`, imports: local ? [] : [namespaceOf(model, 'enums')] };
+    }
+    if (typeof value === 'boolean' || typeof value === 'number') return { code: String(value), imports: [] };
+    return { code: csString(String(value)), imports: [] };
   },
 
   fieldDetails(field, resolved, { fieldName, isList, persisted, collation } = {}) {

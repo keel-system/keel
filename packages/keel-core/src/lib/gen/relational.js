@@ -12,6 +12,7 @@
 // generador, o su tabla de tipos) ni cómo se cita un identificador dentro de una anotación: los
 // nombres salen crudos, y quien los escribe los cita en su idioma.
 
+import { designEnumValue } from './enum-values.js';
 import { snakeCase } from './naming.js';
 import { isTextual, isBaseType } from './types.js';
 
@@ -416,10 +417,10 @@ export function storedWhenValue(model, entity, when) {
   if (field?.kind !== 'enum') return when.equals;
   if (!field.namedType) return when.equals;
   const enumDef = (model.enums ?? []).find((candidate) => candidate.name === field.namedType);
-  const value = enumDef?.values?.find((candidate) => candidate.literal === when.equals);
   // Sin correspondencia se devuelve el literal: el diseño declara un valor que no existe en el
   // enum, y eso lo caza `crossrefs` como error de validación.
-  return value?.constant ?? when.equals;
+  if (!enumDef?.values?.some((candidate) => candidate.literal === when.equals)) return when.equals;
+  return designEnumValue(model, field.namedType, when.equals).constant;
 }
 
 /**

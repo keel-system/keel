@@ -12,8 +12,8 @@ import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { declaredErrorFor } from '@keel-system/keel-core/gen/declared-errors';
 import { guardsAggregate, invariantMessage, collectPlans } from '@keel-system/keel-core/gen/entity-checks';
 import { DECIMAL_PRECISION } from '@keel-system/keel-core/gen/constraints';
-import { memberOf as enumMemberOf } from './enums.js';
 import { csFile, csLocal, csMember, csString, csVerbatim, declType, isNullable, located, namespaceOf } from './render.js';
+import { CS_PROJECTION } from '../lib/cs-projection.js';
 
 export const INVARIANT_EXCEPTION = 'InvariantViolatedException';
 
@@ -154,13 +154,9 @@ function literal(model, entity, value, field, category, base, usings) {
 function enumLiteral(model, entity, enumName, value) {
   const shadowed = [...entity.fields, ...entity.relations].some((member) => csMember(member.name) === enumName);
   const type = shadowed ? `global::${namespaceOf(model, 'enums')}.${enumName}` : enumName;
-  return `${type}.${enumValue(model, enumName, value)}`;
-}
-
-/** El miembro C# del valor `literal` de un enum del diseño. */
-function enumValue(model, enumName, value) {
-  const constant = (model.enums ?? []).find((entry) => entry.name === enumName)?.values.find((entry) => entry.literal === String(value))?.constant;
-  return enumMemberOf(model, enumName, constant ?? String(value));
+  // El literal sale de la proyección (`Tipo.Miembro`); aquí solo se cualifica el tipo cuando un miembro lo tapa.
+  const { code } = CS_PROJECTION.valueLiteral({ kind: 'enum', namedType: enumName }, value, { model, local: true });
+  return `${type}${code.slice(enumName.length)}`;
 }
 
 /** La condición de un check como expresión C#, o null si aplica siempre. */

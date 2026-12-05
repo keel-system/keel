@@ -39,7 +39,7 @@ import {
 import { SYSTEM_ACTOR } from '@keel-system/keel-core/gen/relational';
 import { listsUnscoped, repositoryRoots, resolvedByOf, usesPersistence, usesRelational } from '@keel-system/keel-core/gen/features';
 import { readScopePortMethods, readScopeRelationalMethods } from './read-scope.js';
-import { enumConstant, goExported, goUnexported } from '../lib/go-projection.js';
+import { enumConstant, goExported, goUnexported, GO_PROJECTION } from '../lib/go-projection.js';
 import { alignRows, goString } from '../lib/go-source.js';
 import { sqlDialect, storeDir } from '../lib/relational-engine.js';
 import { isDeclaredLockVersion } from './entities.js';
@@ -1135,7 +1135,7 @@ function reliefLines(model, parent, child, uses) {
       const childTable = sq(model, relief.child.tableName);
       const column = sq(model, field.columns.name);
       const idColumn = sq(model, relief.child.idField?.columns?.name ?? 'id');
-      const stored = typeof relief.stored === 'string' ? goString(relief.stored) : String(relief.stored);
+      const stored = GO_PROJECTION.valueLiteral(field, relief.stored, { model, stored: true }).code;
       return `
 	// ${childReliefNote(relief)}
 	for _, child := range ${lower(child.method)} {

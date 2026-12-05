@@ -8,6 +8,7 @@
 // Regla: nada de aquí nombra un tipo, una anotación ni una librería de un lenguaje concreto
 // (lo vigila test/gen-neutral.test.js).
 
+export { designEnumValue } from './enum-values.js';
 export { pascalCase, camelCase, kebabCase, snakeCase, screamingSnake, pluralize, brokerSafeName } from './naming.js';
 export {
   declaredErrorFor,

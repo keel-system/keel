@@ -29,6 +29,7 @@ import { childReliefs, childReliefNote } from '@keel-system/keel-core/gen';
 import * as lifecycle from './data-lifecycle.js';
 import * as history from './history.js';
 import { persistenceErrorsImport } from './persistence-errors.js';
+import { JAVA_PROJECTION } from '../lib/java-projection.js';
 
 export const PORT_PKG = 'domain.repository';
 export const REPO_PKG = 'infrastructure.persistence.repositories';
@@ -619,13 +620,8 @@ function reliefLines(model, entity, imports) {
   return childReliefs(model, entity)
     .map((relief) => {
       const field = relief.child.fields.find((candidate) => candidate.name === relief.field);
-      let inside;
-      if (field?.kind === 'enum') {
-        imports.add(domainTypeImport(model, field));
-        inside = `${field.javaType}.${relief.stored}`;
-      } else {
-        inside = typeof relief.stored === 'string' ? JSON.stringify(relief.stored) : String(relief.stored);
-      }
+      const { code: inside, imports: needed } = JAVA_PROJECTION.valueLiteral(field, relief.stored, { model });
+      for (const imp of needed) imports.add(imp);
       const idGetter = `get${capitalize(entity.idField?.name ?? 'id')}`;
       return `        // ${childReliefNote(relief)}
         if (jpa.${idGetter}() != null) {

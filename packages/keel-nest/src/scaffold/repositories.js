@@ -47,6 +47,7 @@ import * as paymentSweepClaim from './payment-sweep-claim.js';
 import { saveGuardLine, DERIVED_MARK } from './entity-checks.js';
 import { parametersClass, parametersPath } from './service-parameters.js';
 import { repositoryRoots, isPaginated, resolvedByOf } from '@keel-system/keel-core/gen/features';
+import { TS_PROJECTION } from '../lib/ts-projection.js';
 export { repositoryRoots, isPaginated };
 
 export const PORT_DIR = 'domain/repository';
@@ -816,13 +817,8 @@ function childReliefLines(model, entity, imports) {
     // enum va CUALIFICADO: la columna del ORM tiene el tipo del enum, y compararla con su literal no compila (TS2367;
     // corrida notifications-nest, 2026-12-04, G32).
     const declared = child.fields.find((candidate) => candidate.name === field);
-    let inside;
-    if (declared?.kind === 'enum' && declared.namedType && typeof stored === 'string') {
-      imports.push({ symbol: declared.namedType, from: classPath(DIRS.enums, declared.namedType) });
-      inside = `${declared.namedType}.${stored}`;
-    } else {
-      inside = typeof stored === 'string' ? tsString(stored) : String(stored);
-    }
+    const { code: inside, imports: needed } = TS_PROJECTION.valueLiteral(declared, stored, { model });
+    imports.push(...needed);
     // TypeORM inserta las hijas nuevas antes de actualizar las que ya existían.
     return `      // ${childReliefNote(relief)}
       for (const child of orm.${collection} ?? []) {

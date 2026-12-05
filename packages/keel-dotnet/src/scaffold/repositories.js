@@ -29,7 +29,6 @@ import {
   childReliefs,
   childReliefNote
 } from '@keel-system/keel-core/gen';
-import { memberOf } from './enums.js';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { csFile, csLocal, csMember, csString, isNullable, located, namespaceOf, typeUsings, xmlDoc, entityPlace } from './render.js';
 import { loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
@@ -58,6 +57,7 @@ import {
   auditColumns
 } from './persistence.js';
 import { repositoryRoots, repositoryOf, isPaginated, resolvedByOf } from '@keel-system/keel-core/gen/features';
+import { CS_PROJECTION } from '../lib/cs-projection.js';
 export { repositoryRoots, repositoryOf, isPaginated, resolvedByOf };
 
 /** ¿Emite eventos de dominio este agregado? */
@@ -724,9 +724,8 @@ function childReliefLines(model, entity) {
   return childReliefs(model, entity).map((relief) => {
     const { collection, child, idName, field, stored } = relief;
     const member = child.fields.find((candidate) => candidate.name === field);
-    const inside = member?.kind === 'enum' && member.namedType
-      ? `${member.namedType}.${memberOf(model, member.namedType, stored)}`
-      : typeof stored === 'string' ? csString(stored) : String(stored);
+    // El `using` de Enums lo pone `reliefUsesEnum` en la cabecera del adaptador.
+    const inside = CS_PROJECTION.valueLiteral(member, stored, { model }).code;
     const prop = csMember(field);
     const id = csMember(idName);
     return `                // ${childReliefNote(relief)}

@@ -27,6 +27,8 @@ export const PROJECTION_MEMBERS = {
   replicaKey: '(keyField) → propiedades de la clave de una réplica (capa dependencies)',
   errorBase: '(http) → la excepción base que extiende el error de un `code` con ese status',
   fieldDetails: '(field, resolved, { fieldName, isList, persisted, collation }) → validación, cotas, columnas e inicializador',
+  valueLiteral:
+    '(field, value, { model, local, stored }) → { code, imports }: un valor del DISEÑO (el literal o la constante de un enum, un texto, un booleano, un número) escrito en el lenguaje para un campo ya proyectado, con lo que el archivo tiene que importar (en la forma de importar de ese generador). Un enum sale CUALIFICADO por su tipo y por su constante (`designEnumValue`); `local` cuando el archivo vive junto al tipo (no importa ni cualifica); `stored` cuando lo que se escribe es el valor GUARDADO (un parámetro de una consulta), no el tipo del lenguaje. Es el único sitio donde un emisor escribe el valor de un campo: escribirlo a mano fue G18, G28, G29, G32, G36 y G38',
   messages: 'objeto con los textos que nombran el framework (ver PROJECTION_MESSAGES)'
 };
 

@@ -19,6 +19,7 @@
 
 import { numericConstraints, inheritedFormat, textConstraints, validationRules, elementValidationRules, columnSpec } from '@keel-system/keel-core/gen';
 import { errorBaseFor } from '@keel-system/keel-core/gen/error-bases';
+import { designEnumValue } from '@keel-system/keel-core/gen/enum-values';
 
 /** Las siglas que Go escribe en un solo caso: la lista por defecto de staticcheck (ST1003). */
 export const INITIALISMS = [
@@ -221,6 +222,21 @@ export const GO_PROJECTION = {
 
   errorBase(http) {
     return errorKindFor(http);
+  },
+
+  // El literal de un valor del diseño para este campo (contrato: keel-core/gen/projection.js, `valueLiteral`). Un enum va
+  // CUALIFICADO por su tipo y con su constante, con su import: escribirlo a mano en cada emisor fue G18, G28, G29, G32,
+  // G36 y G38.
+  // En Go el «import» es el paquete del dominio (ruta relativa al módulo, que `goFile` completa y solo escribe si se usa).
+  valueLiteral(field, value, { model, local = false, stored = false } = {}) {
+    if (field?.kind === 'enum' && field.namedType) {
+      const { literal, constant } = designEnumValue(model, field.namedType, value);
+      if (stored) return { code: JSON.stringify(constant), imports: [] };
+      const name = enumConstant(field.namedType, literal);
+      return local ? { code: name, imports: [] } : { code: `domain.${name}`, imports: ['internal/domain'] };
+    }
+    if (typeof value === 'boolean' || typeof value === 'number') return { code: String(value), imports: [] };
+    return { code: JSON.stringify(String(value)), imports: [] };
   },
 
   fieldDetails(field, resolved, { fieldName, isList, persisted, collation } = {}) {

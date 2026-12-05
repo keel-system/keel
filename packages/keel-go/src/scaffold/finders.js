@@ -10,7 +10,7 @@
 
 import { criterionNullable, findersOf } from '@keel-system/keel-core/gen';
 import { persistedMembers } from '@keel-system/keel-core/gen';
-import { enumConstant, goExported } from '../lib/go-projection.js';
+import { goExported, GO_PROJECTION } from '../lib/go-projection.js';
 import { goString } from '../lib/go-source.js';
 import { sqlDialect } from '../lib/relational-engine.js';
 import { docComment, localName } from './render.js';
@@ -117,13 +117,7 @@ const COMPARISON = { eq: '=', gt: '>', gte: '>=', lt: '<', lte: '<=' };
 
 /** El valor guardado de un `where` fijo: un enum por su CONSTANTE, como lo guarda el adaptador. */
 export function fixedArg(model, entry) {
-  if (entry.field.kind === 'enum') {
-    const enumDef = model.enums.find((candidate) => candidate.name === entry.field.namedType);
-    const value = enumDef.values.find((candidate) => candidate.literal === entry.value || candidate.constant === entry.value);
-    return goString(value?.constant ?? String(entry.value));
-  }
-  if (typeof entry.value === 'boolean' || typeof entry.value === 'number') return String(entry.value);
-  return goString(String(entry.value));
+  return GO_PROJECTION.valueLiteral(entry.field, entry.value, { model, stored: true }).code;
 }
 
 const foldCall = (shadow) => (shadow.accents ? 'textfold.CaseAndAccents' : 'textfold.Case');

@@ -4,11 +4,10 @@
 
 import { criterionNullable, findersOf, RANGE_OPERATORS } from '@keel-system/keel-core/gen';
 import { persistedMembers } from '@keel-system/keel-core/gen/relational';
-import { memberOf } from './enums.js';
 import { csFile, csLocal, csMember, csString, fieldUsings, located, namespaceOf, xmlDoc } from './render.js';
-import { screamingSnake } from '@keel-system/keel-core/gen/naming';
 import { RELATIONAL_SCOPE_LINE, READ_SCOPE_PROPERTY } from './read-scope.js';
 import { RELATIONAL_LIVE_LINE } from './data-lifecycle.js';
+import { CS_PROJECTION } from '../lib/cs-projection.js';
 
 /** Los finders de la raíz, en el orden de las operaciones. */
 export function entityFinders(model, entity) {
@@ -84,10 +83,8 @@ export function portFinderMethods(model, entity) {
 
 /** El valor fijo de un `where` como expresión C#. */
 export function fixedValue(model, field, value) {
-  if (field.kind === 'enum') return `${field.csType.replace(/\?$/, '')}.${memberOf(model, field.csType.replace(/\?$/, ''), screamingSnake(String(value)))}`;
-  if (typeof value === 'boolean') return String(value);
-  if (typeof value === 'number') return String(value);
-  return csString(String(value));
+  // El `using` de Enums lo pone `finderEnums` en la cabecera de quien lo escribe.
+  return CS_PROJECTION.valueLiteral(field, value, { model }).code;
 }
 
 /** La propiedad de la fila que restringe un criterio (relacional). */

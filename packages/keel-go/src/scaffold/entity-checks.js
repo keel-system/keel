@@ -14,7 +14,7 @@ import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { declaredErrorFor } from '@keel-system/keel-core/gen/declared-errors';
 import { guardsAggregate, invariantMessage, collectPlans } from '@keel-system/keel-core/gen/entity-checks';
 import { DECIMAL_PRECISION } from '@keel-system/keel-core/gen/constraints';
-import { enumConstant, goExported, WIRE_PACKAGE } from '../lib/go-projection.js';
+import { goExported, WIRE_PACKAGE, GO_PROJECTION } from '../lib/go-projection.js';
 import { goString } from '../lib/go-source.js';
 import { domainPath, isOptional, layout, localName, packageFile } from './render.js';
 import { sentinelOf } from './errors.js';
@@ -173,13 +173,14 @@ function instantLiteral(text) {
 }
 
 /** Un literal del diseño del tipo de `value`. */
-function literalFor(value, literal) {
+function literalFor(model, value, literal) {
   if (isDecimal(value)) return `wire.MustDecimal(${goString(String(literal))})`;
   if (isInteger(value)) return String(literal);
   if (value.goType === 'time.Time') return instantLiteral(String(literal));
   if (value.goType === 'wire.Date') return `wire.MustDate(${goString(String(literal))})`;
   if (value.goType === 'uuid.UUID') return `uuid.MustParse(${goString(String(literal))})`;
-  if (value.field?.kind === 'enum') return enumConstant(value.field.namedType, String(literal));
+  // La guarda vive en el paquete del dominio, junto al enum: sin cualificar.
+  if (value.field?.kind === 'enum') return GO_PROJECTION.valueLiteral(value.field, literal, { model, local: true }).code;
   return typeof literal === 'string' ? goString(literal) : String(literal);
 }
 
@@ -208,7 +209,7 @@ function compareBroken(model, entity, receiver, check) {
   const left = pathValue(model, entity, receiver, fieldPath);
   const right = thanPath
     ? pathValue(model, entity, receiver, thanPath)
-    : { nils: [], expr: literalFor(left, check.value), goType: left.goType, field: left.field };
+    : { nils: [], expr: literalFor(model, left, check.value), goType: left.goType, field: left.field };
   return [...notNil(left.nils), ...notNil(right.nils), comparison(left, right, NEGATED[check.op], !thanPath)].join(' && ');
 }
 
@@ -217,7 +218,7 @@ function conditionExpr(model, entity, receiver, condition) {
   if (!condition) return null;
   const value = memberValue(model, entity, receiver, condition.field);
   const symbol = condition.negated ? '!=' : '==';
-  const tests = condition.values.map((literal) => `${value.expr} ${symbol} ${literalFor(value, literal)}`);
+  const tests = condition.values.map((literal) => `${value.expr} ${symbol} ${literalFor(model, value, literal)}`);
   if (!condition.negated) {
     const any = tests.length === 1 ? tests[0] : `(${tests.join(' || ')})`;
     return value.nils.length > 0 ? `${notNil(value.nils).join(' && ')} && ${any}` : any;
