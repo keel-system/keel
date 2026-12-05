@@ -226,4 +226,48 @@ Hecho:
 **Para retomar:** inc. 4 cerrado. Siguiente: inc. 5, `corrida-metrics.js audit` y `check-footprint.sh` con
 `generator-gaps.yaml` en los cuatro agentes de calidad.
 
-### Inc. 5 y 6 — pendientes
+### Inc. 5 — la puerta de la huella y la auditoría (HECHO, 2026-12-05)
+
+Evaluación antes de empezar: la línea seguía siendo la siguiente, porque la clase C era la única sin red. La auditoría
+se midió PRIMERO sobre las diez corridas de `keel-registry/services/` (regenerando con el `planService` de hoy y
+juzgando solo los archivos cuya regeneración da la huella del manifiesto). Lo que salió cambió el diseño:
+- «Archivo de build sin TODO» no es lo mismo que «candidato a hueco»: en las ocho corridas recientes, todos los
+  reescritos sin hueco eran AMPLIACIONES que las convenciones mandan (un método en el puerto del repositorio y en su
+  adaptador, los `<raíz>_queries.go` de keel-go, el README, un parámetro en `parameters/` de keel-spring), y solo
+  añadían líneas. Una puerta que los sellara saldría roja en cada corrida.
+- Así que cada generador DECLARA lo ampliable (`src/lib/agent-extensible.js`, `AGENT_EXTENSIBLE` con su motivo; el
+  README en `COMMON_EXTENSIBLE`) y hay dos jueces: la puerta del proyecto sella lo demás (sin la versión de build, bash
+  no puede saber si en lo ampliable solo se añadió), y la auditoría del repo juzga además que lo ampliable solo se
+  AMPLÍE (sin contar los imports ni el cuerpo vacío de una interfaz de Go).
+- Sin el grupo «nuevo» del plan: lo que el agente crea de cero es su trabajo, y la huella ya lo excluye.
+
+Hecho:
+- `keel-core/src/lib/gen/footprint-gate.js`: `sealedFiles` (texto sin `TODO (agente)`, ni ampliable, ni con vista),
+  `footprintFiles` (las dos entradas que cada `planService` añade al final: `infra/check-footprint.sh` e
+  `infra/footprint.sha256`, que lista el script y no a sí misma), el script (un solo `sha256sum` para todos, la vía
+  sin `\r` solo para los que no casan: 1 s sobre 308 archivos en Git Bash, frente a 42 s con un fork por archivo; sale
+  0, 1 con un sellado cambiado o borrado sin declarar, 2 sin la lista; avisa de una declaración que no es de un
+  sellado), `readGeneratorGaps` y `generatorGapsReportNote`. `keel-core/test/footprint-gate.test.js` EJECUTA el bash
+  en sus desenlaces; falsado rompiendo la comparación del awk y la del aviso.
+- Los cuatro: `withFootprint` en `planService`; el agente de calidad pasa la puerta (`footprint: OK | KO`) y, si un
+  cambio hacía falta, lo declara en `generator-gaps.yaml` (`generator`, y por archivo `file`, `missing`, `change`);
+  la skill lo cuenta en el informe como hueco del generador; `check` lo imprime desde el workspace (no cuenta como
+  aviso del diseño). `keel-go/test/footprint-gate.test.js`: la lista dice la verdad sobre lo emitido en los cuatro,
+  cada regla de lo ampliable casa con algo emitido (falsado: con una ruta mal escrita cae) y el pipeline la cita.
+- `corrida-metrics.js audit <proyecto>` (`audit` en `src/lib/corrida-metrics.js`): sellados, reformados, ampliados,
+  con hueco y sin juzgar; sale con 1 si queda un sellado o reformado sin declarar. Lleva al repo el diff que vivía en
+  `D:\keel-eval\regen-*.mjs`. Pruebas en `keel-spring/test/corrida-metrics.test.js`.
+- **Falsado contra una corrida real**: la de notifications-nest auditada con el keel-nest de ANTES de 3c710012 (un
+  worktree en `D:`) da exactamente tres rojos, los tres huecos que entonces se encontraron a mano: G33 y G34 como
+  sellados (`notifications-scheduler.ts`, `use-case-module.ts`) y G32 como reformado (el relevo con enum en el
+  adaptador). La puerta del proyecto habría parado G33 y G34; G32 solo lo ve la auditoría.
+- Las pruebas de paridad entre pasarelas y entre proveedores admiten que difiera `infra/footprint.sha256` (lleva las
+  huellas de lo que difiere).
+- Equivalencia (`corpus-snapshot.js --diff`, 188 590 archivos): 3 882 diferencias, TODAS la puerta nueva, la skill y
+  el agente de calidad; ningún archivo compilable cambia, así que las redes de tipos no se relanzan.
+- Suites: keel-core 1862, keel-spring 2278, keel-nest 1407, keel-dotnet 1154, keel-go 1854.
+
+**Para retomar:** inc. 5 cerrado. Siguiente: inc. 6, la corrida de control (notifications o shop-api en los cuatro),
+con `audit` sobre cada proyecto antes de registrarla y la fila «Huecos del generador» en `docs/corridas/`.
+
+### Inc. 6 — pendiente

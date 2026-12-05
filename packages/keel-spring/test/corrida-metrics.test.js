@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
 import { scaffoldService } from '../src/scaffold/index.js';
-import { footprint, footprintOf, loadDigestViews, byDirectory, parseCorrida, series, verdict } from '../src/lib/corrida-metrics.js';
+import { audit, footprint, footprintOf, keepsEveryLine, loadDigestViews, byDirectory, parseCorrida, series, verdict } from '../src/lib/corrida-metrics.js';
+import { AGENT_HOLE, GENERATOR_GAPS_FILE } from '@keel-system/keel-core/gen/footprint-gate';
 import { scaffoldService as scaffoldGo } from '../../keel-go/src/scaffold/index.js';
 import { tmpDir } from './helpers/tmp.js';
 import { FIXTURES_DIR } from './helpers/workspace.js';
@@ -19,7 +20,10 @@ function generated() {
   const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'payout-runs'));
   const workspace = tmpDir('keel-corrida-metrics-');
   const result = scaffoldService({ manifest, layers, workspace, force: true, stack: { database: 'postgresql', broker: null } });
-  return path.join(workspace, result.outDir);
+  const project = path.join(workspace, result.outDir);
+  // El snapshot del diseño lo escribe el comando build, no scaffoldService: la auditoría regenera desde él.
+  fs.cpSync(path.join(FIXTURES_DIR, 'payout-runs'), path.join(project, 'specs'), { recursive: true });
+  return project;
 }
 
 test('recién generado, la huella es cero: todo lo registrado sigue intacto', () => {
@@ -201,4 +205,66 @@ test('H1: no robusta si hay huecos en dos corridas o el careo no converge; en cu
   const pendiente = verdict(sinClasificar);
   assert.equal(pendiente.status, 'en-curso');
   assert.match(pendiente.reasons.join('\n'), /sin clasificar/);
+});
+
+// La AUDITORÍA (plan de robustez, inc. 5): la huella juzgada con las reglas de la puerta del proyecto, regenerando con el
+// planService del generador que firmó el manifiesto. Cada grupo con el cambio que lo produce, y lo declarado en
+// generator-gaps.yaml deja de ser rojo.
+test('la auditoría clasifica cada reescrito por lo que le dejó build', async () => {
+  const project = generated();
+  const manifest = JSON.parse(fs.readFileSync(path.join(project, 'keel-generated.json'), 'utf8'));
+  const files = Object.keys(manifest.files);
+  const read = (file) => fs.readFileSync(path.join(project, file), 'utf8');
+  const withHole = files.find((file) => file.endsWith('.java') && read(file).includes(AGENT_HOLE));
+  const port = files.find((file) => /\/domain\/repository\/[^/]+Repository\.java$/.test(file) && !read(file).includes(AGENT_HOLE));
+  const otherPort = files.find((file) => file !== port && /\/infrastructure\/persistence\/repositories\/[^/]+RepositoryImpl\.java$/.test(file) && !read(file).includes(AGENT_HOLE));
+  const sealed = files.find((file) => file.endsWith('Application.java'));
+  const removed = 'infra/check-logging.sh';
+  assert.ok(withHole && port && otherPort && sealed && files.includes(removed), 'la fixture ya no tiene la forma que mide la prueba');
+
+  fs.writeFileSync(path.join(project, withHole), read(withHole).replace(AGENT_HOLE, 'hecho'));
+  fs.writeFileSync(path.join(project, port), read(port).replace(/\n}\s*$/, '\n  long countAll();\n}\n').replace(/^package .*;\n/m, (line) => `${line}\nimport java.util.List;\n`));
+  fs.writeFileSync(path.join(project, otherPort), read(otherPort).replace(/\{\n/, '{ // cambiado\n'));
+  fs.appendFileSync(path.join(project, sealed), '\n// el agente tocó un archivo completo\n');
+  fs.rmSync(path.join(project, removed));
+
+  let result = (await audit(project)).audit;
+  assert.deepEqual(result.rewritten.withHoles, [withHole]);
+  assert.deepEqual(result.rewritten.extended, [port], 'añadir un método y su import es ampliar');
+  assert.deepEqual(result.rewritten.reshaped, [{ path: otherPort, declared: false }]);
+  assert.deepEqual(result.rewritten.sealed, [{ path: sealed, declared: false }]);
+  assert.deepEqual(result.deleted.sealed, [{ path: removed, declared: false }]);
+  assert.deepEqual(result.rewritten.unjudged, []);
+  assert.deepEqual(result.red, [otherPort, removed, sealed].sort());
+
+  fs.writeFileSync(
+    path.join(project, GENERATOR_GAPS_FILE),
+    `generator: x\ngaps:\n  - file: ${sealed}\n    missing: a\n    change: b\n`
+  );
+  result = (await audit(project)).audit;
+  assert.deepEqual(result.rewritten.sealed, [{ path: sealed, declared: true }]);
+  assert.deepEqual(result.red, [otherPort, removed].sort(), 'lo declarado deja de ser rojo; lo demás sigue');
+});
+
+test('la auditoría no juzga lo que el generador de hoy ya no emite igual', async () => {
+  const project = generated();
+  const manifestFile = path.join(project, 'keel-generated.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  const sealed = Object.keys(manifest.files).find((file) => file.endsWith('Application.java'));
+  manifest.files[sealed] = '0'.repeat(64);
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2));
+  const result = (await audit(project)).audit;
+  assert.deepEqual(result.rewritten.unjudged, [{ path: sealed, holesToday: false }]);
+  assert.deepEqual(result.red, []);
+});
+
+test('ampliar es conservar cada línea de build en orden, sin contar los imports ni el cuerpo vacío de Go', () => {
+  assert.equal(keepsEveryLine('a\nb\n', 'a\nx\nb\ny\n'), true);
+  assert.equal(keepsEveryLine('a\nb\n', 'b\na\n'), false);
+  assert.equal(keepsEveryLine('a\r\nb\r\n', 'a\nb\n'), true);
+  assert.equal(keepsEveryLine("import { A } from 'a';\nclass X {}\n", "import { A, B } from 'a';\nclass X {}\n"), true);
+  assert.equal(
+    keepsEveryLine('package domain\n\ntype Q interface{}\n', 'package domain\n\nimport (\n\t"context"\n)\n\ntype Q interface {\n\tFind(ctx context.Context) error\n}\n'),
+    true
+  );
 });

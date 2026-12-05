@@ -14,8 +14,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { digestOfProjectFile } from '@keel-system/keel-core';
+import { digestOf, digestOfProjectFile, loadFixtures, loadService, viewOf } from '@keel-system/keel-core';
 import { MANIFEST_FILE } from './generated-manifest.js';
+import { AGENT_HOLE, COMMON_EXTENSIBLE, extensibleRule, readGeneratorGapsFile } from '@keel-system/keel-core/gen/footprint-gate';
 
 /**
  * Las vistas por ruta del generador que firma un manifiesto (`keel-go@0.1.0`), o null si no
@@ -79,6 +80,118 @@ export async function footprintOf(projectDir) {
   const manifestPath = path.join(projectDir, MANIFEST_FILE);
   const generator = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')).generator : null;
   return footprint(projectDir, { views: await loadDigestViews(generator) });
+}
+
+/**
+ * El `planService` y lo que declara AMPLIABLE el generador que firma un manifiesto, cargados como las vistas: por
+ * convención (`src/scaffold/index.js` y `src/lib/agent-extensible.js` del paquete) y bajo demanda. null si no está.
+ */
+export async function loadGenerator(generatorSignature) {
+  const name = /^(keel-[a-z]+)@/.exec(generatorSignature ?? '')?.[1];
+  if (!name) return null;
+  try {
+    const { planService } = await import(`@keel-system/${name}/src/scaffold/index.js`);
+    const { AGENT_EXTENSIBLE } = await import(`@keel-system/${name}/src/lib/agent-extensible.js`);
+    return { planService, extensible: AGENT_EXTENSIBLE ?? [] };
+  } catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND') return null;
+    throw error;
+  }
+}
+
+/** Los grupos de la auditoría, en el orden en que se leen; los dos primeros son rojos. */
+export const AUDIT_GROUPS = ['sealed', 'reshaped', 'extended', 'withHoles', 'unjudged'];
+
+/**
+ * La AUDITORÍA de la huella: de cada archivo de build que el agente reescribió o borró, qué le dejó build. Es la
+ * lectura que hasta aquí se hacía a mano regenerando el proyecto con `planService` (D:\keel-eval\regen-*.mjs), y
+ * juzga con las MISMAS reglas que la puerta del proyecto (`infra/check-footprint.sh`, keel-core/gen/footprint-gate.js)
+ * más lo que la puerta no puede ver sin la versión de build:
+ *
+ *   · `sealed`    — build lo dejó completo y no es ampliable: ROJO salvo que esté en generator-gaps.yaml
+ *                   (`declared`). Es lo que tapó G34: un módulo de build editado y contado como «decisión»;
+ *   · `reshaped`  — ampliable, pero el agente CAMBIÓ líneas de build en vez de solo añadir: ROJO;
+ *   · `extended`  — ampliable y solo con líneas añadidas (los imports no cuentan): lo que mandan las convenciones;
+ *   · `withHoles` — build le dejó `TODO (agente)`: su trabajo, que se revisa handler a handler;
+ *   · `unjudged`  — la regeneración de hoy no da la huella del manifiesto (el generador cambió desde la corrida):
+ *                   sin la versión de build no se juzga; `holesToday` dice si hoy la llevaría.
+ *
+ * `generator` es `{ planService, extensible }`; sin él se carga por la firma del manifiesto.
+ */
+export async function audit(projectDir, { generator = null, views = undefined, workspace = null } = {}) {
+  const manifestPath = path.join(projectDir, MANIFEST_FILE);
+  if (!fs.existsSync(manifestPath)) throw new Error(`no hay ${MANIFEST_FILE} en ${projectDir}`);
+  const recordedManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const signature = recordedManifest.generator ?? null;
+  const resolvedViews = views === undefined ? await loadDigestViews(signature) : views;
+  const result = footprint(projectDir, { views: resolvedViews });
+  const loaded = generator ?? (await loadGenerator(signature));
+  if (!loaded) throw new Error(`no se puede regenerar: el generador ${signature ?? '(desconocido)'} no está instalado`);
+
+  const specsDir = path.join(projectDir, 'specs');
+  if (!fs.existsSync(path.join(specsDir, 'service.keel.yaml'))) throw new Error(`no hay snapshot del diseño en ${specsDir}: sin él no se regenera`);
+  const { manifest, layers } = loadService(specsDir);
+  const stackFile = path.join(projectDir, 'keel-stack.json');
+  const stack = fs.existsSync(stackFile) ? JSON.parse(fs.readFileSync(stackFile, 'utf8')) : null;
+  const regenerated = loaded.planService({
+    manifest,
+    layers,
+    fixtures: loadFixtures(specsDir).doc,
+    workspace: workspace ?? path.resolve(projectDir, '..', '..'),
+    stack
+  });
+  const byPath = new Map((regenerated.files ?? regenerated).map((entry) => [entry.path.split(/[\\/]/).join('/'), entry]));
+  const recorded = recordedManifest.files ?? {};
+  const extensible = [...COMMON_EXTENSIBLE, ...(loaded.extensible ?? [])];
+  const declared = new Set(readGeneratorGapsFile(projectDir).entries.map((gap) => gap?.file).filter(Boolean));
+
+  const judge = (relative) => {
+    const entry = byPath.get(relative);
+    const text = entry && typeof entry.content === 'string' ? entry.content : null;
+    const holes = text != null && text.includes(AGENT_HOLE);
+    const faithful = entry != null && digestOf(entry, viewOf(resolvedViews, relative)) === recorded[relative];
+    if (!faithful) return { group: 'unjudged', item: { path: relative, holesToday: entry == null ? null : holes } };
+    if (holes) return { group: 'withHoles', item: relative };
+    if (!extensibleRule(relative, extensible)) return { group: 'sealed', item: { path: relative, declared: declared.has(relative) } };
+    const current = path.join(projectDir, relative);
+    const additive = text != null && fs.existsSync(current) && keepsEveryLine(text, fs.readFileSync(current, 'utf8'));
+    return additive ? { group: 'extended', item: relative } : { group: 'reshaped', item: { path: relative, declared: declared.has(relative) } };
+  };
+  const classify = (paths) => {
+    const groups = Object.fromEntries(AUDIT_GROUPS.map((group) => [group, []]));
+    for (const relative of paths) {
+      const { group, item } = judge(relative);
+      groups[group].push(item);
+    }
+    return groups;
+  };
+  const rewritten = classify(result.rewritten);
+  const deleted = classify(result.deleted);
+  const red = [...rewritten.sealed, ...rewritten.reshaped, ...deleted.sealed, ...deleted.reshaped].filter((item) => !item.declared);
+  return { ...result, audit: { rewritten, deleted, red: red.map((item) => item.path).sort() } };
+}
+
+// Lo que cambia por fuerza al AÑADIR código: los imports, y el cuerpo vacío que deja de serlo (`interface{}` en Go).
+const IMPORT_LINE = [/^\s*import\b/, /^\s*using\s+[\w.]+\s*;\s*$/, /^\s*(?:[\w.]+\s+)?"[^"]+"\s*$/, /^\s*\)\s*$/];
+function extensionLines(text) {
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/\b(interface|struct)\{\}$/gm, '$1 {\n}')
+    .split('\n')
+    .filter((line) => !IMPORT_LINE.some((pattern) => pattern.test(line)));
+}
+
+/**
+ * Si `after` conserva todas las líneas de `before`, en orden: el agente AÑADIÓ (un método al puerto, una sección al
+ * README) sin cambiar nada de lo que escribió build. Sin distinguir los finales de línea, y sin contar los imports.
+ */
+export function keepsEveryLine(before, after) {
+  const wanted = extensionLines(before);
+  let next = 0;
+  for (const line of extensionLines(after)) {
+    if (next < wanted.length && line === wanted[next]) next += 1;
+  }
+  return next === wanted.length;
 }
 
 /** Los reescritos agrupados por directorio, para leerlos de un vistazo: dónde decidió el agente. */

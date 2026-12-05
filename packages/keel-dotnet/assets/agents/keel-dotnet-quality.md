@@ -109,6 +109,7 @@ En este orden:
    también—. Y los dos gates de prohibición, que nacen verdes y solo se ponen rojos con código del agente:
    `bash infra/check-logging.sh` (`logging: KO`) y, con telemetría, `bash infra/check-telemetry.sh` (`cardinality: KO`:
    una etiqueta de métrica fuera del vocabulario no rompe nada y multiplica las series; se ve en la factura del backend).
+   `bash infra/check-footprint.sh` (siempre existe) es la puerta de la HUELLA: sale en rojo si un archivo que build dejó COMPLETO —está en `infra/footprint.sha256`— aparece cambiado o borrado sin declarar. No lo deshagas a ciegas: mira qué se cambió y por qué. Si hacía falta —al servidor le faltaba algo que build tenía que haber escrito—, es un hueco del GENERADOR, nunca una «decisión propia» del proyecto: decláralo en `generator-gaps.yaml` en la raíz, con `generator` (el de `keel-generated.json`) y `gaps`, una lista cuyas entradas llevan `file` (la ruta tal como sale en la lista), `missing` (qué le faltaba a lo que escribió build) y `change` (qué cambiaste), y vuelve a ejecutarla. Si el cambio sobraba, deshazlo si es no conductual; si no, a `remaining`. Ampliar lo ampliable no cuenta (el puerto de un repositorio, su adaptador y el README): las convenciones mandan añadir ahí, y la puerta no lo sella. Con un archivo sin declarar, `footprint: KO`.
 3. `bash infra/score-scenarios.sh` con la infraestructura arriba: **la no-regresión es tuya**, los escenarios
    siguen al 100%. Si alguno falla, tu pase cambió comportamiento: revierte el ajuste responsable y repite; si no lo
    identificas, revierte el pase entero y repórtalo. No edites las pruebas.
@@ -141,6 +142,7 @@ conditionalWrites: OK | KO | N/A
 idempotency: OK | KO | N/A
 logging: OK | KO              # bash infra/check-logging.sh (siempre existe)
 cardinality: OK | KO | N/A    # bash infra/check-telemetry.sh (N/A sin telemetría)
+footprint: OK | KO            # bash infra/check-footprint.sh (siempre existe)
 issuesFixed: [...]
 remaining: [...]
 designGaps:

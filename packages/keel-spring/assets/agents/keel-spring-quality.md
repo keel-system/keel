@@ -391,6 +391,8 @@ con una fila por escritura condicional y comprueba que su handler **llame a `loa
 quien guarda un formulario viejo pise el cambio de otro sin 412. Vuelca cada hallazgo a `remaining` (es del agente de
 código: cambiar la carga cambia el comportamiento) y pon `conditionalWrites` en `KO`; sin el script, `N/A`.
 
+**Ejecuta `bash infra/check-footprint.sh`** (siempre existe): es la puerta de la HUELLA: sale en rojo si un archivo que build dejó COMPLETO —está en `infra/footprint.sha256`— aparece cambiado o borrado sin declarar. No lo deshagas a ciegas: mira qué se cambió y por qué. Si hacía falta —al servidor le faltaba algo que build tenía que haber escrito—, es un hueco del GENERADOR, nunca una «decisión propia» del proyecto: decláralo en `generator-gaps.yaml` en la raíz, con `generator` (el de `keel-generated.json`) y `gaps`, una lista cuyas entradas llevan `file` (la ruta tal como sale en la lista), `missing` (qué le faltaba a lo que escribió build) y `change` (qué cambiaste), y vuelve a ejecutarla. Si el cambio sobraba, deshazlo si es no conductual; si no, a `remaining`. Ampliar lo ampliable no cuenta (el puerto de un repositorio y su adaptador, los `parameters/<perfil>/*.yaml` y el README): las convenciones mandan añadir ahí, y la puerta no lo sella. Con un archivo sin declarar, `footprint: KO`.
+
 **Las lecturas acotadas** (`reads`, DSL 2.27) no tienen script: el compilador ya obliga a pasar el scope a un finder
 acotado, pero no a cargar la ficha con él. Por cada operación cuya nota diga «Lectura acotada», comprueba en el handler
 que la ficha se carga con `loadScoped(…)`/`loadScopedBy<Clave>(…)` y el listado con el finder que recibe
@@ -611,6 +613,8 @@ logging: OK | KO                  # Sale de `infra/check-logging.sh` (siempre ex
 cardinality: OK | KO | N/A        # Sale de `infra/check-telemetry.sh`. N/A sin telemetría (el
                           # script no se genera); KO = hay una etiqueta de métrica con una clave
                           # fuera del vocabulario, o sea series sin techo que nadie echará de menos
+footprint: OK | KO                # Sale de `infra/check-footprint.sh` (siempre existe). KO = un archivo
+                          # que build dejó completo cambiado sin declarar en generator-gaps.yaml
 issuesFixed: [...]        # ajustes no-conductuales aplicados
 remaining: [...]          # hallazgos conductuales sin hueco de diseño detrás
 designGaps:               # huecos del diseño que encontraste, como propuesta accionable

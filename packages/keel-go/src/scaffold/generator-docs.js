@@ -37,6 +37,7 @@ import { usesGoSnsSqs } from './snssqs.js';
 import { usesGoHttpClients } from './http-clients.js';
 import { usesStorageAdapter } from './storage.js';
 import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
+import { generatorGapsReportNote } from '@keel-system/keel-core/gen/footprint-gate';
 
 const generatorDir = path.join(assetsDir, 'generators', 'go');
 const agentsSourceDir = path.join(assetsDir, 'agents');
@@ -301,6 +302,7 @@ Se invoca **sin argumentos, con el cwd en esta raíz**; todas las rutas son rela
    \`generator: keel-go\`): \`keel-go check\` lo imprime desde el workspace. Antes de escribir un hueco, búscalo en
    \`specs/gaps.yaml\` y \`specs/decisions.yaml\`: si ya está ahí aceptado (\`state: accepted\`), es una decisión tomada
    por escrito y no se reporta. Sin huecos, no se escribe; sin nada que reportar, dilo en una línea.
+   ${generatorGapsReportNote('keel-go')}
 7. **Cerrar.** Commit (\`Generado desde specs/${service.name} v${service.version}\`; \`go.sum\` incluido) y resumen:
    matriz, estado de cada agente, ajustes de calidad y huecos del diseño. **En modo evolución**, antes del commit:
    quita de \`pendingMerge\` en \`keel-generated.json\` las rutas que se fusionaron —mientras quede una,

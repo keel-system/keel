@@ -34,6 +34,7 @@ import { usesJwt } from './security.js';
 import { usesSchemaBaseline, baselineCommand } from './schema-baseline.js';
 import { HARNESS_SMOKE_CLASS } from './integration-tests.js';
 import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
+import { generatorGapsReportNote } from '@keel-system/keel-core/gen/footprint-gate';
 
 const generatorDir = path.join(assetsDir, 'generators', 'dotnet');
 const agentsSourceDir = path.join(assetsDir, 'agents');
@@ -295,6 +296,7 @@ Se invoca **sin argumentos, con el cwd en esta raíz**; todas las rutas son rela
    en \`specs/gaps.yaml\` y \`specs/decisions.yaml\`: si ya está ahí aceptado (\`state: accepted\`), es una decisión
    tomada por escrito y no se reporta. Sin huecos, no se escribe; sin nada
    que reportar, dilo en una línea.
+   ${generatorGapsReportNote('keel-dotnet')}
 7. **Cerrar.** Commit (\`Generado desde specs/${service.name} v${service.version}\`; los \`packages.lock.json\` incluidos) y
    resumen: matriz, estado de cada agente, ajustes de calidad y huecos del diseño. **En modo evolución**, antes del
    commit: quita de \`pendingMerge\` en \`keel-generated.json\` las rutas que se fusionaron (la clave entera si no

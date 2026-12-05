@@ -26,6 +26,7 @@ import { gatewayCoverage } from '../lib/gateway-support.js';
 import { readDesignGaps } from '@keel-system/keel-core/gen/design-gaps';
 import { identityCoverage } from '@keel-system/keel-core/gen/identity-support';
 import { AUTH } from '@keel-system/keel-core/gen/infra-catalog';
+import { readGeneratorGaps } from '@keel-system/keel-core/gen/footprint-gate';
 
 // El archivo que el cierre del pipeline escribe en la raíz del proyecto generado.
 
@@ -266,6 +267,16 @@ export function check(inputPath, { database = null, paymentGateway = null, stric
   }
 
   // 5 — El veredicto.
+  // Lo que la puerta de la huella hizo declarar (generator-gaps.yaml, keel-core/gen/footprint-gate.js): archivos que build
+  // dejó completos y el agente tuvo que cambiar. No son del diseño ni cuentan como aviso: vuelven a quien mantiene el generador.
+  const generatorGaps = readGeneratorGaps(workspace, manifest, 'spring');
+  if (generatorGaps.entries.length > 0 || generatorGaps.error) {
+    heading('Huecos del generador que declaró la generación');
+    if (generatorGaps.error) console.log(`  ${pc.yellow('•')} ${generatorGaps.error}`);
+    for (const gap of generatorGaps.entries) console.log(`  ${pc.magenta('•')} ${pc.cyan(gap?.file ?? '?')} — ${gap?.missing ?? ''}`);
+    console.log(pc.dim('  Son del generador, no del diseño: no se cierran con /keel-evolve.'));
+  }
+
   heading('Resumen');
   if (blocking > 0) {
     console.log(pc.red(`  ${blocking} bloqueo(s) y ${notices} aviso(s). El diseño todavía no es generable.`));

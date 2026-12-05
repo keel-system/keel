@@ -247,6 +247,8 @@ test('nadie pregunta por el nombre del proveedor fuera de sus módulos', () => {
 // Lo que PUEDE cambiar entre dos proveedores, y por qué.
 const ALLOWED_DIFFERENCES = {
   common: [
+    // La huella de lo que build deja sellado (keel-core/gen/footprint-gate.js): cambia con cualquier archivo que cambie.
+    /^infra\/footprint\.sha256$/,
     // Su skill, y las que nombran el stack elegido.
     /^\.[a-z]+\/skills\/keel-[a-z]+-(keycloak|cognito)\//,
     /^\.[a-z]+\/skills\/keel-generate-[a-z]+\/SKILL\.md$/,

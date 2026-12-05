@@ -18,6 +18,8 @@ const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'payment-checko
 
 // Lo que PUEDE cambiar entre pasarelas, y por qué.
 const ALLOWED = [
+  // La huella de lo que build deja sellado (keel-core/gen/footprint-gate.js): cambia con cualquier archivo que cambie.
+  /^infra\/footprint\.sha256$/,
   // El adaptador y el verificador de la pasarela: son ella.
   /^src\/main\/java\/.+\/infrastructure\/payment\/[a-z]+\/[A-Za-z]+(PaymentGateway|NoticeVerifier)\.java$/,
   // Las variables de entorno de su credencial y su URL pública, fuera de local y test.

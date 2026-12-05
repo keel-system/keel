@@ -33,6 +33,7 @@ import { usesCache } from './cache.js';
 import { usesStorage } from './storage.js';
 import { usesPayments } from './payments.js';
 import { usesTelemetry } from './telemetry.js';
+import { generatorGapsReportNote } from '@keel-system/keel-core/gen/footprint-gate';
 
 const generatorDir = path.join(assetsDir, 'generators', 'nest');
 const agentsSourceDir = path.join(assetsDir, 'agents');
@@ -291,6 +292,7 @@ completo, con sus porqués: \`{{keel:docs}}/orchestration.md\`.
    Antes de escribir un hueco, búscalo en \`specs/gaps.yaml\` y \`specs/decisions.yaml\`: si ya está ahí aceptado
    (\`state: accepted\`), es una decisión tomada por escrito y no se reporta.
    Sin huecos, no se escribe; sin nada que reportar, dilo en una línea.
+   ${generatorGapsReportNote('keel-nest')}
 7. **Cerrar.** Commit (\`Generado desde specs/${service.name} v${service.version}\`) y resumen: matriz,
    estado de cada agente, ajustes de calidad y huecos del diseño. **En modo evolución**, antes del commit:
    quita de \`pendingMerge\` en \`keel-generated.json\` las rutas que se fusionaron (la clave entera si no

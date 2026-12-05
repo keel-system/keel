@@ -41,6 +41,8 @@ test('entre pasarelas solo cambian su adaptador, sus pruebas y la configuración
   const [stripe, mercadopago] = GATEWAYS.map((gateway) => new Map(plan(gateway).files.map((file) => [file.path, file.content])));
   const differing = [...new Set([...stripe.keys(), ...mercadopago.keys()])].filter((file) => stripe.get(file) !== mercadopago.get(file)).sort();
   const allowed = [
+    // La huella de lo que build deja sellado (keel-core/gen/footprint-gate.js): cambia con cualquier archivo que cambie.
+    /^infra\/footprint\.sha256$/,
     /^internal\/infrastructure\/payment\/(stripe|mercadopago)(_test)?\.go$/,
     // El nombre de la pasarela en el comentario del paquete.
     /^internal\/infrastructure\/payment\/doc\.go$/,

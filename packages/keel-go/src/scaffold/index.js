@@ -93,6 +93,8 @@ import * as statementCount from './statement-count.js';
 import * as readme from './readme.js';
 import * as generatorDocs from './generator-docs.js';
 import * as longIds from './long-ids.js';
+import { footprintFiles } from '@keel-system/keel-core/gen/footprint-gate';
+import { AGENT_EXTENSIBLE } from '../lib/agent-extensible.js';
 
 // Orden de emisión. Cada módulo se gatea a sí mismo por lo que el modelo declara. El primero es el contrato formal de
 // la API, derivado del modelo neutral (el mismo en los cuatro generadores), salvo que el workspace traiga el de
@@ -221,8 +223,15 @@ export function planService({ manifest, layers, fixtures = null, workspace, stac
   // La lectura acotada (DSL 2.27) que no se puede generar por construcción (T7, T8 y compañía): la frontera neutral.
   const scopeErrors = readScopeGenerationErrors(model);
   if (scopeErrors.length > 0) throw new Error(scopeErrors.join('\n'));
-  return { model, stack: resolved, files: GENERATORS.flatMap((generator) => generator.generate(model)) };
+  return { model, stack: resolved, files: withFootprint(GENERATORS.flatMap((generator) => generator.generate(model))) };
 }
+
+// La puerta de la huella (keel-core/gen/footprint-gate.js): infra/check-footprint.sh y la huella de lo que build deja
+// COMPLETO, que el agente no reescribe sin declararlo en generator-gaps.yaml. Al final: la lista ve todo lo demás.
+function withFootprint(files) {
+  return [...files, ...footprintFiles(files, { extensible: AGENT_EXTENSIBLE, views: DIGEST_VIEWS })];
+}
+
 
 export function scaffoldService({
   manifest,

@@ -7,6 +7,7 @@ import { planService } from '../scaffold/index.js';
 import { gatewayCoverage } from '@keel-system/keel-core/gen/payment-gateways';
 import { AUTH, PAYMENT_GATEWAYS } from '@keel-system/keel-core/gen/infra-catalog';
 import { identityCoverage } from '@keel-system/keel-core/gen/identity-support';
+import { readGeneratorGaps } from '@keel-system/keel-core/gen/footprint-gate';
 
 /**
  * La pasada en seco: el mismo tronco que `build` —la puerta del diseño y `planService`— sin escribir NADA,
@@ -93,6 +94,17 @@ export function check(inputPath, { strict = false } = {}) {
       console.log(`  ${pc.yellow('•')} ${pc.cyan(gap.unit ? `${gap.layer}.${gap.unit}` : gap.layer)} [${gap.kind}] ${gap.proposal}`);
       notices += 1;
     }
+  }
+
+  // Lo que la puerta de la huella hizo declarar (generator-gaps.yaml, keel-core/gen/footprint-gate.js): archivos que build
+  // dejó completos y el agente tuvo que cambiar. No son del diseño ni cuentan como aviso: vuelven a quien mantiene el generador.
+  const generatorGaps = readGeneratorGaps(workspace, manifest, 'dotnet');
+  if (generatorGaps.entries.length > 0 || generatorGaps.error) {
+    console.log();
+    console.log(pc.bold('Huecos del generador que declaró la generación'));
+    if (generatorGaps.error) console.log(`  ${pc.yellow('•')} ${generatorGaps.error}`);
+    for (const gap of generatorGaps.entries) console.log(`  ${pc.magenta('•')} ${pc.cyan(gap?.file ?? '?')} — ${gap?.missing ?? ''}`);
+    console.log(pc.dim('  Son del generador, no del diseño: no se cierran con /keel-evolve.'));
   }
 
   console.log();

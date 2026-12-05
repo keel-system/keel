@@ -37,7 +37,7 @@ Desde el plan de validación de R8, las corridas de medición (sufijo `-r8` en e
 |---|---|---|
 | `Papel` | `control` si la corrida mide el residuo del generador y no el diseño; `superada — <motivo>` si otra la sustituye, por la regla de parada temprana del plan o porque se generó con una puerta que ya no la dejaría pasar (queda como histórico y no cuenta para H1); sin la fila, es de medición | `control` |
 | `Clasificación de la huella` | la cuenta por clase de la rúbrica de abajo | `13 TODO · 3 consulta · 7 generador · 0 diseño · 0 puerta` |
-| `Huecos del generador` | cuántos, con su arreglo en `keel-spring` | `5 (ver § Arreglos)` |
+| `Huecos del generador` | cuántos, con su arreglo en el generador; los candidatos salen de `corrida-metrics.js audit <proyecto>` (sellados y reformados) y de su `generator-gaps.yaml`, que se copia aquí antes de tirar el proyecto | `5 (ver § Arreglos)` |
 | `Agujeros de la puerta` | cuántos huecos del diseño debía haber cazado `--ready` o una clase de `gap-analysis.md` | `0` |
 | `Coste del diseño` | hallazgos por pasada de careo (`careo 13→6→0`, forma fija: es lo que lee `series`), del barrido y de la revisión, y decisiones aceptadas frente a cerradas | `careo 13→6→0; barrido 24; revisión 5; 9 aceptadas / 31 cerradas` |
 

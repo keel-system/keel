@@ -43,6 +43,8 @@ test('el mismo diseño genera lo mismo con cada pasarela, salvo su adaptador, su
   const [stripe, mercadopago] = GATEWAYS.map((gateway) => new Map(plans.get(gateway).files.map((file) => [file.path, file.content])));
   const differing = [...new Set([...stripe.keys(), ...mercadopago.keys()])].filter((file) => stripe.get(file) !== mercadopago.get(file));
   const allowed = [
+    // La huella de lo que build deja sellado (keel-core/gen/footprint-gate.js): cambia con cualquier archivo que cambie.
+    /^infra\/footprint\.sha256$/,
     /\/Payment\/(Stripe|Mercadopago)\//,
     // El registro nombra el adaptador elegido.
     /\/Payment\/PaymentsRegistration\.cs$/,

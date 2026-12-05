@@ -426,6 +426,8 @@ test('el mismo diseño genera lo mismo con cada pasarela, salvo su adaptador y s
   const [stripe, mercadopago] = GATEWAYS.map((gateway) => new Map(plan(gateway).files.map((file) => [file.path, file.content])));
   const differing = [...new Set([...stripe.keys(), ...mercadopago.keys()])].filter((file) => stripe.get(file) !== mercadopago.get(file));
   const allowed = [
+    // La huella de lo que build deja sellado (keel-core/gen/footprint-gate.js): cambia con cualquier archivo que cambie.
+    /^infra\/footprint\.sha256$/,
     /^src\/infrastructure\/payment\/(stripe|mercadopago)\//,
     // La sección del arnés que imita su protocolo (la API que usan los escenarios es la misma).
     /^test\/integration\/support\/payment-gateway\.ts$/,

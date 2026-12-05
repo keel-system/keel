@@ -4,6 +4,10 @@
 //   node packages/keel-spring/scripts/corrida-metrics.js footprint <services/<servicio>-spring>
 //       la huella del agente sobre un proyecto terminado: registrados, adoptados, intactos,
 //       reescritos y borrados de lo que escribió build, más el estampado de «diseño listo».
+//   node packages/keel-spring/scripts/corrida-metrics.js audit <services/<servicio>-<tech>>
+//       la huella JUZGADA: regenera con el planService del generador que firmó el manifiesto y
+//       clasifica cada reescrito y borrado (sellado, reformado, ampliado, con hueco, sin juzgar).
+//       Sale con 1 si hay un archivo sellado o reformado sin declarar en generator-gaps.yaml.
 //   node packages/keel-spring/scripts/corrida-metrics.js series [docs/corridas]
 //       una fila por corrida registrada, cuántas se generaron con --accept-unready y los
 //       designGap que se repiten entre corridas (candidatos obligatorios a id).
@@ -12,7 +16,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { footprintOf, byDirectory, series } from '../src/lib/corrida-metrics.js';
+import { footprintOf, byDirectory, series, audit } from '../src/lib/corrida-metrics.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const [command, target] = process.argv.slice(2);
@@ -50,6 +54,39 @@ async function printFootprint(dir) {
   );
 }
 
+const AUDIT_LABELS = {
+  sealed: 'SELLADOS (build los dejó completos y no son ampliables)',
+  reshaped: 'REFORMADOS (ampliables, pero con líneas de build cambiadas)',
+  extended: 'ampliados (solo líneas añadidas, como mandan las convenciones)',
+  withHoles: 'con hueco del agente (TODO (agente): su trabajo)',
+  unjudged: 'sin juzgar (el generador cambió desde la corrida)'
+};
+
+async function printAudit(dir) {
+  const result = await audit(dir);
+  console.log(`Auditoría de la huella — ${dir}`);
+  console.log(`  generador: ${result.generator ?? '(desconocido)'}`);
+  console.log(`  ${result.rewritten.length} reescritos y ${result.deleted.length} borrados de ${result.registered} registrados por build`);
+  for (const [kind, groups] of [['Reescritos', result.audit.rewritten], ['Borrados', result.audit.deleted]]) {
+    for (const [group, label] of Object.entries(AUDIT_LABELS)) {
+      if (groups[group].length === 0) continue;
+      console.log(`
+${kind} ${label}: ${groups[group].length}`);
+      for (const item of groups[group]) {
+        if (typeof item === 'string') console.log(`  ${item}`);
+        else if ('declared' in item) console.log(`  ${item.declared ? 'declarado    ' : 'SIN DECLARAR '}${item.path}`);
+        else console.log(`  ${item.path}${item.holesToday == null ? ' (hoy no lo emite)' : item.holesToday ? ' (hoy lleva hueco)' : ' (hoy, completo)'}`);
+      }
+    }
+  }
+  console.log(
+    `
+Candidatos a hueco del generador sin declarar: ${result.audit.red.length}` +
+      (result.audit.red.length > 0 ? ' — cada uno es un hueco del generador o un cambio que sobra' : '')
+  );
+  if (result.audit.red.length > 0) process.exitCode = 1;
+}
+
 function printSeries(dir) {
   const { corridas, repeated, acceptedUnready, verdict } = series(dir);
   const cell = (value) => (value == null ? '—' : String(value));
@@ -83,9 +120,10 @@ function printSeries(dir) {
 
 try {
   if (command === 'footprint' && target) await printFootprint(path.resolve(target));
+  else if (command === 'audit' && target) await printAudit(path.resolve(target));
   else if (command === 'series') printSeries(path.resolve(target ?? path.join(here, '..', '..', '..', 'docs', 'corridas')));
   else {
-    console.error('Uso: corrida-metrics.js footprint <proyecto> | series [docs/corridas]');
+    console.error('Uso: corrida-metrics.js footprint <proyecto> | audit <proyecto> | series [docs/corridas]');
     process.exit(2);
   }
 } catch (error) {

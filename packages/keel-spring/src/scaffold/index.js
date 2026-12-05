@@ -92,6 +92,8 @@ import * as documentIndexes from './document-indexes.js';
 import * as documentConfig from './document-config.js';
 import * as textFold from './text-fold.js';
 import { readScopeGenerationErrors } from '@keel-system/keel-core/gen/read-scope';
+import { footprintFiles } from '@keel-system/keel-core/gen/footprint-gate';
+import { AGENT_EXTENSIBLE } from '../lib/agent-extensible.js';
 
 const GENERATORS = [
   gradle,
@@ -268,8 +270,15 @@ export function planService({ manifest, layers, fixtures = null, workspace, stac
   if (batchJobErrors.length > 0) throw new Error(batchJobErrors.join('\n'));
   const scopeErrors = readScopeGenerationErrors(model);
   if (scopeErrors.length > 0) throw new Error(scopeErrors.join('\n'));
-  return { model, stack: resolved, files: GENERATORS.flatMap((generator) => generator.generate(model)) };
+  return { model, stack: resolved, files: withFootprint(GENERATORS.flatMap((generator) => generator.generate(model))) };
 }
+
+// La puerta de la huella (keel-core/gen/footprint-gate.js): infra/check-footprint.sh y la huella de lo que build deja
+// COMPLETO, que el agente no reescribe sin declararlo en generator-gaps.yaml. Al final: la lista ve todo lo demás.
+function withFootprint(files) {
+  return [...files, ...footprintFiles(files, { extensible: AGENT_EXTENSIBLE, views: null })];
+}
+
 
 export function scaffoldService({
   manifest,
