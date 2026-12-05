@@ -270,4 +270,26 @@ Hecho:
 **Para retomar:** inc. 5 cerrado. Siguiente: inc. 6, la corrida de control (notifications o shop-api en los cuatro),
 con `audit` sobre cada proyecto antes de registrarla y la fila «Huecos del generador» en `docs/corridas/`.
 
-### Inc. 6 — pendiente
+### Inc. 6 — corrida de control (PREPARADA, 2026-12-05; la lanza el usuario)
+
+Evaluación: la medida más limpia del antes y el después es repetir EXACTAMENTE las cuatro corridas que dieron G18–G35:
+notifications v0.4.0 (sigue en 10/10 de `--ready`), postgresql + rabbitmq + keycloak, en los cuatro generadores. El
+«antes»: 18 huecos del generador en cuatro corridas (spring G18–G24, go G25–G27, dotnet G28–G31, nest G32–G35), unos 4,5
+por corrida (`docs/corridas/2026-12-0{2,3,4}-notifications-*.md`). shop-api queda para otra ronda: cambiar el diseño
+mezclaría dos variables.
+
+Hecho:
+- Las cuatro corridas anteriores, enteras y con su git, apartadas en `D:\keel-eval\corridas-previas\notifications-<tech>-1204`.
+- `keel-<tech> build specs/notifications` de los cuatro en `keel-registry/services/notifications-<tech>`, con el
+  `keel-stack.json` de entonces. Recién generados: huella 0, `audit` sin candidatos y `check-footprint.sh` en verde
+  (spring 320 sellados, nest 357, dotnet 384, go 333; en go también tras `go mod tidy`).
+
+Falta (el usuario, una corrida tras otra, secuencial): en cada `services/notifications-<tech>`, el paso previo que
+imprime build (`npm install`, `dotnet restore`, `go mod tidy`) y `/keel-generate-<tech>` sin argumentos. Al terminar
+cada una:
+1. `node packages/keel-spring/scripts/corrida-metrics.js audit <proyecto>` y `footprint`; leer los sellados, los
+   reformados y su `generator-gaps.yaml` contra el árbol (sin lanzar nada en el proyecto mientras la corrida siga en marcha).
+2. Registrarla en `docs/corridas/2026-12-0x-notifications-<tech>.md` con la fila «Huecos del generador» y `audit`.
+3. Medida de éxito del plan: de ~4,5 huecos del generador por corrida a 0–1, y ninguno presentado como decisión propia.
+
+**Para retomar:** lanzar las cuatro corridas; después, auditar y registrar cada una.
