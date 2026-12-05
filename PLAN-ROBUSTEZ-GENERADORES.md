@@ -302,3 +302,19 @@ Corridas registradas:
 
 **Para retomar:** lanzar nest, dotnet y go (secuencial); auditar y registrar cada una; después, arreglar G39–G43 y lo
 que se repita.
+
+### Inc. 7 — generalidad: un diseño que no ajustó el generador (PENDIENTE)
+
+El inc. 6 mide el antes y el después sobre notifications, que es la peor muestra de generalidad: G18–G35 salieron casi
+todos de él, así que el generador ya está ajustado a ese diseño. Las redes de los inc. 1–5 son generales por
+construcción (la matriz de formas, `typecheck-all` sobre el corpus entero y la puerta en todo proyecto), pero que bajen
+los huecos POR CORRIDA solo se puede afirmar con un diseño que ningún arreglo haya visto. Decidido con el usuario el
+2026-12-05: terminar antes las cuatro de notifications.
+
+- Lo mejor: un diseño nuevo, de otro dominio y con mecanismos que notifications no usa (pagos, saliente HTTP,
+  búsquedas, lotes), hecho con `/keel-design` hasta 10/10 de `--ready`, en los cuatro generadores.
+- Lo barato: una fixture lista y sin corrida desde que cambió el método (`job-dispatch-cycles`, última del 2026-10-07;
+  `stock-reservation-events`). `inspection-reports`, `payout-runs` y `metering-digest` no pasan `--ready`, y con
+  `--accept-unready` la medida mezclaría los huecos del diseño con los del generador.
+- Medida: la misma del inc. 6 (huecos del generador por corrida, `audit`, ninguno contado como decisión), comparada con
+  la media de las corridas de diseños poco corridos (G11–G17 de payment: unos 3,5 por corrida).
