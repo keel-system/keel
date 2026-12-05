@@ -292,4 +292,13 @@ cada una:
 2. Registrarla en `docs/corridas/2026-12-0x-notifications-<tech>.md` con la fila «Huecos del generador» y `audit`.
 3. Medida de éxito del plan: de ~4,5 huecos del generador por corrida a 0–1, y ninguno presentado como decisión propia.
 
-**Para retomar:** lanzar las cuatro corridas; después, auditar y registrar cada una.
+Corridas registradas:
+- **spring** (2026-12-05, `docs/corridas/2026-12-05-notifications-spring.md`): 80/80 a la primera, puerta OK con 0
+  sellados cambiados, `audit` con un reformado (G39). Ningún hueco de clase A, ninguno contado como decisión: el informe
+  trae seis hallazgos «del GENERADOR», verificados contra el código. Cuatro son huecos del generador (G40–G43) y dos son
+  del DSL (el «no existe» que no se reintenta y la resolución de `metadata.source`, ambos solo en prosa). Cinco huecos
+  del generador frente a cinco (G18–G22) en la corrida anterior, pero de otra clase: ninguno rompe la compilación,
+  cuatro los declaró el agente y el quinto lo cazó `audit`. Los arreglos, después de las cuatro corridas.
+
+**Para retomar:** lanzar nest, dotnet y go (secuencial); auditar y registrar cada una; después, arreglar G39–G43 y lo
+que se repita.
