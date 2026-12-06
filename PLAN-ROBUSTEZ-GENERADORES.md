@@ -435,7 +435,9 @@ Estado de G46:
 G46 queda cerrado en los cuatro (spring 1c462859, nest 117b65ab, dotnet 7888a0bf, go 1dbb3860); ningún generador excluye
 ya los sujetos.
 
-**Para retomar:** inc. 7a cerrado (G45 y G46 en los cuatro). Siguiente: que room-bookings quite el `partitionBy` de
-`importRooms` (`/keel-evolve` en keel-registry, lo hace el usuario), pasar `check` de los cuatro sobre la versión nueva y
-lanzar las cuatro corridas del inc. 7: una por generador, sobre la misma versión del diseño, registradas como las del
-inc. 6 y con `audit`.
+room-bookings 0.1.1 (keel-registry `a70ca4b`): sin `partitionBy` en `importRooms`, con la decisión en `decisions.yaml`;
+13/13 de `--ready` y `check` «factible, sin avisos» en los cuatro (spring 365 archivos, nest 340, dotnet 371, go 305).
+
+**Para retomar:** inc. 7a cerrado. Siguiente: las cuatro corridas del inc. 7 sobre room-bookings 0.1.1 (`a70ca4b`), con
+`postgresql + keycloak` y sin broker, una por generador; registrar cada una al terminar como las del inc. 6 (`audit`,
+puerta de la huella, huecos del generador contrastados con el código). G45 y G46 cuentan como hallazgos de este diseño.
