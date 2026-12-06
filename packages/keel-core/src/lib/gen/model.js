@@ -579,16 +579,31 @@ function deriveFilterFolds(services, entities, warnings) {
 // del grupo, el mismo que usa `deriveFilterFolds`: no hereda cotas (eso sería inventar un contrato), solo dice que
 // el null de un PATCH apunta a ESE campo, que es lo que el propio PATCH significa.
 function derivePatchNotNull(services, entities) {
-  for (const group of services) {
-    const entity = entities.find((candidate) => candidate.name === group.entity);
-    if (!entity) continue;
+  const requiredOf = (entity) => {
     const required = new Set(entity.fields.filter((field) => field.required && !field.list).map((field) => field.name));
     for (const relation of entity.relations ?? []) {
       if (relation.required && relation.cardinality === 'many-to-one' && !relation.backReference) required.add(`${relation.name}Id`);
     }
+    return required;
+  };
+  for (const group of services) {
+    const groupEntity = entities.find((candidate) => candidate.name === group.entity);
+    if (!groupEntity) continue;
     for (const operation of group.operations) {
       if (operation.route?.method !== 'PATCH') continue;
       const fromPath = new Set((operation.pathParams ?? []).map((param) => param.name));
+      // G49 (corridas room-bookings del inc. 7 del plan de robustez, 2026-12-06): el PATCH de una HIJA
+      // (`/rooms/{roomId}/bookings/{bookingId}`) modifica la hija, no la raíz del grupo: el homónimo obligatorio se
+      // busca en la entidad interna del agregado cuyo `<hija>Id` va en la ruta. Con la raíz, `title` y `attendees` de
+      // `Booking` no tenían homónimo en `Room` y el `null` explícito se colaba.
+      const target =
+        entities.find(
+          (candidate) =>
+            !candidate.isAggregateRoot &&
+            candidate.rootEntity === groupEntity.name &&
+            fromPath.has(`${candidate.name.charAt(0).toLowerCase()}${candidate.name.slice(1)}Id`)
+        ) ?? groupEntity;
+      const required = requiredOf(target);
       for (const field of operation.bodyFields ?? []) {
         if (field.required || field.list || field.file || field.resolvedIdentity || fromPath.has(field.name)) continue;
         if (required.has(field.name)) field.patchNotNull = true;
@@ -3522,6 +3537,28 @@ function relationPayloadFields(opName, payload, entity, { direction, relations: 
         description: rel.description
       })
     );
+  }
+  // G48 (corridas room-bookings del inc. 7 del plan de robustez, 2026-12-06): «el DTO de una entidad hija lleva SIEMPRE el
+  // id de su raíz» (use-cases.md), también cuando la hija no declara la relación de vuelta (`Booking`, de la que solo
+  // `Room.bookings` habla). Sin esto el id salía solo con la back-reference, y los cuatro agentes lo añadieron a mano a
+  // seis DTOs sellados y a su mapper. Es el mismo campo `parentId`: el mapper lo recibe por parámetro.
+  const owner = direction === 'output' ? internalOf.get(payload.entity) : null;
+  if (owner && !projected.some((field) => field.kind === 'parentId')) {
+    const parentId = `${owner.root.charAt(0).toLowerCase()}${owner.root.slice(1)}Id`;
+    if (!exclude.has(parentId)) {
+      const parentBase = refIdBase(domainEntities, domainTypes, owner.root);
+      projected.push(
+        relationField({
+          name: parentId,
+          type: P.fieldType(resolveType(parentBase)),
+          kind: 'parentId',
+          base: parentBase,
+          parentEntity: owner.root,
+          required: true,
+          description: `El ${owner.root} al que pertenece.`
+        })
+      );
+    }
   }
   return projected;
 }

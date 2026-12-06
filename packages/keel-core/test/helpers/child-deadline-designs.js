@@ -41,12 +41,36 @@ function insideAnInbox(layers) {
   operations.getCode.output = { entity: 'Inbox' };
   operations.getCode.errors = [{ code: 'INBOX_NOT_FOUND', when: 'No existe un buzón con ese identificador.', http: 404 }];
   operations.expireCode.input.fields = { inboxId: uuid, verificationCodeId: uuid };
+  // G48: la hija devuelta SUELTA, sin relación de vuelta a su raíz: su DTO lleva igual `inboxId` (use-cases.md).
+  operations.getVerificationCode = {
+    description: 'Consulta un código de un buzón.',
+    kind: 'query',
+    input: { fields: { inboxId: uuid, verificationCodeId: uuid } },
+    output: { entity: 'VerificationCode' },
+    errors: [{ code: 'INBOX_NOT_FOUND', when: 'No existe un buzón con ese identificador.', http: 404 }]
+  };
+  // G49: el PATCH de una HIJA; `email` es obligatorio en VerificationCode, así que su `null` explícito es un 400.
+  operations.changeCodeEmail = {
+    description: 'Corrige la dirección de un código todavía pendiente.',
+    kind: 'command',
+    input: {
+      fields: {
+        inboxId: uuid,
+        verificationCodeId: uuid,
+        email: { type: 'string', constraints: { maxLength: 254 } }
+      }
+    },
+    output: { entity: 'Inbox' },
+    errors: [{ code: 'INBOX_NOT_FOUND', when: 'No existe un buzón con ese identificador.', http: 404 }]
+  };
 
   const endpoints = layers.api.endpoints;
   endpoints.openInbox = { method: 'POST', path: '/inboxes', successStatus: 201 };
   endpoints.issueCode = { method: 'POST', path: '/inboxes/{inboxId}/codes', successStatus: 201 };
   endpoints.verifyCode = { method: 'POST', path: '/inboxes/{inboxId}/codes/{verificationCodeId}/verification', successStatus: 200 };
   endpoints.getCode = { method: 'GET', path: '/inboxes/{id}' };
+  endpoints.getVerificationCode = { method: 'GET', path: '/inboxes/{inboxId}/codes/{verificationCodeId}' };
+  endpoints.changeCodeEmail = { method: 'PATCH', path: '/inboxes/{inboxId}/codes/{verificationCodeId}' };
 }
 
 export const CHILD_DEADLINE_DESIGNS = [
