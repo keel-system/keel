@@ -145,6 +145,104 @@ export function lateTransitionNote(model, operation) {
     .join(' ');
 }
 
+// ─── El plazo sobre una HIJA del agregado ────────────────────────────────────
+//
+// G46 (inc. 7a del plan de robustez, room-bookings 2026-12-06): `Booking`, hija de `Room`, caduca sola. Ninguna fixture lo
+// declaraba; keel-go lo rechazaba y los otros tres lo aceptaban emitiendo un handler que no compilaba y un save que no
+// armaba nada. Lo que los cuatro hacen igual:
+//   · el temporizador lleva el id de la HIJA (`entity_id`; un uuid es único en el servicio) y el kind de siempre;
+//   · lo arma el save de la RAÍZ, hija a hija, al ENTRAR en el estado (childDeadlineArming), en su misma transacción;
+//   · el handler carga la raíz por el id de la hija (`findBy<Hija>Id` en el puerto), busca la hija y despacha `by` con
+//     los dos ids (deadlineMessage).
+
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/**
+ * Dónde vive el plazo: `{ root, child, relation }`. Para un plazo sobre la raíz, `child` y `relation` son null; para uno
+ * sobre una hija directa, la relación uno a muchos de la raíz que la contiene. null si la entidad no es raíz ni hija
+ * directa (un nieto): ningún generador lo genera, lo dice `deadlineFrontierErrors`.
+ */
+export function deadlineOwner(model, entity) {
+  if (entity.isAggregateRoot) return Object.freeze({ root: entity, child: null, relation: null });
+  const root = (model.entities ?? []).find((candidate) => candidate.name === entity.rootEntity);
+  const relation = root?.relations?.find((rel) => rel.entity === entity.name && rel.internal && rel.cardinality === 'one-to-many');
+  return root && relation ? Object.freeze({ root, child: entity, relation }) : null;
+}
+
+/** ¿Está el plazo sobre una hija? */
+export function isChildDeadline(model, entry) {
+  return Boolean(deadlineOwner(model, entry.entity)?.child);
+}
+
+/**
+ * Los campos del mensaje de `by` para un plazo sobre una hija (D4): `<raíz>Id` lleva el id de la raíz cargada y
+ * `<hija>Id` el del temporizador. Con los nombres del diseño; cada generador los proyecta.
+ */
+export function childDeadlineMessage(owner) {
+  return Object.freeze({ rootField: `${lowerFirst(owner.root.name)}Id`, childField: `${lowerFirst(owner.child.name)}Id` });
+}
+
+/** El método del puerto de la raíz que la carga por el id de una hija (D3), en camelCase neutral: `findBy<Hija>Id`. */
+export function rootByChildFinder(owner) {
+  return `findBy${owner.child.name}Id`;
+}
+
+/**
+ * Las hijas que el save de la raíz ARMA (D2): las que están en el estado del plazo después de guardar y no lo estaban
+ * antes (nuevas, o con otro estado en la base). `previous` es un Map id → estado de lo que había en la base; `saved`, la
+ * lista `{ id, state }` de lo que se guarda. Devuelve los ids, en el orden de `saved`. Sin desarmar: el handler termina si
+ * la hija ya salió del estado, como con la raíz.
+ */
+export function childDeadlineArming({ previous, saved, state }) {
+  return saved.filter((child) => child.state === state && previous.get(child.id) !== state).map((child) => child.id);
+}
+
+/** Los casos de la referencia: los ejecuta la prueba de cada generador contra su forma de armar. */
+export const CHILD_ARMING_CASES = Object.freeze([
+  { id: 'CA-1', what: 'una hija nueva en el estado se arma', previous: [], saved: [['b1', 'pending']], arms: ['b1'] },
+  { id: 'CA-2', what: 'una hija que ya estaba en el estado no se rearma', previous: [['b1', 'pending']], saved: [['b1', 'pending']], arms: [] },
+  { id: 'CA-3', what: 'una hija que sale del estado no se arma', previous: [['b1', 'pending']], saved: [['b1', 'confirmed']], arms: [] },
+  { id: 'CA-4', what: 'una hija que VUELVE al estado se arma', previous: [['b1', 'confirmed']], saved: [['b1', 'pending']], arms: ['b1'] },
+  { id: 'CA-5', what: 'solo las que entran, entre varias', previous: [['b1', 'pending'], ['b2', 'confirmed']], saved: [['b1', 'pending'], ['b2', 'confirmed'], ['b3', 'pending']], arms: ['b3'] }
+]);
+
+/**
+ * Lo que ningún generador genera de un plazo sobre una hija, con el mismo mensaje en los cuatro (D4): un nieto, o un
+ * `by` cuyo input no son exactamente `<raíz>Id` y `<hija>Id` como uuid. El input se lee de las capas: el modelo no lo
+ * guarda en forma neutral (cada generador tiene su mensaje).
+ */
+export function childDeadlineFrontierErrors(model, layers, generator) {
+  const errors = [];
+  for (const entry of modelDeadlines(model)) {
+    if (entry.entity.isAggregateRoot) continue;
+    const where = `domain: ${entry.entity.name}.lifecycle.deadlines.${entry.deadline.stateName}`;
+    const owner = deadlineOwner(model, entry.entity);
+    if (!owner) {
+      errors.push(
+        `${where} (plazo de negocio sobre una entidad interna, DSL 2.26): ${generator} lo arma en el save de la raíz y solo ` +
+          `para una hija DIRECTA de la raíz por una relación uno a muchos; ${entry.entity.name} no lo es. Lleva el plazo a ` +
+          'la raíz o a una hija directa.'
+      );
+      continue;
+    }
+    const byName = entry.deadline.by;
+    const by = layers['use-cases']?.operations?.[byName];
+    if (!by) continue;
+    const { rootField, childField } = childDeadlineMessage(owner);
+    const fields = Object.entries((typeof by.input === 'object' ? by.input?.fields : null) ?? {});
+    const names = fields.map(([name]) => name).sort();
+    const uuids = fields.every(([, spec]) => spec?.type === 'uuid');
+    if (names.length !== 2 || names[0] !== [rootField, childField].sort()[0] || names[1] !== [rootField, childField].sort()[1] || !uuids) {
+      errors.push(
+        `${where} (plazo de negocio sobre una hija, DSL 2.26): el cronómetro despacha ${byName} con el id de la raíz y el ` +
+          `de la hija, así que su input tiene que ser exactamente ${rootField} y ${childField}, los dos uuid ` +
+          `(tiene ${names.join(', ') || 'nada'}). ${generator} no deja un TODO en un handler que es código generado.`
+      );
+    }
+  }
+  return errors;
+}
+
 // ─── Lo que se mide ──────────────────────────────────────────────────────────
 
 /** Los casos del plazo: qué afirma cada uno. Los ejecutan las redes de cada generador con sus sujetos. */
