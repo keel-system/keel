@@ -29,7 +29,7 @@ import * as paymentSweepClaim from './payment-sweep-claim.js';
 import { documentGuardMethods, documentOwnTransactionHelper, documentReconciliationMethods, documentSweepClaimMethods } from './document-stores.js';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { asEntityEnum, defaultSortConstant, entityFinders, finderParameters, fixedValue, hasFilter, methodName, needsOrdering, resultType, sortConstants } from './finders.js';
-import { adapterClass, portClass, repositoriesNamespace, isPaginated, naturalKeyFinder, occupantFinders, uniqueFieldFinders, internalUniqueFinders, emitsEvents, credentialFinders, replicaOwnTransaction, replicaDependencies, naturalKeyBatchFinder } from './repositories.js';
+import { adapterClass, portClass, repositoriesNamespace, isPaginated, naturalKeyFinder, occupantFinders, uniqueFieldFinders, internalUniqueFinders, childDeadlineFinders, emitsEvents, credentialFinders, replicaOwnTransaction, replicaDependencies, naturalKeyBatchFinder } from './repositories.js';
 import { sortablePaths } from '@keel-system/keel-core/gen/document';
 import { listsUnscoped } from '@keel-system/keel-core/gen/features';
 import { DOCUMENT_SCOPE_LINE, readScopeDocumentMethods, scopedLoadsOf } from './read-scope.js';
@@ -458,6 +458,15 @@ export function renderDocumentAdapter(model, entity) {
     methods.push(`    public async Task<${entity.name}?> ${finder.name}(${signature}, CancellationToken cancellationToken = default)
     {
         var found = await Find(${live(keyFilter(model, entity, finder))}).FirstOrDefaultAsync(cancellationToken);
+        return found is null ? null : ToDomain${entity.name}(found);
+    }`);
+  }
+
+  for (const child of childDeadlineFinders(model, entity)) {
+    // La ruta del id de la hija dentro del documento de la raíz (keel-core, childIdDocumentPath).
+    methods.push(`    public async Task<${entity.name}?> ${child.name}(${child.type} ${child.local}, CancellationToken cancellationToken = default)
+    {
+        var found = await Find(new BsonDocument(${csString(child.documentPath)}, ${writeScalar(child.owner.child.idField, child.local)})).FirstOrDefaultAsync(cancellationToken);
         return found is null ? null : ToDomain${entity.name}(found);
     }`);
   }

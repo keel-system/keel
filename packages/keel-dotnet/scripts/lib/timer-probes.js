@@ -13,7 +13,7 @@
 // las dos compartirían la base y la tabla keel_timer. Cada método se llama `DL<n>_…` o `R<n>_…`: es lo que lee el
 // veredicto de un sabotaje en la salida de `dotnet test`.
 
-import { modelDeadlines, lateGuards, DEADLINE_SABOTAGES } from '@keel-system/keel-core/gen/deadlines';
+import { modelDeadlines, lateGuards, DEADLINE_SABOTAGES, deadlineOwner, childDeadlineMessage } from '@keel-system/keel-core/gen/deadlines';
 import { timerStatements, KEEL_TIMER } from '@keel-system/keel-core/gen/timer-store';
 import { LOCK_VERSION } from '@keel-system/keel-core/gen';
 import { domainMembers } from '../../src/scaffold/entities.js';
@@ -33,7 +33,10 @@ import { batchInfraNamespace } from '../../src/scaffold/batch-jobs.js';
 /** El sujeto: el primer plazo con rechazo tardío del diseño, con todo lo que la sonda nombra. */
 export function timerSubject(model) {
   if (!usesDeadlines(model)) return null;
-  const entry = modelDeadlines(model).find(({ entity }) => lateGuards(entity).length > 0) ?? modelDeadlines(model)[0];
+  // Los plazos de una RAÍZ: el de una hija tiene su propio bloque (G46, childTimer*).
+  const own = modelDeadlines(model).filter(({ entity }) => entity.isAggregateRoot);
+  const entry = own.find(({ entity }) => lateGuards(entity).length > 0) ?? own[0];
+  if (!entry) return null;
   const { entity, deadline, kind } = entry;
   const guard = lateGuards(entity).find((candidate) => candidate.from === deadline.state) ?? null;
   const error = guard ? (model.errors ?? []).find((candidate) => candidate.code === guard.error) : null;
@@ -54,6 +57,17 @@ const GUARD = /if \((\S+ \+ deadlines\.\w+) <= now\)/;
 const REVALIDATION = /if \(found is null \|\| found\.\w+ != [\w.]+\)(\s*\{\s*return TimerOutcome\.Finished\(\);\s*\}\s*var due = [^\n]*\n\s*)if \(due > dbNow\)/;
 
 export const TIMER_SABOTAGES = Object.freeze({
+  // El plazo sobre una HIJA (G46): con --only=inbox-child-deadline[-mongo], cada uno cae en exactamente su caso DLC.
+  'dl-child-no-arm': {
+    relational: ['Repository.cs', /if \(child\.\w+ == [\w.]+ && \(!previous/g, 'if (false && (!previous'],
+    document: ['Repository.cs', /if \(child\.\w+ == [\w.]+ && \(!previous/g, 'if (false && (!previous'],
+    breaks: ['DLC-1']
+  },
+  'dl-child-finder': {
+    relational: ['Repository.cs', /SingleOrDefaultAsync\(r => r\.(\w+)\.Any\(c => c\.(\w+) == (\w+)\)/, 'SingleOrDefaultAsync(r => r.$2 == $3'],
+    document: ['Repository.cs', /Find\(new BsonDocument\("[\w.]+\._id", /, 'Find(new BsonDocument("_id", '],
+    breaks: ['DLC-2']
+  },
   'dl-boundary': {
     relational: ['Domain/Aggregate/', GUARD, 'if ($1 < now)'],
     document: ['Domain/Aggregate/', GUARD, 'if ($1 < now)'],
@@ -115,7 +129,7 @@ export function timerSabotageVerdict(failureLines, id, branch) {
   const failed = [
     ...new Set(
       failureLines.map((line) => {
-        const match = /\.(DL|R|TL)(\d+)_/.exec(line);
+        const match = /\.(DLC|DL|R|TL)(\d+)_/.exec(line);
         return match ? `${match[1]}-${match[2]}` : line;
       })
     )
@@ -132,6 +146,7 @@ export function timerSabotageVerdict(failureLines, id, branch) {
  */
 export function timerProbePatch(model, file) {
   const subject = timerSubject(model);
+  if (!subject && childTimerSubject(model)) return childTimerProbePatch(model, file);
   if (!subject || typeof file.content !== 'string' || !/\.Domain\//.test(file.path) || !file.path.endsWith(`/${subject.entity.name}.cs`)) return file;
   const { entity, guard } = subject;
   const idType = entity.idField?.csType ?? 'Guid';
@@ -163,6 +178,7 @@ export function timerProbePatch(model, file) {
 /** Lo que el contenedor de la sonda registra para el cronómetro: la mecánica, el mediator de prueba y los handlers. */
 export function timerFixtureRegistration(model) {
   const subject = timerSubject(model);
+  if (!subject && childTimerSubject(model)) return childTimerFixtureRegistration(model);
   if (!subject) return '';
   const handlers = modelDeadlines(model).map(({ entity, deadline }) => `        services.AddScoped<ITimerHandler, ${deadlineHandlerClass(entity.name, deadline.stateName)}>();`);
   return `
@@ -179,6 +195,7 @@ const settingsExpr = (maxAttempts) => `new TimerSettings(true, 30_000, 50, 60_00
 /** Los `using` que necesitan los casos y el mediator. */
 export function timerProbeUsings(model) {
   const subject = timerSubject(model);
+  if (!subject && childTimerSubject(model)) return childTimerProbeUsings(model);
   if (!subject) return [];
   const { entity, operation, error } = subject;
   return [
@@ -199,6 +216,7 @@ export function timerProbeUsings(model) {
  */
 export function timerProbeBlock(model, ctx) {
   const subject = timerSubject(model);
+  if (!subject && childTimerSubject(model)) return childTimerProbeBlock(model, ctx);
   if (!subject) return null;
   const { entity, deadline, guard, error, lateTarget, operation } = subject;
   const document = usesDocument(model);
@@ -912,5 +930,268 @@ public sealed class PurgeTimerCount(IRecurringTimerHandler inner) : IRecurringTi
         Ticks.AddOrUpdate(inner.Kind, 1, (_, ticks) => ticks + 1);
     }
 }${capturingLog}`;
+  return { methods, classes };
+}
+
+// ─── El plazo sobre una HIJA del agregado (G46, inc. 7a de PLAN-ROBUSTEZ-GENERADORES.md) ──────────────────────────
+//
+// El gemelo de keel-spring/src/lib/child-timer-probes.js y de keel-nest/scripts/lib/timer-probes.js: DLC-1 (el Save de la
+// raíz arma el temporizador de la hija que entra en el estado, en su transacción), DLC-2 (el handler carga la raíz por el
+// id de la hija y despacha by con los dos ids) y DLC-3 (una hija que ya salió se descarta). El reclamo, el arriendo y el
+// sondeo son los del plazo de la raíz, que miden DL-4 a DL-10 sobre verification-codes. El id armado se lee RECLAMANDO el
+// temporizador: así la sonda no depende de cómo guarda cada motor `entity_id`.
+
+/** El sujeto: el primer plazo sobre una hija, con su raíz y su relación; null sin ninguno. */
+export function childTimerSubject(model) {
+  if (!usesDeadlines(model)) return null;
+  const entry = modelDeadlines(model).find(({ entity }) => deadlineOwner(model, entity)?.child);
+  if (!entry) return null;
+  const owner = deadlineOwner(model, entry.entity);
+  const { entity, deadline } = entry;
+  const lateTarget = entity.lifecycle.transitions.find((transition) => transition.from === deadline.state)?.to.find((state) => state !== deadline.to) ?? null;
+  const operation = (model.services ?? []).flatMap((service) => service.operations ?? []).find((candidate) => candidate.name === deadline.by);
+  return { ...entry, owner, lateTarget, operation, guard: lateGuards(entity).find((candidate) => candidate.from === deadline.state) ?? null };
+}
+
+/** El método semántico de la sonda en la HIJA (los de transición son privados). */
+function childTimerProbePatch(model, file) {
+  const subject = childTimerSubject(model);
+  if (typeof file.content !== 'string' || !/\.Domain\//.test(file.path) || !file.path.endsWith(`/${subject.entity.name}.cs`)) return file;
+  const { entity, guard } = subject;
+  const idType = entity.idField?.csType ?? 'Guid';
+  const anchor = `    public ${idType} ${csMember(entity.idField?.name ?? 'id')} { get; private set; }`;
+  if (!file.content.includes(anchor)) throw new Error(`timer-probes: el parche de la hija no aplica en ${file.path}`);
+  const enumType = entity.lifecycle.enumType;
+  const method = guard
+    ? `    /// <summary>Sonda del plazo sobre una hija (db-check/doc-check): el método semántico que escribiría el agente.</summary>
+    public void ProbeTransition(${enumType} target, DateTimeOffset? now = null, ${deadlinesClass(model)}? deadlines = null)
+    {
+        if (now is { } at && deadlines is not null)
+        {
+            TransitionTo(target, at, deadlines);
+        }
+        else
+        {
+            TransitionTo(target);
+        }
+    }
+
+`
+    : `    /// <summary>Sonda del plazo sobre una hija (db-check/doc-check): el método semántico que escribiría el agente.</summary>
+    public void ProbeTransition(${enumType} target) => TransitionTo(target);
+
+`;
+  return { ...file, content: file.content.replace(anchor, `${method}${anchor}`) };
+}
+
+function childTimerFixtureRegistration(model) {
+  const { entity, deadline } = childTimerSubject(model);
+  return `
+        // El plazo sobre una hija (DSL 2.26, G46): el mediator que hace lo que escribiría el agente en ${deadline.by} y el
+        // handler que el sondeador despacha. AddPersistence registra el almacén, los plazos y el reloj.
+        services.AddSingleton(${settingsExpr(10)});
+        services.AddScoped<IUseCaseMediator, TimerProbeMediator>();
+        services.AddScoped<ITimerHandler, ${deadlineHandlerClass(entity.name, deadline.stateName)}>();
+        services.AddScoped<IRecurringTimerHandler, KeelTimerPurge>();`;
+}
+
+function childTimerProbeUsings(model) {
+  const { entity, owner, operation } = childTimerSubject(model);
+  return [
+    'Microsoft.Extensions.Logging.Abstractions',
+    timerNamespace(model),
+    deadlinesNamespace(model),
+    namespaceOf(model, 'abstractions'),
+    namespaceOf(model, operation?.messageKind === 'query' ? 'queries' : 'commands'),
+    namespaceOf(model, entityPlace(entity)),
+    namespaceOf(model, entityPlace(owner.root)),
+    ...typeUsings(model, [entity.lifecycle.enumType])
+  ];
+}
+
+function childTimerProbeBlock(model, ctx) {
+  const { entity: child, deadline, owner, lateTarget, operation, guard } = childTimerSubject(model);
+  const root = owner.root;
+  const document = usesDocument(model);
+  const enumType = child.lifecycle.enumType;
+  const state = (constant) => `${enumType}.${memberOf(model, enumType, constant)}`;
+  const status = csMember(child.lifecycle.field);
+  const since = csMember(deadline.since);
+  const childId = csMember(child.idField?.name ?? 'id');
+  const relation = csMember(owner.relation.name);
+  const { rootField, childField } = childDeadlineMessage(owner);
+  const port = portClass(root);
+  const plazo = deadlineMember(child.name, deadline.stateName);
+  const kind = `TimerKinds.${plazo}`;
+  const inner = { ...ctx, refs: new Set() };
+  const childSample = sampleState(model, child, inner, 'childtimer1');
+  const rootSample = sampleState(model, root, inner, 'childtimer2');
+  if (inner.refs.size > 0) throw new Error(`timer-probes: ${root.name} referencia otras raíces (${[...inner.refs].join(', ')}); la sonda no las siembra`);
+  const childNames = domainMembers(model, child).map((member) => member.name);
+  const childOverrides = { [child.idField?.name ?? 'id']: 'id', [child.lifecycle.field]: 'status', [deadline.since]: 'since' };
+  const childAssigns = childNames.map((name) => `            ${csMember(name)} = ${childOverrides[name] ?? `sample.${csMember(name)}`},`).join('\n');
+  const rootNames = [...domainMembers(model, root).map((member) => member.name), ...(root.usesOptimisticLocking && !root.declaresLockVersion ? [LOCK_VERSION.field] : [])];
+  const rootOverrides = { [root.idField?.name ?? 'id']: 'id', [owner.relation.name]: '[child]', [LOCK_VERSION.field]: 'null' };
+  const rootAssigns = rootNames.map((name) => `            ${csMember(name)} = ${rootOverrides[name] ?? `sample.${csMember(name)}`},`).join('\n');
+  const store = document
+    ? {
+        clear: '        await root.GetRequiredService<DocumentDatabase>().Collection("keel_timer").DeleteManyAsync(new BsonDocument(), Cancel);',
+        count: '        await root.GetRequiredService<DocumentDatabase>().Collection("keel_timer").CountDocumentsAsync(new BsonDocument("kind", kind), cancellationToken: Cancel);',
+        fire: `        var now = await TimerDbNow();
+        await root.GetRequiredService<DocumentDatabase>().Collection("keel_timer").UpdateManyAsync(
+            new BsonDocument("kind", kind),
+            new BsonDocument("$set", new BsonDocument { { "due_at", new BsonDateTime(now.UtcDateTime) }, { "claimed_until", BsonNull.Value }, { "claim_token", BsonNull.Value } }),
+            cancellationToken: Cancel);`
+      }
+    : (() => {
+        const context = `${model.service.rootNamespace}DbContext`;
+        const engine = usesMySql(model) ? 'mysql' : 'postgresql';
+        const fire = timerStatements(engine).fire.replace(':kind', '{0}');
+        const alias = usesMySql(model) ? 'AS `Value`' : 'AS \\"Value\\"';
+        return {
+          clear: `        await InScope(async services => await services.GetRequiredService<${context}>().Database.ExecuteSqlRawAsync("DELETE FROM ${KEEL_TIMER.table}", Cancel));`,
+          count: `        await InScope(services => services.GetRequiredService<${context}>().Database.SqlQuery<long>($"SELECT count(*) ${alias} FROM ${KEEL_TIMER.table} WHERE kind = {kind}").SingleAsync(Cancel));`,
+          fire: `        await InScope(async services => await services.GetRequiredService<${context}>().Database.ExecuteSqlRawAsync(${csString(fire)}, [kind], Cancel));`
+        };
+      })();
+  const lateMove = lateTarget
+    ? `        await InScope(async services =>
+        {
+            var repository = services.GetRequiredService<${port}>();
+            var found = await repository.FindById(ids.Root, Cancel) ?? throw new InvalidOperationException("la raíz no está");
+            var hija = found.${relation}.First(candidate => candidate.${childId} == ids.Child);
+            hija.ProbeTransition(${state(lateTarget)}${guard ? `, hija.${since}, TimerDeadlines` : ''});
+            await repository.Save(found, Cancel);
+        });
+`
+    : '';
+  const methods = `    // ═══ El plazo sobre una hija (DSL 2.26, G46): ${child.name}, hija de ${root.name}, en '${deadline.stateName}' ═══
+
+    private static ${deadlinesClass(model)} TimerDeadlines => root.GetRequiredService<${deadlinesClass(model)}>();
+
+    private static TimeSpan TimerPlazo => TimerDeadlines.${plazo};
+
+    private static TimerPoller TimerProbePoller() =>
+        new(root.GetRequiredService<IServiceScopeFactory>(), ${settingsExpr(10)}, root.GetRequiredService<TimerWakeup>(), TimeProvider.System, NullLogger<TimerPoller>.Instance);
+
+    private static ${child.name} ChildTimerEntity(${enumType} status, DateTimeOffset since, Guid id)
+    {
+        var sample = ${childSample};
+        return new ${child.name}(new ${child.name}State
+        {
+${childAssigns}
+        });
+    }
+
+    private static ${root.name} ChildTimerRoot(${child.name} child, Guid id)
+    {
+        var sample = ${rootSample};
+        return new ${root.name}(new ${root.name}State
+        {
+${rootAssigns}
+        });
+    }
+
+    private static async Task TimerStart()
+    {
+${store.clear}
+    }
+
+    private static Task<DateTimeOffset> TimerDbNow() => InScope(services => services.GetRequiredService<ITimerStore>().DbNow(Cancel));
+
+    private static async Task<long> TimerCount(string kind) =>
+${store.count}
+
+    private static async Task TimerFire(string kind)
+    {
+${store.fire}
+    }
+
+    /// <summary>Guarda por el adaptador una raíz nueva con una hija en <paramref name="status"/>: es lo que arma.</summary>
+    private static async Task<(Guid Root, Guid Child)> ChildTimerSave(${enumType} status, DateTimeOffset since)
+    {
+        var ids = (Root: Guid.CreateVersion7(), Child: Guid.CreateVersion7());
+        await InScope(services => services.GetRequiredService<${port}>().Save(ChildTimerRoot(ChildTimerEntity(status, since, ids.Child), ids.Root), Cancel));
+        return ids;
+    }
+
+    /// <summary>Una hija con el plazo vencido hace un minuto, con su temporizador armado a mano (no mide el armado).</summary>
+    private static async Task<(Guid Root, Guid Child)> ChildTimerExpired()
+    {
+        var since = await TimerDbNow() - TimerPlazo - TimeSpan.FromMinutes(1);
+        var ids = await ChildTimerSave(${state(deadline.state)}, since);
+        await InScope(services => services.GetRequiredService<ITimerStore>().Arm(${kind}, ids.Child, since + TimerPlazo, Cancel));
+        return ids;
+    }
+
+    private static Task<${enumType}?> ChildTimerState((Guid Root, Guid Child) ids) =>
+        InScope(async services => (await services.GetRequiredService<${port}>().FindById(ids.Root, Cancel))?.${relation}.FirstOrDefault(candidate => candidate.${childId} == ids.Child)?.${status});
+
+    [Fact]
+    public async Task DLC1_ElSaveDeLaRaizArmaElTemporizadorDeLaHija()
+    {
+        await TimerStart();
+        var ids = await ChildTimerSave(${state(deadline.state)}, await TimerDbNow());
+        Assert.Equal(1, await TimerCount(${kind}));
+        await TimerFire(${kind});
+        var reclamados = await InScope(services => services.GetRequiredService<ITimerStore>().Claim([${kind}], 10, 60_000, Guid.NewGuid(), Cancel));
+        Assert.Equal(ids.Child, Assert.Single(reclamados).EntityId);
+        await TimerStart();
+        var now = await TimerDbNow();
+        await Assert.ThrowsAnyAsync<Exception>(() => InScope(services => services.GetRequiredService<PersistenceTransactions>().InTransaction<bool>(
+            async () =>
+            {
+                await services.GetRequiredService<${port}>().Save(ChildTimerRoot(ChildTimerEntity(${state(deadline.state)}, now, Guid.CreateVersion7()), Guid.CreateVersion7()), Cancel);
+                throw new InvalidOperationException("revierte");
+            },
+            false,
+            Cancel)));
+        Assert.Equal(0, await TimerCount(${kind}));
+    }
+
+    [Fact]
+    public async Task DLC2_ElVencidoCargaLaRaizPorLaHijaYCaduca()
+    {
+        await TimerStart();
+        var ids = await ChildTimerExpired();
+        await TimerProbePoller().PollOnce(Cancel);
+        Assert.Equal(${state(deadline.to)}, await ChildTimerState(ids));
+        Assert.Equal(0, await TimerCount(${kind}));
+    }
+
+    [Fact]
+    public async Task DLC3_UnaHijaQueYaSalioSeDescarta()
+    {
+        await TimerStart();
+        var ids = await ChildTimerExpired();
+${lateMove}        await TimerProbePoller().PollOnce(Cancel);
+        Assert.Equal(0, await TimerCount(${kind}));
+        Assert.Equal(${state(lateTarget ?? deadline.to)}, await ChildTimerState(ids));
+    }`;
+  const classes = `/// <summary>
+/// Lo que escribiría el agente en el handler de ${deadline.by}: cargar la raíz por ${rootField}, transicionar la hija ${childField}
+/// y guardar la raíz. Va dentro de la transacción del sondeador.
+/// </summary>
+public sealed class TimerProbeMediator(${port} repository) : IUseCaseMediator
+{
+    public async Task Dispatch(ICommand command, CancellationToken cancellationToken = default)
+    {
+        if (command is not ${operation.messageClass} message)
+        {
+            return;
+        }
+        var found = await repository.FindById(message.${csMember(rootField)}, cancellationToken) ?? throw new InvalidOperationException("la raíz no está");
+        found.${relation}.First(candidate => candidate.${childId} == message.${csMember(childField)}).ProbeTransition(${state(deadline.to)});
+        await repository.Save(found, cancellationToken);
+    }
+
+    public Task<TResult> Dispatch<TResult>(IReturningCommand<TResult> command, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task<TResult> Dispatch<TResult>(IQuery<TResult> query, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task DispatchWithoutTransaction(ICommand command, CancellationToken cancellationToken = default) => Dispatch(command, cancellationToken);
+
+    public Task<TResult> DispatchWithoutTransaction<TResult>(IReturningCommand<TResult> command, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+}`;
   return { methods, classes };
 }

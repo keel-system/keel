@@ -36,7 +36,9 @@ import { filterRecordFiles, finderEnums, needsOrdering, portFinderMethods, relat
 import { domainMembers } from './entities.js';
 import { readScopePortMethods, readScopeRelationalMethods, scopedLoadsOf } from './read-scope.js';
 import { listsUnscoped } from '@keel-system/keel-core/gen/features';
-import { relationalArming, timerDependencies } from './timer.js';
+import { childDeadlinesOf, relationalArming, timerDependencies } from './timer.js';
+import { childIdDocumentPath } from '@keel-system/keel-core/gen/internal-unique';
+import { rootByChildFinder } from '@keel-system/keel-core/gen/deadlines';
 import { sweepPassNamespace } from './timer.js';
 import { adapterClaimMethods, adapterGuardMethods, claimDependencies, claimUsings, guardDependencies, portClaimMethods, portGuardMethods, storedState } from './claim.js';
 import { adapterReconciliationMethods, portReconciliationMethods, reconciliationDependencies } from './reconciliation-claim.js';
@@ -239,6 +241,26 @@ export function uniqueFieldFinders(model, entity) {
  * de la raíz. Sin él, el agente lo escribía a mano en el puerto y en el adaptador generados (corrida payment-dotnet,
  * `ExistsByRefundRequestId`). El mismo criterio que keel-spring, keel-nest y keel-go.
  */
+/**
+ * `FindBy<Hija>Id` en el puerto de una raíz con hijas que tienen un plazo (DSL 2.26 sobre una hija, G46): el handler del
+ * cronómetro solo tiene el id de la HIJA y carga la raíz por él (keel-core, `deadlines.js`, D3). Uno por hija.
+ */
+export function childDeadlineFinders(model, entity) {
+  const seen = new Set();
+  return childDeadlinesOf(model, entity)
+    .map(({ owner }) => owner)
+    .filter((owner) => !seen.has(owner.child.name) && seen.add(owner.child.name))
+    .map((owner) => ({
+      owner,
+      name: csMember(rootByChildFinder(owner)),
+      local: `${owner.child.name.charAt(0).toLowerCase()}${owner.child.name.slice(1)}Id`,
+      type: owner.child.idField?.csType ?? 'Guid',
+      relation: csMember(owner.relation.name),
+      childId: csMember(owner.child.idField?.name ?? 'id'),
+      documentPath: childIdDocumentPath(model, owner)
+    }));
+}
+
 export function internalUniqueFinders(model, entity) {
   if (!entity.isAggregateRoot) return [];
   const taken = new Set(
@@ -369,6 +391,17 @@ function renderPort(model, entity) {
         ],
         '    '
       )}    Task<${entity.name}?> ${unique.name}(${signature(unique)}, CancellationToken cancellationToken = default);`
+    );
+  }
+  for (const child of childDeadlineFinders(model, entity)) {
+    methods.push(
+      `${xmlDoc(
+        [
+          `El ${entity.name} que contiene el ${child.owner.child.name} con este id: lo usa el cronómetro, que solo tiene el id`,
+          'de la hija para despachar su plazo.'
+        ],
+        '    '
+      )}    Task<${entity.name}?> ${child.name}(${child.type} ${child.local}, CancellationToken cancellationToken = default);`
     );
   }
   for (const exists of internalUniqueFinders(model, entity)) {
@@ -532,6 +565,15 @@ function renderAdapter(model, entity) {
     methods.push(`    public async Task<${entity.name}?> ${finder.name}(${signature(finder)}, CancellationToken cancellationToken = default)
     {
 ${locals.length > 0 ? `${locals.join('\n')}\n` : ''}        var found = await Graph().AsNoTracking().SingleOrDefaultAsync(r => ${conditions.join(' && ')}${alive}, cancellationToken);
+        return found is null ? null : ToDomain(found);
+    }`);
+  }
+
+  for (const child of childDeadlineFinders(model, entity)) {
+    // El agregado ENTERO con el grafo de siempre: el Any filtra la raíz, no la colección que se carga.
+    methods.push(`    public async Task<${entity.name}?> ${child.name}(${child.type} ${child.local}, CancellationToken cancellationToken = default)
+    {
+        var found = await Graph().AsNoTracking().SingleOrDefaultAsync(r => r.${child.relation}.Any(c => c.${child.childId} == ${child.local}), cancellationToken);
         return found is null ? null : ToDomain(found);
     }`);
   }

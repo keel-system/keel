@@ -100,7 +100,7 @@ import { probeProject, databaseOf, PAYMENT_SWEEP_SABOTAGE_CASES, paymentSweepFai
 import { DRAIN_SABOTAGES, drainSabotageVerdict, isDrainSabotage } from './lib/timer-probes.js';
 import { RELAY_WAKE_SABOTAGES, isRelayWakeSabotage, relayWakeSabotageVerdict } from './lib/relay-wake-probes.js';
 import { timerSchedules } from '@keel-system/keel-core/gen/timer-plan';
-import { PURGE_TIMER_SABOTAGES, TIMER_SABOTAGES, isPurgeTimerSabotage, isTimerSabotage, purgeTimerSabotageVerdict, timerProbePatch, timerSabotageVerdict, timerSubject } from './lib/timer-probes.js';
+import { PURGE_TIMER_SABOTAGES, TIMER_SABOTAGES, isPurgeTimerSabotage, isTimerSabotage, purgeTimerSabotageVerdict, timerProbePatch, timerSabotageVerdict, timerSubject, childTimerSubject } from './lib/timer-probes.js';
 import { timerPurges } from '@keel-system/keel-core/gen/timer-plan';
 import { CHILD_CONDITIONAL_DESIGNS } from '../../keel-core/test/helpers/child-conditional-designs.js';
 import { READ_SCOPE_SABOTAGE_SPECS, READ_SCOPE_SUBJECTS, isReadScopeSabotage, readScopeSabotageVerdict } from './lib/read-scope-probes.js';
@@ -307,7 +307,9 @@ const DERIVED = {
   // keel-nest (keel-core/test/helpers/child-conditional-designs.js).
   ...Object.assign({}, ...CHILD_CONDITIONAL_DESIGNS.map((design) => uncoveredBranch(design.name))),
   // Un value object con campos opcionales (keel-core/test/helpers/optional-vo-designs.js): el MISMO que mide keel-go.
-  ...uncoveredBranch('mailer-optional-vo')
+  ...uncoveredBranch('mailer-optional-vo'),
+  // El plazo sobre una HIJA (G46): DLC-1 a DLC-3 (scripts/lib/timer-probes.js, childTimer*).
+  ...uncoveredBranch('inbox-child-deadline')
 };
 
 function uncoveredBranch(name) {
@@ -515,7 +517,7 @@ async function checkEngine(engine) {
         step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && failed.join() === want.join(), `esperaba [${want.join(', ')}], cayeron [${failed.join(', ')}]`);
         continue;
       }
-      if (isTimerSabotage(sabotage) && timerSubject(subject.model)) {
+      if (isTimerSabotage(sabotage) && (timerSubject(subject.model) || childTimerSubject(subject.model))) {
         const verdict = timerSabotageVerdict(mine, sabotage, 'relational');
         step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
         continue;

@@ -15,6 +15,7 @@ import { messagingWithoutPersistenceErrors } from '@keel-system/keel-core/gen/me
 import { conditionalWritesFrontierErrors } from '@keel-system/keel-core/gen/conditional-writes';
 import { optionalAuthFrontierErrors } from '@keel-system/keel-core/gen/read-scope';
 import { batchFrontierErrors, batchPendingErrors } from '@keel-system/keel-core/gen/batch';
+import { childDeadlineFrontierErrors } from '@keel-system/keel-core/gen/deadlines';
 
 /** Capas que aún no se generan, con el incremento del plan que las trae. */
 const PENDING_LAYERS = {};
@@ -79,6 +80,8 @@ export function checkSupportedFeatures(manifest, layers) {
   // Las invariantes que se hacen cumplir y los derivados estructurados (DSL 2.31: checks, las cotas de la entidad y
   // computed { sum, count }) se generan enteros (scaffold/entity-checks.js): EnsureInvariants() y su llamada en el Save.
   errors.push(...batchFrontierErrors(layers, 'keel-dotnet', { syncIdempotency: true }));
+  // El plazo de 2.26 sobre una hija (G46): se genera para una hija directa con el mensaje de `by` en sus dos ids.
+  errors.push(...childDeadlineFrontierErrors(layers, 'keel-dotnet'));
   // El historial de cambios consultable (DSL 2.29: audit.history y output: { history }) se genera entero
   // (scaffold/history.js); lo que depende del motor elegido lo rechaza planService (historyStackErrors).
   // El ciclo de vida del dato (DSL 2.28: personal, deletion: logical, restorableFor, retention) se genera entero

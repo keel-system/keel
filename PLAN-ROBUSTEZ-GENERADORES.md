@@ -419,11 +419,16 @@ Estado de G46:
   caída a la raíz de las `transitions`. Red: `test/child-deadline.test.js`, `ts-check` (113 siluetas strict) y
   `db-check`/`doc-check` con DLC-1 a DLC-3 en verde en PostgreSQL, MySQL y MongoDB y los dos sabotajes en exactamente su
   caso; la sonda de la raíz pasa ahora los argumentos del cronómetro según `armingDependencies`.
-- **dotnet, go** (pendiente): los sujetos están en su `SUBJECT_EXCLUSIONS` con el motivo; cada uno lo retira al
+- **keel-dotnet** (hecho): el armado de las hijas dentro de `relationalArming`/`documentArming` (el estado previo, de la
+  raíz pasada por `ToDomain` antes de volcarla), el handler, `FindBy<Hija>Id` (un `Any` sobre el grafo; en documental la
+  ruta del subdocumento) y la frontera. Red: `test/child-deadline.test.js`, `cs-check` de los dos sujetos sin warnings y
+  `db-check`/`doc-check` con DLC-1 a DLC-3 en verde en PostgreSQL, MySQL y MongoDB y los dos sabotajes en exactamente su
+  caso.
+- **go** (pendiente): los sujetos están en su `SUBJECT_EXCLUSIONS` con el motivo; cada uno lo retira al
   generarlo con su red (`db-check`/`doc-check` con las sondas DLC y los dos sabotajes). keel-go tiene además que cambiar su
   frontera propia (`deadlineErrors`) por la neutral para la hija.
 
-**Para retomar:** G45 y G46 en keel-core, keel-spring y keel-nest hechos. Siguiente: G46 en keel-dotnet, luego keel-go;
+**Para retomar:** G45 y G46 en keel-core, keel-spring, keel-nest y keel-dotnet hechos. Siguiente: G46 en keel-go (cambiar su frontera propia por la neutral);
 después, que room-bookings quite el `partitionBy` de `importRooms` (`/keel-evolve` en keel-registry) y las cuatro
 corridas. Las corridas: una por generador, sobre
 la misma versión del diseño, registradas como las del inc. 6 y con `audit`.

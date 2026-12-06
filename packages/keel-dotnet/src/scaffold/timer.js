@@ -27,7 +27,7 @@
 // no se aparca: se rearma. El relay sigue en OutboxRelay: migra en el incremento 9. El modo POR RÉPLICA no se emite: su
 // único usuario es el relay, y un modo sin sujeto sería código que ninguna red ejecuta.
 
-import { modelDeadlines, usesDeadlines, lateGuards, CLOCK_PORT } from '@keel-system/keel-core/gen/deadlines';
+import { modelDeadlines, usesDeadlines, lateGuards, CLOCK_PORT, deadlineOwner, childDeadlineMessage, rootByChildFinder } from '@keel-system/keel-core/gen/deadlines';
 import { TIMER_DATABASES, claimDrains, clusterRecurrings, scheduledByTimer, timerPurges, timerSchedules, usesTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { agingSweeps } from '@keel-system/keel-core/gen/aging-targets';
 import { pascalCase } from '@keel-system/keel-core/gen';
@@ -270,11 +270,65 @@ function deadlinesOf(model, entity) {
 
 /** Lo que el adaptador de una raíz con plazos recibe además de lo suyo: el almacén y los plazos vigentes. */
 export function timerDependencies(model, entity) {
-  if (deadlinesOf(model, entity).length === 0) return [];
+  const own = deadlinesOf(model, entity);
+  const children = childDeadlinesOf(model, entity);
+  if (own.length === 0 && children.length === 0) return [];
+  const enums = [...(own.length > 0 ? [entity.lifecycle.enumType] : []), ...children.map(({ entry }) => entry.entity.lifecycle.enumType)];
   return [
     { type: 'ITimerStore', name: 'timers', usings: [timerNamespace(model)] },
-    { type: deadlinesClass(model), name: 'deadlines', usings: [deadlinesNamespace(model), ...typeUsings(model, [entity.lifecycle.enumType])] }
+    { type: deadlinesClass(model), name: 'deadlines', usings: [deadlinesNamespace(model), ...typeUsings(model, [...new Set(enums)])] }
   ];
+}
+
+/** Los plazos de las HIJAS de una raíz (G46): `{ entry, owner }`, que arma el Save de la raíz. */
+export function childDeadlinesOf(model, root) {
+  if (!root.isAggregateRoot) return [];
+  return modelDeadlines(model)
+    .map((entry) => ({ entry, owner: deadlineOwner(model, entry.entity) }))
+    .filter(({ owner }) => owner?.child && owner.root.name === root.name);
+}
+
+/** Una relación de la raíz por cada hija con plazo: el diccionario del estado previo es uno por relación. */
+function childRelations(children) {
+  const relations = new Map();
+  for (const { owner } of children) relations.set(owner.relation.name, owner);
+  return [...relations.values()];
+}
+
+/** El diccionario del estado que cada hija tenía en la base, por su id, leído del agregado `previousRoot` (o vacío). */
+function childPrevious(owner, previousRoot) {
+  const child = owner.child;
+  return `previous${csMember(owner.relation.name)} = ${previousRoot}.${csMember(owner.relation.name)}.ToDictionary(child => child.${csMember(child.idField?.name ?? 'id')}, child => child.${csMember(child.lifecycle.field)});`;
+}
+
+/** Las líneas que arman, tras guardar, los plazos de las hijas que ENTRAN en el estado (keel-core, childDeadlineArming). */
+function childArmingLines(model, children) {
+  return children.flatMap(({ entry: { entity: child, deadline }, owner }) => {
+    const id = `child.${csMember(child.idField?.name ?? 'id')}`;
+    const since = `child.${csMember(deadline.since)}`;
+    const member = deadlineMember(child.name, deadline.stateName);
+    const due = sinceNullable(child, deadline)
+      ? `(${since} ?? throw new InvalidOperationException(${csString(`${child.name} entra en ${deadline.stateName} sin ${deadline.since}`)})) + deadlines.${member}`
+      : `${since} + deadlines.${member}`;
+    const state = stateMember(model, child, deadline.state);
+    return [
+      `// El plazo de ${child.name} en '${deadline.stateName}' se ARMA por hija al entrar, en esta misma transacción.`,
+      `foreach (var child in saved.${csMember(owner.relation.name)})`,
+      '{',
+      `    if (child.${csMember(child.lifecycle.field)} == ${state} && (!previous${csMember(owner.relation.name)}.TryGetValue(${id}, out var previousChildState) || previousChildState != ${state}))`,
+      '    {',
+      `        await timers.Arm(TimerKinds.${kindConstant(child.name, deadline.stateName)}, ${id}, ${due}, cancellationToken);`,
+      '    }',
+      '}'
+    ];
+  });
+}
+
+/** La declaración de los diccionarios del estado previo de las hijas, vacíos (la raíz nueva no tiene). */
+function childDeclarations(children) {
+  return childRelations(children).map(
+    (owner) => `Dictionary<${owner.child.idField?.csType ?? 'Guid'}, ${owner.child.lifecycle.enumType}> previous${csMember(owner.relation.name)} = [];`
+  );
 }
 
 /** Las líneas que arman, tras guardar, los plazos en los que `saved` ENTRA (`entering<Estado>` dice si ya estaba). */
@@ -298,12 +352,19 @@ function armingLines(model, entity, entering) {
  * ANTES de volcar el agregado; null si es nueva), y `after` las que arman tras el SaveChanges, con `saved`.
  */
 export function relationalArming(model, entity) {
-  if (deadlinesOf(model, entity).length === 0) return null;
-  const enumType = entity.lifecycle.enumType;
+  const own = deadlinesOf(model, entity).length > 0;
+  const children = childDeadlinesOf(model, entity);
+  if (!own && children.length === 0) return null;
+  // Las hijas (G46): su estado previo sale de la fila RASTREADA, con sus hijas, antes de volcar el agregado encima.
+  const declare = [...(own ? [`${entity.lifecycle.enumType}? previousState = null;`] : []), ...childDeclarations(children)];
+  const capture = [
+    ...(own ? [`previousState = row.${csMember(entity.lifecycle.field)};`] : []),
+    ...(children.length > 0 ? ['var previousRoot = ToDomain(row);', ...childRelations(children).map((owner) => childPrevious(owner, 'previousRoot'))] : [])
+  ];
   return {
-    declare: `${enumType}? previousState = null;`,
-    capture: `previousState = row.${csMember(entity.lifecycle.field)};`,
-    after: armingLines(model, entity, (deadline) => `previousState != ${stateMember(model, entity, deadline.state)}`)
+    declare: declare.join('\n                '),
+    capture: capture.join('\n                    '),
+    after: [...(own ? armingLines(model, entity, (deadline) => `previousState != ${stateMember(model, entity, deadline.state)}`) : []), ...childArmingLines(model, children)]
   };
 }
 
@@ -313,15 +374,36 @@ export function relationalArming(model, entity) {
  */
 export function documentArming(model, entity, storedState) {
   const entries = deadlinesOf(model, entity);
-  if (entries.length === 0) return null;
-  const key = documentShape(model, entity).find((entry) => entry.member === entity.lifecycle.field)?.name ?? snakeCase(entity.lifecycle.field);
-  return {
-    before: [
+  const children = childDeadlinesOf(model, entity);
+  if (entries.length === 0 && children.length === 0) return null;
+  const before = [];
+  if (entries.length > 0) {
+    const key = documentShape(model, entity).find((entry) => entry.member === entity.lifecycle.field)?.name ?? snakeCase(entity.lifecycle.field);
+    before.push(
       '// El estado que el documento tenía en la base dice si la entidad ENTRA en un estado con plazo (salir no cuesta nada).',
       `var previous = await Collection.Find(session, new BsonDocument("_id", id)).Project(new BsonDocument(${csString(key)}, 1)).FirstOrDefaultAsync(cancellationToken);`,
       `var previousState = previous is null ? BsonNull.Value : previous.GetValue(${csString(key)}, BsonNull.Value);`
-    ],
-    after: armingLines(model, entity, (deadline) => `previousState is not BsonString { Value: ${csString(storedState(model, entity, deadline.stateName))} }`)
+    );
+  }
+  if (children.length > 0) {
+    // Las hijas (G46): su estado previo sale del documento guardado, leído en la sesión antes de escribirlo.
+    before.push(
+      '// El estado que cada hija con plazo tenía en la base: arma su temporizador solo la que ENTRA en el estado.',
+      ...childDeclarations(children),
+      `var previousRootDocument = await Collection.Find(session, new BsonDocument("_id", id)).FirstOrDefaultAsync(cancellationToken);`,
+      'if (previousRootDocument is not null)',
+      '{',
+      `    var previousRoot = ToDomain${entity.name}(previousRootDocument);`,
+      ...childRelations(children).map((owner) => `    ${childPrevious(owner, 'previousRoot')}`),
+      '}'
+    );
+  }
+  return {
+    before,
+    after: [
+      ...(entries.length > 0 ? armingLines(model, entity, (deadline) => `previousState is not BsonString { Value: ${csString(storedState(model, entity, deadline.stateName))} }`) : []),
+      ...childArmingLines(model, children)
+    ]
   };
 }
 
@@ -1781,6 +1863,8 @@ function handlerUsings(model, { entity, deadline }) {
     namespaceOf(model, operation?.messageKind === 'query' ? 'queries' : 'commands'),
     namespaceOf(model, 'repositories'),
     namespaceOf(model, entityPlace(entity)),
+    // La raíz de una hija con plazo (G46): el handler la carga por el id de la hija.
+    ...(deadlineOwner(model, entity)?.child ? [namespaceOf(model, entityPlace(deadlineOwner(model, entity).root))] : []),
     deadlinesNamespace(model),
     ...typeUsings(model, [entity.lifecycle.enumType])
   ];
@@ -1788,7 +1872,10 @@ function handlerUsings(model, { entity, deadline }) {
   return usings;
 }
 
-function deadlineHandlerBody(model, { entity, deadline }) {
+function deadlineHandlerBody(model, entry) {
+  const owner = deadlineOwner(model, entry.entity);
+  if (owner?.child) return childDeadlineHandlerBody(model, entry, owner);
+  const { entity, deadline } = entry;
   const className = deadlineHandlerClass(entity.name, deadline.stateName);
   const operation = findOperation(model, deadline.by);
   const components = [...(operation?.pathParams ?? []), ...(operation?.bodyFields ?? [])];
@@ -1833,6 +1920,72 @@ public sealed class ${className}(${ctor.join(', ')}) : ITimerHandler
         ArgumentNullException.ThrowIfNull(timer);
         var found = await repository.FindById(timer.EntityId, cancellationToken);
         if (found is null || found.${status} != ${stateMember(model, entity, deadline.state)})
+        {
+            return TimerOutcome.Finished();
+        }
+        var due = ${sinceValue} + deadlines.${member};
+        if (due > dbNow)
+        {
+            return TimerOutcome.RescheduleAt(due);
+        }
+        ${dispatch}
+        return TimerOutcome.Finished();
+    }
+}`;
+}
+
+/**
+ * El handler del plazo de una HIJA (G46, keel-core `deadlines.js` D3-D4): el temporizador lleva el id de la hija, así que
+ * carga la RAÍZ con `FindBy<Hija>Id`, busca la hija en ella y despacha `by` con los dos ids. Revalida como el de la raíz.
+ */
+function childDeadlineHandlerBody(model, { entity: child, deadline }, owner) {
+  const root = owner.root;
+  const className = deadlineHandlerClass(child.name, deadline.stateName);
+  const operation = findOperation(model, deadline.by);
+  const { rootField, childField } = childDeadlineMessage(owner);
+  const correlated = usesCorrelation(model);
+  const member = deadlineMember(child.name, deadline.stateName);
+  const status = csMember(child.lifecycle.field);
+  const since = csMember(deadline.since);
+  const childId = csMember(child.idField?.name ?? 'id');
+  const rootId = csMember(root.idField?.name ?? 'id');
+  const finder = csMember(rootByChildFinder(owner));
+  // La frontera neutral (childDeadlineFrontierErrors) garantiza que el mensaje son exactamente esos dos ids.
+  const message = `new ${operation.messageClass} { ${csMember(rootField)} = container.${rootId}, ${csMember(childField)} = timer.EntityId }`;
+  const dispatchCall = `await mediator.Dispatch(${message}, cancellationToken);`;
+  const dispatch = correlated
+    ? `// Cada disparo es una TRAZA nueva: no la origina ninguna petición, así que aquí nace su correlación.
+        var correlationId = Guid.NewGuid().ToString();
+        using (CorrelationContext.Open(correlationId))
+        using (logger.BeginScope(new Dictionary<string, object> { ["correlationId"] = correlationId }))
+        {
+            ${dispatchCall}
+        }`
+    : dispatchCall;
+  const sinceValue = sinceNullable(child, deadline)
+    ? `found.${since} ?? throw new InvalidOperationException(${csString(`${child.name} en ${deadline.stateName} sin ${deadline.since}: el plazo no se puede medir`)})`
+    : `found.${since}`;
+  const ctor = [`I${root.name}Repository repository`, 'IUseCaseMediator mediator', `${deadlinesClass(model)} deadlines`, ...(correlated ? [`ILogger<${className}> logger`] : [])];
+  return `/// <summary>
+/// El plazo de ${child.name} en '${deadline.stateName}' (DSL 2.26, sobre una hija de ${root.name}): vencido ${deadline.since} + el
+/// plazo vigente, la hija pasa a '${deadline.toName}' por ${deadline.by}, que despacha este handler con el id de la raíz y el de la
+/// hija.
+/// </summary>
+/// <remarks>
+/// El temporizador lleva el id de la HIJA: el handler carga su ${root.name} por él (${finder}). Antes de despachar REVALIDA, con
+/// la hora de la base y el plazo de AHORA: si la hija ya no existe o ya salió de '${deadline.stateName}', el temporizador se
+/// descarta sin transición (DL-8); si todavía no vence, se rearma (DL-9).
+/// </remarks>
+public sealed class ${className}(${ctor.join(', ')}) : ITimerHandler
+{
+    public string Kind => TimerKinds.${kindConstant(child.name, deadline.stateName)};
+
+    public async Task<TimerOutcome> Handle(ClaimedTimer timer, DateTimeOffset dbNow, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(timer);
+        var container = await repository.${finder}(timer.EntityId, cancellationToken);
+        var found = container?.${csMember(owner.relation.name)}.FirstOrDefault(candidate => candidate.${childId} == timer.EntityId);
+        if (container is null || found is null || found.${status} != ${stateMember(model, child, deadline.state)})
         {
             return TimerOutcome.Finished();
         }
