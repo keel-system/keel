@@ -138,3 +138,26 @@ test('el comparador se pone rojo cuando la mutación afirma otra cosa', () => {
     'no ve que el schema rechaza el diseño mutado'
   );
 });
+
+// G45 (corrida room-bookings, 2026-12-06): un lote con client-key en un servicio que distingue llamantes NO pregunta por
+// el ámbito de la clave (CHK-USECASES-IDEM-SCOPE-UNDECIDED): ya se acota por el dueño del trabajo, y lo que el aviso
+// pedía, partitionBy, es justo lo que CHK-USECASES-BATCH-KEY-SCOPE rechaza.
+test('un lote con client-key no pregunta por el ámbito de la clave (G45)', () => {
+  const design = freshBase();
+  EXTENSIONS.m2m(design);
+  EXTENSIONS.batch(design);
+  const op = design.layers['use-cases'].operations.importTickets;
+  op.idempotency = { keySource: 'client-key', ttlSeconds: 3600 };
+  op.errors.push(
+    { code: 'IDEMPOTENCY_KEY_REQUIRED', when: 'La petición no trae Idempotency-Key.', http: 400 },
+    { code: 'IDEMPOTENCY_KEY_IN_PROGRESS', when: 'Otro lote con la misma clave está en curso.', http: 409 },
+    { code: 'IDEMPOTENCY_KEY_REUSED', when: 'La clave ya se usó con otro cuerpo.', http: 409 }
+  );
+  design.scenarios = design.scenarios.replace(
+    '### FL-ESC-001',
+    '#### FL-TCK-008-B: dos lotes a la vez con la misma clave\n\n**Given** un lote de tickets nuevo.\n' +
+      '**When** se llama a `importTickets` dos veces a la vez con esa clave.\n' +
+      '**Then** se procesa una sola vez; los rechazos posibles son `IDEMPOTENCY_KEY_IN_PROGRESS`, `IDEMPOTENCY_KEY_REUSED` e `IDEMPOTENCY_KEY_REQUIRED`.\n\n### FL-ESC-001'
+  );
+  silence('lote con client-key', evaluate(design));
+});

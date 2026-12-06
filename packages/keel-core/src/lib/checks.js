@@ -682,6 +682,13 @@ export const CHECKS = {
     title: 'un lote asíncrono sin capa security: no hay a quién atar el trabajo',
     closes: 'declarar la capa security (el trabajo solo lo lee quien lo creó), o execution: sync'
   },
+  'CHK-USECASES-BATCH-KEY-SCOPE': {
+    layer: 'use-cases',
+    severity: 'error',
+    nature: 'incoherence',
+    title: 'la clave de un lote acotada por campos o tomada de un campo: el lote se acota por el dueño del trabajo',
+    closes: 'quitar partitionBy y usar keySource client-key o payload-hash (D13 de PLAN-DSL-230-LOTES.md)'
+  },
   'CHK-USECASES-BATCH-ASYNC-ATOMIC': {
     layer: 'use-cases',
     severity: 'error',

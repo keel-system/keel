@@ -2175,6 +2175,32 @@ export const MUTATIONS = [
     },
     expect: ['CHK-USECASES-BATCH-ASYNC-ATOMIC']
   },
+  // G45 (corrida room-bookings, 2026-12-06): el aviso del ámbito de la clave empujaba a acotar por el llamante la clave
+  // de un lote, que ya se acota por el dueño del trabajo y que ningún generador sabe acotar por campos.
+  {
+    id: 'M-USECASES-BATCH-KEY-SCOPE',
+    title: 'la clave de un lote acotada por un campo',
+    extends: 'batch',
+    mutate: (d) => {
+      const op = ops(d).importTickets;
+      op.idempotency = { keySource: 'payload-hash', ttlSeconds: 3600, partitionBy: ['items'] };
+      // Los desenlaces de la clave y su escenario, como withClientKey, para que la mutación mida solo la regla nueva.
+      op.errors.push(
+        { code: 'IDEMPOTENCY_KEY_IN_PROGRESS', when: 'Otro lote con la misma clave está en curso.', http: 409 },
+        { code: 'IDEMPOTENCY_KEY_REUSED', when: 'La clave ya se usó con otro cuerpo.', http: 409 }
+      );
+      insertScenarioBefore(
+        d,
+        '### FL-ESC-001',
+        `#### FL-TCK-008-B: dos lotes a la vez con la misma clave
+
+**Given** un lote de tickets nuevo.
+**When** se llama a \`importTickets\` dos veces a la vez con ese lote.
+**Then** se procesa una sola vez; los rechazos posibles son \`IDEMPOTENCY_KEY_IN_PROGRESS\` e \`IDEMPOTENCY_KEY_REUSED\`.`
+      );
+    },
+    expect: ['CHK-USECASES-BATCH-KEY-SCOPE']
+  },
   {
     id: 'M-OBL-BATCH-ATOMICITY-UNDECIDED',
     title: 'nadie decidió si un ticket que falla deshace el lote',

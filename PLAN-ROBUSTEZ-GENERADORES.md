@@ -365,5 +365,43 @@ los mecanismos que notifications no usa:
 - guarda del agregado de 2.31 (sin solape de franjas en una sala; capacidad ≥ asistentes).
 Sin correo ni suscripciones de broker, que son lo que más ajustó notifications. Decidido con el usuario (2026-12-06):
 la sala es DUEÑA de sus reservas (reservas como hijas del agregado `Room`), para que el no solape sea guarda del
-agregado (2.31) y no una regla de unicidad ni de concurrencia. Las corridas: una por generador, sobre
+agregado (2.31) y no una regla de unicidad ni de concurrencia.
+
+### Inc. 7a — lo que `check` encontró en room-bookings 0.1.0 antes de correr (EN CURSO, 2026-12-06)
+
+El diseño salió 13/13 de `--ready` (keel-registry `fbaea7a`) y ningún generador lo aceptaba. Dos huecos, los dos de
+generalidad, antes de ninguna corrida:
+
+- **G45** (keel-core, los cuatro): la clave de un lote. `CHK-USECASES-IDEM-SCOPE-UNDECIDED` pedía `partitionBy` a una
+  `client-key` en un servicio que distingue llamantes, también en un lote, y los cuatro rechazan `partitionBy` en un lote
+  (D13: se acota por el dueño del trabajo). La puerta empujaba al diseño fuera de lo generable. Arreglo: el aviso no
+  aplica a un lote y `CHK-USECASES-BATCH-KEY-SCOPE` (error) rechaza `partitionBy` y `payload-field` en él, con su
+  mutación y el test de silencio en `design-mutations.test.js` (falsado). El diseño tiene que quitar el `partitionBy` de
+  `importRooms` (`/keel-evolve` en keel-registry).
+- **G46** (los cuatro): el plazo de 2.26 sobre una HIJA (`Booking.lifecycle.deadlines.pending`, `Booking` hija de
+  `Room`). Ninguna fixture lo declaraba. keel-go lo rechazaba con motivo; spring, nest y dotnet lo ACEPTABAN y emitían
+  algo roto: el handler inyecta un repositorio de la hija que no existe, en spring un `throw` seguido de `return` que no
+  compila, y el `save` de la raíz no arma nunca el temporizador (la reserva no caducaría). Decidido con el usuario:
+  soportarlo en los cuatro.
+
+Diseño de G46 (lo neutral en `keel-core/gen/deadlines.js`):
+- **D1.** El temporizador de una hija lleva `entity_id` = el id de la HIJA (uuid, único en el servicio) y el `kind` de
+  siempre (`deadlineKind(<Hija>, <estado>)`). Nada cambia en `keel_timer`.
+- **D2.** Arma el `save` de la RAÍZ, hija a hija: las hijas que ENTRAN en el estado del plazo, nuevas o con otro estado
+  en la base, se arman con `since + after` de la hija, en la misma transacción. Sin desarmar: el handler termina si la
+  hija ya no está en el estado (como la raíz). Referencia ejecutable `childDeadlineArming(previous, saved)` con sus
+  casos.
+- **D3.** El handler carga la RAÍZ por el id de la hija (método del puerto `findBy<Hija>Id`, relacional con su join,
+  documental por el id del subdocumento), busca la hija y despacha `by`. Termina sin efecto si no hay raíz o la hija
+  ya salió del estado, y reprograma si aún no vence.
+- **D4.** El mensaje de `by` lleva exactamente dos ids: `<raíz>Id` y `<hija>Id` (camelCase del nombre de la entidad).
+  Otra forma la rechazan los cuatro con el mismo motivo (frontera neutral `deadlineFrontierErrors`).
+- **D5.** La guarda tardía (`lateAction`) es de la entidad y ya se emite sobre la hija. Se comprueba en las redes, sin
+  darla por supuesta.
+- Redes: un sujeto compartido con el plazo sobre una hija (`child-deadline-designs.js`, derivado de un diseño que ya
+  usa el cronómetro), en el índice de sujetos (las redes de tipos de los cuatro), y los casos DL de una hija en
+  `db-check`/`doc-check` de nest, dotnet y go y en `timer-check` de spring, con un sabotaje `dl-child-no-arm`.
+
+**Para retomar:** G45 hecho. Siguiente: G46, primero lo neutral (D2-D4 con sus casos y la frontera) y el sujeto; después
+spring, nest, dotnet y go, uno tras otro, cada uno con su red. Las corridas: una por generador, sobre
 la misma versión del diseño, registradas como las del inc. 6 y con `audit`.

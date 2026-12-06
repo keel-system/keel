@@ -540,6 +540,19 @@ function checkBatch(layers, error, obligation) {
       );
     }
 
+    // D13: la clave de un lote se acota por el DUEÑO del trabajo, no por campos, y la guarda no es un campo de ningún
+    // elemento. Ningún generador sabe generar otra cosa (batchFrontierErrors), y sin esta regla el diseño salía listo
+    // sin ser generable: el aviso del ámbito de la clave empujaba a declarar partitionBy (corrida room-bookings del
+    // inc. 7 del plan de robustez, 2026-12-06, G45).
+    const batchKey = op.idempotency;
+    if (batchKey && (batchKey.keySource === 'payload-field' || batchKey.partitionBy)) {
+      error('CHK-USECASES-BATCH-KEY-SCOPE',
+        `use-cases: ${operation}.idempotency en un lote: ${batchKey.keySource === 'payload-field' ? 'keySource payload-field' : 'partitionBy'} — ` +
+          'la clave de un lote es la Idempotency-Key (client-key) o la firma del cuerpo (payload-hash), y ya va acotada por el ' +
+          'dueño del trabajo: dos llamantes con la misma clave no se ven. Quita partitionBy y usa client-key o payload-hash'
+      );
+    }
+
     if (batch.atomicity === undefined) {
       obligation('OBL-BATCH-ATOMICITY-UNDECIDED', `use-cases.${operation}.batch`,
         `${where}: sin atomicity — no está decidido si un elemento que falla deshace los demás (all-or-nothing) o solo falla él ` +
@@ -5625,7 +5638,8 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
     // cliente — nada impide que dos elijan la misma. Con payload-hash la clave ya incluye todo el
     // input (la identidad estampada también), y con payload-field la guarda es otra.
     const auth = security?.authentication;
-    if (op.idempotency?.keySource === 'client-key' && !op.idempotency.partitionBy && (auth?.callerIdentity || auth?.scoping)) {
+    // Un lote no: su clave ya va acotada por el dueño del trabajo (D13, CHK-USECASES-BATCH-KEY-SCOPE).
+    if (op.idempotency?.keySource === 'client-key' && !op.idempotency.partitionBy && !op.batch && (auth?.callerIdentity || auth?.scoping)) {
       warnIn(`use-cases.${opName}.idempotency`, 'CHK-USECASES-IDEM-SCOPE-UNDECIDED',
         `use-cases: ${opName}.idempotency: la clave la elige el cliente (client-key) y el servicio distingue llamantes${auth.callerIdentity ? ` ('${auth.callerIdentity.field}')` : ''}, pero no se dice si la clave es GLOBAL o por llamante — sin partitionBy es global: dos llamantes con la misma clave se ven. Declara idempotency.partitionBy (p. ej. [${auth.callerIdentity?.field ?? '<campo>'}]) o acepta que sea global`
       );
