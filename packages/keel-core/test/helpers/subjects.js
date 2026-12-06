@@ -10,6 +10,7 @@
 // igual: sus diseños son sujetos, generados en vez de escritos a mano.
 
 import { AGENT_SEARCH_DESIGNS } from './agent-search-designs.js';
+import { CHILD_DEADLINE_DESIGNS } from './child-deadline-designs.js';
 import { BATCH_DESIGNS, BATCH_JOB_DESIGNS, BATCH_KEY_DESIGNS } from './batch-designs.js';
 import { CHILD_CONDITIONAL_DESIGNS } from './child-conditional-designs.js';
 import { CONDITIONAL_WRITE_DESIGNS } from './conditional-write-designs.js';
@@ -30,6 +31,7 @@ import { SHAPE_MATRIX_DESIGNS } from './shape-matrix.js';
 /** Las listas del índice, por el nombre con que se exportan (lo que lee `subjects.test.js`). */
 export const SUBJECT_LISTS = Object.freeze({
   AGENT_SEARCH_DESIGNS,
+  CHILD_DEADLINE_DESIGNS,
   BATCH_DESIGNS,
   BATCH_JOB_DESIGNS,
   BATCH_KEY_DESIGNS,

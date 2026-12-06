@@ -402,6 +402,24 @@ Diseño de G46 (lo neutral en `keel-core/gen/deadlines.js`):
   usa el cronómetro), en el índice de sujetos (las redes de tipos de los cuatro), y los casos DL de una hija en
   `db-check`/`doc-check` de nest, dotnet y go y en `timer-check` de spring, con un sabotaje `dl-child-no-arm`.
 
-**Para retomar:** G45 hecho. Siguiente: G46, primero lo neutral (D2-D4 con sus casos y la frontera) y el sujeto; después
-spring, nest, dotnet y go, uno tras otro, cada uno con su red. Las corridas: una por generador, sobre
+Estado de G46:
+- **keel-core** (hecho): `deadlineOwner`, `childDeadlineArming` (CA-1 a CA-5, falsada), `childDeadlineMessage`,
+  `rootByChildFinder`, `childIdDocumentPath` (en `internal-unique.js`: desde `deadlines.js` cerraba un ciclo de imports con
+  `timer-store.js` → `document.js`), `childDeadlineFrontierErrors` (lee las CAPAS, sin modelo) y la nota del handler de
+  `by`, que dice cargar la raíz por `<raíz>Id`. Sujetos `inbox-child-deadline` y `-mongo` (verification-codes con el
+  código dentro de un buzón) en el índice.
+- **keel-spring** (hecho): el armado en el save de la raíz (las dos ramas), el handler de la hija, `findBy<Hija>Id` en
+  puerto, JPA (join) y Mongo (`codes._id`), la frontera, y de paso un tercer defecto: la operación `by` que solo
+  transiciona una hija (`expireCode`, `void`) se quedaba SIN el puerto de la raíz inyectado (`services.js` ahora cae a la
+  raíz de sus `transitions`). Red: `test/child-deadline.test.js` (falsado), `compile-check` de los dos sujetos y
+  `timer-check inbox-child-deadline[-mongo]` con DLC-1 a DLC-3 en verde en PostgreSQL, MySQL y MongoDB, y
+  `dl-child-no-arm`/`dl-child-finder` cayendo en exactamente su caso en las dos ramas.
+- **nest, dotnet, go** (pendiente): los sujetos están en su `SUBJECT_EXCLUSIONS` con el motivo; cada uno lo retira al
+  generarlo con su red (`db-check`/`doc-check` con las sondas DLC y los dos sabotajes). keel-go tiene además que cambiar su
+  frontera propia (`deadlineErrors`) por la neutral para la hija.
+
+**Para retomar:** G45 y G46 en keel-core y keel-spring hechos. Siguiente: G46 en keel-nest (`src/scaffold/timer.js`
+`adapterArming`/`deadlineHandlerFile`, `repositories.js`/`document-repositories.js`, `services.js`), luego dotnet y go;
+después, que room-bookings quite el `partitionBy` de `importRooms` (`/keel-evolve` en keel-registry) y las cuatro
+corridas. Las corridas: una por generador, sobre
 la misma versión del diseño, registradas como las del inc. 6 y con `audit`.

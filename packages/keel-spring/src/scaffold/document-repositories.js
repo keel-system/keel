@@ -23,6 +23,7 @@ import {
   occupantFinders,
   uniqueFieldFinders,
   internalUniqueFinders,
+  childDeadlineFinders,
   credentialFinders,
   naturalKeyBatchFinder,
   collectInternalEntities,
@@ -94,6 +95,13 @@ function renderMongoRepository(model, entity) {
     imports.add('java.util.Optional');
     for (const param of unique.params) for (const name of param.imports) imports.add(name);
     methods += `\n\n    Optional<${entity.name}Document> ${lifecycle.liveFinder(entity, unique.store.name)}(${unique.store.signature});`;
+  }
+  for (const child of childDeadlineFinders(model, entity)) {
+    imports.add('java.util.Optional');
+    imports.add('org.springframework.data.mongodb.repository.Query');
+    // La ruta del id de la hija dentro del documento de la raíz (keel-core, childIdDocumentPath).
+    methods += `\n\n    @Query("{ '${child.documentPath}': ?0 }")
+    Optional<${entity.name}Document> ${child.name}(${child.javaType} ${child.param});`;
   }
   for (const exists of internalUniqueFinders(model, entity)) {
     imports.add('org.springframework.data.mongodb.repository.Query');
@@ -195,6 +203,13 @@ function renderAdapter(model, entity, paginated, batchLookup, listed = paginated
     methods.push(`    @Override
     public Optional<${entity.name}> ${unique.name}(${unique.signature}) {
         return ${repoField}.${lifecycle.liveFinder(entity, unique.store.name)}(${unique.store.args}).map(this::toDomain);
+    }`);
+  }
+  for (const child of childDeadlineFinders(model, entity)) {
+    imports.add('java.util.Optional');
+    methods.push(`    @Override
+    public Optional<${entity.name}> ${child.name}(${child.javaType} ${child.param}) {
+        return ${repoField}.${child.name}(${child.param}).map(this::toDomain);
     }`);
   }
   for (const exists of internalUniqueFinders(model, entity)) {
@@ -301,15 +316,23 @@ function renderAdapter(model, entity, paginated, batchLookup, listed = paginated
   // El armado del plazo (DSL 2.26): el estado que el documento tenía en la base dice si la entidad ENTRA en el estado.
   // Se lee antes de reemplazarlo, dentro de la transacción del caso de uso (MongoTransactionManager).
   const lifecycleField = entity.lifecycle ? capitalize(entity.lifecycle.field) : null;
-  const arming = entity.lifecycle ? adapterArming(model, entity, imports, `previous${lifecycleField}`) : null;
+  // Las hijas con plazo (G46) se leen del documento guardado, que la raíz nueva todavía no tiene.
+  const arming = adapterArming(model, entity, imports, lifecycleField ? `previous${lifecycleField}` : null, (owner) => {
+    imports.add('java.util.List');
+    imports.add('java.util.Optional');
+    return {
+      expr: `Optional.ofNullable(entity.${id.getter}()).flatMap(${repoField}::findById).map(${entity.name}Document::get${capitalize(owner.relation.name)}).orElse(List.of())`,
+      type: 'var'
+    };
+  });
   if (arming) {
-    imports.add(`${subPackage(model, 'domain.enums')}.${entity.lifecycle.enumType}`);
+    if (entity.lifecycle) imports.add(`${subPackage(model, 'domain.enums')}.${entity.lifecycle.enumType}`);
     imports.add('org.springframework.transaction.annotation.Transactional');
   }
   const previousRead = arming
-    ? `        ${entity.lifecycle.enumType} previous${lifecycleField} = entity.${id.getter}() == null ? null
+    ? `${lifecycleField ? `        ${entity.lifecycle.enumType} previous${lifecycleField} = entity.${id.getter}() == null ? null
                 : ${repoField}.findById(entity.${id.getter}()).map(${entity.name}Document::get${lifecycleField}).orElse(null);
-${arming.before}\n`
+` : ''}${arming.before}\n`
     : '';
   const saveBody = `${saveGuardLine(entity)}${emitsEvents || arming
     ? `${previousRead}        ${documentExpr}${entity.name} saved = toDomain(${savedExpr});

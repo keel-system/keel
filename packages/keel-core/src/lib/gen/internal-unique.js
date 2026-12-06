@@ -45,7 +45,7 @@ export function internalUniqueKeys(model, root) {
 
 // La ruta del campo de una hija dentro del documento de su raíz, bajando por los subdocumentos y arrays de hijas. Mongo
 // la recorre también a través de los arrays: `{ "refunds.refund_request_id": v }` casa con cualquier elemento.
-function documentPathOf(model, root, child, memberName) {
+export function documentPathOf(model, root, child, memberName) {
   const walk = (entity, prefix, visited) => {
     for (const entry of documentShape(model, entity)) {
       const target = entry.element?.entity ?? entry.entity;
@@ -63,4 +63,12 @@ function documentPathOf(model, root, child, memberName) {
     return null;
   };
   return walk(root, [], new Set([root.name]));
+}
+
+/**
+ * El plazo sobre una hija (G46, `deadlines.js`): la ruta del id de la hija dentro del documento de su raíz (`codes._id`): la consulta documental de `findBy<Hija>Id`.
+ * Mongo la recorre a través del array de hijas.
+ */
+export function childIdDocumentPath(model, owner) {
+  return documentPathOf(model, owner.root, owner.child, owner.child.idField?.name ?? 'id');
 }

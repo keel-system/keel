@@ -11,6 +11,8 @@
 //   npm run timer-check --workspace packages/keel-spring
 //
 // Con una fixture documental (`verification-codes-mongo`) el motor sale del diseño: MongoDB, la otra rama entera.
+// Con un SUJETO compartido con el plazo sobre una hija (`inbox-child-deadline`, `inbox-child-deadline-mongo`; G46) la
+// sonda es la de la hija (src/lib/child-timer-probes.js): DLC-1 a DLC-3, con `--sabotage=dl-child-no-arm|dl-child-finder`.
 // `--sabotage=<id>` rompe a propósito UNA pieza del Java generado (SABOTAGES) y el veredicto se invierte: verde si caen
 // exactamente sus casos. Necesita podman o docker, y JDK.
 
@@ -26,6 +28,8 @@ import { scaffoldService } from '../src/scaffold/index.js';
 import { databaseHealthProbe } from '../src/lib/stack-catalog.js';
 import { CLASS_NAME, PACKAGE_LEAF, timerProbePatches, timerTestClass } from '../src/lib/timer-probes.js';
 import { conexionPerezosa } from '../src/lib/claim-probes.js';
+import { CHILD_CLASS_NAME, childSabotages, childTimerProbePatches, childTimerSubject, childTimerTestClass, constructorParams } from '../src/lib/child-timer-probes.js';
+import { SHARED_SUBJECTS } from '../../keel-core/test/helpers/subjects.js';
 import YAML from 'yaml';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -111,8 +115,27 @@ function patchFile(projectDir, basename, find, replace) {
   fs.writeFileSync(file, after, 'utf8');
 }
 
+// La clase de la sonda: la de la raíz, o la de la hija con un sujeto del plazo sobre una hija (G46).
+let probeClass = CLASS_NAME;
+
+/** La fixture, o el sujeto compartido derivado de una (keel-core/test/helpers/subjects.js). */
+function loadDesign() {
+  if (fs.existsSync(path.join(fixturesDir, fixture))) return loadService(path.join(fixturesDir, fixture));
+  const subject = SHARED_SUBJECTS.find((candidate) => candidate.name === fixture);
+  if (!subject) throw new Error(`'${fixture}' no es una fixture ni un sujeto compartido`);
+  const service = loadService(path.join(fixturesDir, subject.from));
+  subject.mutate(service.layers);
+  return service;
+}
+
+function sourceOf(projectDir, basename) {
+  const file = walk(path.join(projectDir, 'src/main/java')).find((candidate) => path.basename(candidate) === basename);
+  if (!file) throw new Error(`timer-check: no encuentro ${basename} en el proyecto generado`);
+  return fs.readFileSync(file, 'utf8');
+}
+
 function prepare() {
-  const service = loadService(path.join(fixturesDir, fixture));
+  const service = loadDesign();
   if (service.errors.length > 0) throw new Error(`la fixture '${fixture}' no carga: ${service.errors.join(' | ')}`);
   const document = (service.layers.persistence?.default?.model ?? 'relational') === 'document';
   const engine = document ? 'mongodb' : database;
@@ -124,10 +147,25 @@ function prepare() {
   const projectName = fs.readdirSync(path.join(workspace, 'services'), { withFileTypes: true }).find((entry) => entry.isDirectory()).name;
   const projectDir = path.join(workspace, 'services', projectName);
 
-  for (const patch of timerProbePatches(model)) patchFile(projectDir, patch.file, patch.find, patch.replace);
+  const child = (() => {
+    try {
+      return childTimerSubject(model);
+    } catch {
+      return null;
+    }
+  })();
+  if (child) probeClass = CHILD_CLASS_NAME;
+  const patches = child ? childTimerProbePatches(model) : timerProbePatches(model);
+  for (const patch of patches) patchFile(projectDir, patch.file, patch.find, patch.replace);
 
   let expected = null;
-  if (sabotage) {
+  if (sabotage && child) {
+    const spec = childSabotages(model)[sabotage];
+    if (!spec) throw new Error(`sabotaje desconocido para la hija: ${sabotage} (hay ${Object.keys(childSabotages(model)).join(', ')})`);
+    const branch = spec[document ? 'document' : 'relational'] ?? spec;
+    patchFile(projectDir, branch.file, branch.find, branch.replace);
+    expected = spec.breaks;
+  } else if (sabotage) {
     const spec = SABOTAGES[sabotage];
     if (!spec) throw new Error(`sabotaje desconocido: ${sabotage} (hay ${Object.keys(SABOTAGES).join(', ')})`);
     const branch = spec[document ? 'document' : 'relational'] ?? (spec.file ? spec : null);
@@ -148,9 +186,18 @@ function prepare() {
   const properties = document
     ? ['"spring.autoconfigure.exclude=de.flapdoodle.embed.mongo.spring.autoconfigure.EmbeddedMongoAutoConfiguration"']
     : conexionPerezosa(db?.spring?.datasource ?? {});
-  const testFile = path.join(projectDir, 'src/test/java', ...model.service.basePackage.split('.'), ...PACKAGE_LEAF.split('.'), `${CLASS_NAME}.java`);
+  const testFile = path.join(projectDir, 'src/test/java', ...model.service.basePackage.split('.'), ...PACKAGE_LEAF.split('.'), `${probeClass}.java`);
   fs.mkdirSync(path.dirname(testFile), { recursive: true });
-  fs.writeFileSync(testFile, timerTestClass(model, { properties }), 'utf8');
+  const content = child
+    ? childTimerTestClass(model, {
+        properties,
+        constructors: {
+          root: constructorParams(sourceOf(projectDir, `${child.owner.root.name}.java`), child.owner.root.name),
+          child: constructorParams(sourceOf(projectDir, `${child.entity.name}.java`), child.entity.name)
+        }
+      })
+    : timerTestClass(model, { properties });
+  fs.writeFileSync(testFile, content, 'utf8');
 
   const probe = databaseHealthProbe(engine, model.service.name.replaceAll('-', '_'));
   if (!probe) throw new Error(`el motor '${engine}' no declara sondeo en el catálogo`);
@@ -169,7 +216,7 @@ function waitForDatabase(runtime, container, probe) {
 function readResults(projectDir) {
   const dir = path.join(projectDir, 'build/test-results/test');
   if (!fs.existsSync(dir)) return [];
-  const file = fs.readdirSync(dir).find((name) => name.includes(CLASS_NAME) && name.endsWith('.xml'));
+  const file = fs.readdirSync(dir).find((name) => name.includes(`.${probeClass}.`) && name.endsWith('.xml'));
   if (!file) return [];
   const xml = fs.readFileSync(path.join(dir, file), 'utf8');
   const cases = [];
@@ -214,7 +261,7 @@ try {
   if (!waitForDatabase(runtimeInfo.runtime, container, probe)) {
     console.error('El motor no aceptó conexiones a tiempo.');
   } else {
-    const gradle = run('sh', ['gradlew', 'test', '--tests', `*${CLASS_NAME}`, '--console=plain', '--no-daemon'], { cwd: projectDir });
+    const gradle = run('sh', ['gradlew', 'test', '--tests', `*${probeClass}`, '--console=plain', '--no-daemon'], { cwd: projectDir });
     const cases = readResults(projectDir);
     if (cases.length === 0) {
       console.error('La suite no llegó a ejecutarse. Salida de Gradle:');

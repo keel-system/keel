@@ -107,13 +107,25 @@ export function deadlineHandlerNote(model, operation) {
   const found = deadlineOf(model, operation);
   if (!found) return null;
   const { entity, deadline } = found;
+  const owner = deadlineOwner(model, entity);
+  const child = owner?.child
+    ? (() => {
+        const { rootField, childField } = childDeadlineMessage(owner);
+        return (
+          ` ${entity.name} es una hija de ${owner.root.name}: el mensaje trae ${rootField} y ${childField}. Carga el agregado ` +
+          `por ${rootField}, aplica la transición sobre la hija ${childField} y guarda la raíz: es el save de ${owner.root.name} el ` +
+          'que escribe la hija.'
+        );
+      })()
+    : '';
   return (
     `La despacha el cronómetro del servicio, una vez por cada ${entity.name} cuyo plazo en '${deadline.stateName}' venció ` +
     `(desde ${deadline.since}). El cronómetro ya revalidó con la hora de la base que la entidad sigue en '${deadline.stateName}' ` +
     `y que el plazo venció: aplica la transición ${deadline.stateName} → ${deadline.toName} y lo que el diseño pida al caducar, ` +
     'sin volver a comprobar el plazo con la hora de este proceso. Si la entidad ya no está en ese estado (otra réplica o un ' +
     'cliente se adelantaron), la transición la rechaza el lifecycle y no es un error: no hay nada que caducar. Puede llegar ' +
-    'más de una vez (el cronómetro es al menos una vez); la transición condicional hace que el efecto ocurra una sola.'
+    'más de una vez (el cronómetro es al menos una vez); la transición condicional hace que el efecto ocurra una sola.' +
+    child
   );
 }
 
@@ -208,27 +220,32 @@ export const CHILD_ARMING_CASES = Object.freeze([
 
 /**
  * Lo que ningún generador genera de un plazo sobre una hija, con el mismo mensaje en los cuatro (D4): un nieto, o un
- * `by` cuyo input no son exactamente `<raíz>Id` y `<hija>Id` como uuid. El input se lee de las capas: el modelo no lo
- * guarda en forma neutral (cada generador tiene su mensaje).
+ * `by` cuyo input no son exactamente `<raíz>Id` y `<hija>Id` como uuid. Lee solo las CAPAS (`domain.aggregates` y las
+ * relaciones de la raíz), para que las cuatro fronteras la apliquen sin construir un modelo.
  */
-export function childDeadlineFrontierErrors(model, layers, generator) {
+export function childDeadlineFrontierErrors(layers, generator) {
   const errors = [];
-  for (const entry of modelDeadlines(model)) {
-    if (entry.entity.isAggregateRoot) continue;
-    const where = `domain: ${entry.entity.name}.lifecycle.deadlines.${entry.deadline.stateName}`;
-    const owner = deadlineOwner(model, entry.entity);
-    if (!owner) {
+  const domain = layers.domain ?? {};
+  for (const { entityName, state, deadline } of declaredDeadlines(layers)) {
+    const aggregate = Object.values(domain.aggregates ?? {}).find((candidate) => (candidate?.entities ?? []).includes(entityName));
+    if (!aggregate) continue; // raíz de su agregado
+    const where = `domain: ${entityName}.lifecycle.deadlines.${state}`;
+    const rootName = aggregate.root;
+    const relation = Object.values(domain.entities?.[rootName]?.relations ?? {}).find(
+      (rel) => rel?.entity === entityName && rel.cardinality === 'one-to-many'
+    );
+    if (!relation) {
       errors.push(
         `${where} (plazo de negocio sobre una entidad interna, DSL 2.26): ${generator} lo arma en el save de la raíz y solo ` +
-          `para una hija DIRECTA de la raíz por una relación uno a muchos; ${entry.entity.name} no lo es. Lleva el plazo a ` +
+          `para una hija DIRECTA de la raíz por una relación uno a muchos; ${entityName} no lo es. Lleva el plazo a ` +
           'la raíz o a una hija directa.'
       );
       continue;
     }
-    const byName = entry.deadline.by;
+    const byName = deadline?.by;
     const by = layers['use-cases']?.operations?.[byName];
     if (!by) continue;
-    const { rootField, childField } = childDeadlineMessage(owner);
+    const { rootField, childField } = childDeadlineMessage({ root: { name: rootName }, child: { name: entityName } });
     const fields = Object.entries((typeof by.input === 'object' ? by.input?.fields : null) ?? {});
     const names = fields.map(([name]) => name).sort();
     const uuids = fields.every(([, spec]) => spec?.type === 'uuid');

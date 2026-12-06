@@ -31,7 +31,6 @@ const room = {
 };
 const booking = { name: 'Booking', isAggregateRoot: false, rootEntity: 'Room', relations: [], lifecycle: { deadlines: [deadline] } };
 const model = { entities: [room, booking], services: [] };
-const layersWith = (fields) => ({ 'use-cases': { operations: { expireBooking: { input: { fields } } } } });
 const uuid = { type: 'uuid', required: true };
 
 test('la hija directa: su raíz, la relación, el mensaje y el método del puerto', () => {
@@ -43,17 +42,30 @@ test('la hija directa: su raíz, la relación, el mensaje y el método del puert
   assert.deepEqual(deadlineOwner(model, room), { root: room, child: null, relation: null });
 });
 
+// Las capas de room-bookings, reducidas a lo que lee la frontera.
+const designLayers = ({ fields, grandchild = false }) => ({
+  domain: {
+    entities: {
+      Room: { relations: { bookings: { entity: 'Booking', cardinality: 'one-to-many' } } },
+      Booking: grandchild
+        ? { relations: { seats: { entity: 'Seat', cardinality: 'one-to-many' } } }
+        : { lifecycle: { deadlines: { pending: { by: 'expireBooking' } } } },
+      ...(grandchild ? { Seat: { lifecycle: { deadlines: { pending: { by: 'expireBooking' } } } } } : {})
+    },
+    aggregates: { Room: { root: 'Room', entities: grandchild ? ['Booking', 'Seat'] : ['Booking'] } }
+  },
+  'use-cases': { operations: { expireBooking: { input: { fields } } } }
+});
+
 test('la frontera: el mensaje de by son exactamente los dos ids, uuid', () => {
-  assert.deepEqual(childDeadlineFrontierErrors(model, layersWith({ roomId: uuid, bookingId: uuid }), 'keel-x'), []);
+  assert.deepEqual(childDeadlineFrontierErrors(designLayers({ fields: { roomId: uuid, bookingId: uuid } }), 'keel-x'), []);
   for (const fields of [{ bookingId: uuid }, { roomId: uuid, bookingId: uuid, reason: { type: 'string' } }, { roomId: uuid, bookingId: { type: 'string' } }]) {
-    const [error] = childDeadlineFrontierErrors(model, layersWith(fields), 'keel-x');
+    const [error] = childDeadlineFrontierErrors(designLayers({ fields }), 'keel-x');
     assert.match(error, /exactamente roomId y bookingId, los dos uuid/);
   }
 });
 
 test('la frontera: un nieto no se genera', () => {
-  const seat = { name: 'Seat', isAggregateRoot: false, rootEntity: 'Room', relations: [], lifecycle: { deadlines: [deadline] } };
-  const grandchild = { entities: [room, { ...booking, lifecycle: null, relations: [{ entity: 'Seat', internal: true, cardinality: 'one-to-many' }] }, seat], services: [] };
-  const [error] = childDeadlineFrontierErrors(grandchild, layersWith({ roomId: uuid, seatId: uuid }), 'keel-x');
+  const [error] = childDeadlineFrontierErrors(designLayers({ fields: { roomId: uuid, seatId: uuid }, grandchild: true }), 'keel-x');
   assert.match(error, /hija DIRECTA de la raíz/);
 });

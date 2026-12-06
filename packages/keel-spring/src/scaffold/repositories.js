@@ -24,7 +24,8 @@ import { isScopedRoot, readScopeJpaMethods, readScopePortMethods } from './read-
 import { listsUnscoped } from '@keel-system/keel-core/gen/features';
 import { partialUniqueIndexes } from './persistence-members.js';
 import { collectInternalEntities, keyShadow, naturalKeyBatchReason, naturalKeyIsIdentity, uniqueFields } from '@keel-system/keel-core/gen/relational';
-import { internalUniqueKeys } from '@keel-system/keel-core/gen/internal-unique';
+import { childIdDocumentPath, internalUniqueKeys } from '@keel-system/keel-core/gen/internal-unique';
+import { deadlineOwner, modelDeadlines, rootByChildFinder } from '@keel-system/keel-core/gen/deadlines';
 import { childReliefs, childReliefNote } from '@keel-system/keel-core/gen';
 import * as lifecycle from './data-lifecycle.js';
 import * as history from './history.js';
@@ -297,6 +298,28 @@ export function internalUniqueFinders(model, entity) {
     .filter((finder) => !taken.has(finder.name));
 }
 
+/**
+ * `findBy<Hija>Id` en el puerto de una raíz con hijas que tienen un plazo (DSL 2.26 sobre una hija, G46): el handler del
+ * cronómetro solo tiene el id de la HIJA (es el `entity_id` de su temporizador) y carga la raíz por él (keel-core,
+ * `deadlines.js`, D3). Uno por hija, aunque declare varios plazos.
+ */
+export function childDeadlineFinders(model, entity) {
+  if (!entity.isAggregateRoot) return [];
+  const seen = new Set();
+  return modelDeadlines(model)
+    .map(({ entity: owned }) => deadlineOwner(model, owned))
+    .filter((owner) => owner?.child && owner.root.name === entity.name && !seen.has(owner.child.name) && seen.add(owner.child.name))
+    .map((owner) => ({
+      owner,
+      name: rootByChildFinder(owner),
+      param: `${owner.child.name.charAt(0).toLowerCase()}${owner.child.name.slice(1)}Id`,
+      javaType: owner.child.idField?.javaType ?? 'UUID',
+      childId: owner.child.idField?.name ?? 'id',
+      relation: owner.relation.name,
+      documentPath: childIdDocumentPath(model, owner)
+    }));
+}
+
 export function naturalKeyFinder(model, entity) {
   // Una clave que es la identidad no da finder propio: ya está `findById` en el puerto.
   if (naturalKeyIsIdentity(entity)) return null;
@@ -405,6 +428,14 @@ export function renderPort(model, entity, paginated, batchLookup) {
      * efecto que la transacción no deshace. La carrera la sigue arbitrando la constraint.
      */
     Optional<${entity.name}> ${unique.name}(${unique.signature});`);
+  }
+  for (const child of childDeadlineFinders(model, entity)) {
+    imports.add('java.util.Optional');
+    methods.push(`    /**
+     * El ${entity.name} que contiene el ${child.owner.child.name} con este id: lo usa el cronómetro, que solo tiene el id
+     * de la hija para despachar su plazo.
+     */
+    Optional<${entity.name}> ${child.name}(${child.javaType} ${child.param});`);
   }
   for (const exists of internalUniqueFinders(model, entity)) {
     for (const name of exists.imports) imports.add(name);
@@ -533,6 +564,14 @@ function renderJpaRepository(model, entity) {
     imports.add('java.util.Optional');
     for (const param of unique.params) for (const name of param.imports) imports.add(name);
     methods += `\n\n${graph}    Optional<${entity.name}Jpa> ${lifecycle.liveFinder(entity, unique.store.name)}(${unique.store.signature});`;
+  }
+  for (const child of childDeadlineFinders(model, entity)) {
+    imports.add('java.util.Optional');
+    imports.add('org.springframework.data.jpa.repository.Query');
+    imports.add('org.springframework.data.repository.query.Param');
+    // Por la colección de la raíz, con el mismo grafo que findById: el handler del plazo lee la hija de la raíz cargada.
+    methods += `\n\n${graph}    @Query("select r from ${entity.name}Jpa r join r.${child.relation} c where c.${child.childId} = :${child.param}")
+    Optional<${entity.name}Jpa> ${child.name}(@Param("${child.param}") ${child.javaType} ${child.param});`;
   }
   for (const exists of internalUniqueFinders(model, entity)) {
     imports.add('org.springframework.data.jpa.repository.Query');
@@ -703,6 +742,13 @@ function renderAdapter(model, entity, paginated, batchLookup, listed = paginated
         return ${jpaField}.${lifecycle.liveFinder(entity, unique.store.name)}(${unique.store.args}).map(this::toDomain);
     }`);
   }
+  for (const child of childDeadlineFinders(model, entity)) {
+    imports.add('java.util.Optional');
+    methods.push(`    @Override
+    public Optional<${entity.name}> ${child.name}(${child.javaType} ${child.param}) {
+        return ${jpaField}.${child.name}(${child.param}).map(this::toDomain);
+    }`);
+  }
   for (const exists of internalUniqueFinders(model, entity)) {
     for (const name of exists.imports) imports.add(name);
     if (exists.shadow) imports.add(textFoldImport(model));
@@ -779,7 +825,11 @@ function renderAdapter(model, entity, paginated, batchLookup, listed = paginated
   // concurrencia ninguna. Cargarla también es lo que permite reconciliar las
   // colecciones hijas por identidad en vez de recrearlas (ver applyToJpa).
   // El armado del plazo (DSL 2.26): el estado que la fila tenía ANTES de volcar el agregado dice si ENTRA en el estado.
-  const arming = entity.lifecycle ? adapterArming(model, entity, imports, `jpa.get${capitalize(entity.lifecycle.field)}()`) : null;
+  // Las hijas con plazo (G46) se leen de la colección de la fila GESTIONADA, antes de volcar el agregado encima.
+  const arming = adapterArming(model, entity, imports, entity.lifecycle ? `jpa.get${capitalize(entity.lifecycle.field)}()` : null, (owner) => ({
+    expr: `jpa.get${capitalize(owner.relation.name)}()`,
+    type: 'var'
+  }));
   // Cuando el save abre SU transacción (una operación despachada sin transacción), la fila se acaba de leer fresca y
   // Hibernate compara con ESA versión, no con la que trae el dominio (la aplicación no puede tocar el @Version de una
   // entidad gestionada): una escritura confirmada entre la lectura del handler y este guardado se pisaría sin conflicto.

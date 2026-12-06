@@ -481,10 +481,14 @@ function renderHandler(model, service, operation) {
   // La raíz que restaura o borra una operación del ciclo de vida (DSL 2.28) cuenta como la suya aunque su payload no la
   // nombre (`restoreMyCard`): sin el puerto inyectado, la nota diría a qué llamar sin poder hacerlo.
   const lifecycleRoot = operation.restores ?? deletedRootOf(model, operation)?.name;
-  const repositoryEntity = model.entities.find(
-    (entity) =>
-      entity.name === (targetEntity?.rootEntity ?? service.entity ?? lifecycleRoot) && entity.persisted && entity.isAggregateRoot
-  );
+  // Y la raíz de la entidad que mueven sus `transitions`: una operación que solo transiciona una HIJA (la `by` de un plazo
+  // sobre una hija, G46: `expireCode` con `void` de salida) se agrupa por su nombre y se quedaba sin puerto con el que
+  // cargar el agregado.
+  const transitionRoot = model.entities.find((entity) => entity.name === operation.transitions?.[0]?.entity)?.rootEntity;
+  const candidates = [targetEntity?.rootEntity ?? service.entity ?? lifecycleRoot, transitionRoot];
+  const repositoryEntity = candidates
+    .map((name) => model.entities.find((entity) => entity.name === name && entity.persisted && entity.isAggregateRoot))
+    .find(Boolean);
   if (repositoryEntity) {
     const port = `${repositoryEntity.name}Repository`;
     imports.add(`${subPackage(model, 'domain.repository')}.${port}`);

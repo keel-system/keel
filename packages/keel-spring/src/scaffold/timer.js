@@ -31,7 +31,16 @@ import { pascalCase } from '../lib/naming.js';
 import { usesCorrelation, correlationImport } from './correlation.js';
 import { messageComponents, messagePackage } from './services.js';
 import { MEDIATOR_PKG } from './mediator.js';
-import { modelDeadlines, usesDeadlines, lateGuards, deadlineOf, CLOCK_PORT } from '@keel-system/keel-core/gen/deadlines';
+import {
+  modelDeadlines,
+  usesDeadlines,
+  lateGuards,
+  deadlineOf,
+  deadlineOwner,
+  childDeadlineMessage,
+  rootByChildFinder,
+  CLOCK_PORT
+} from '@keel-system/keel-core/gen/deadlines';
 import {
   KEEL_TIMER,
   KEEL_TIMER_DOCUMENT,
@@ -250,20 +259,23 @@ export function adapterTimerBeans(model, entity) {
   };
 }
 
-export function adapterArming(model, entity, imports, previous) {
-  const entries = deadlinesOf(model, entity);
-  if (entries.length === 0) return null;
+export function adapterArming(model, entity, imports, previous, previousChildren = null) {
+  const entries = entity.lifecycle ? deadlinesOf(model, entity) : [];
+  const children = childDeadlinesOf(model, entity);
+  if (entries.length === 0 && children.length === 0) return null;
   imports.add(timerImport(model, 'TimerStore'));
   imports.add(timerImport(model, 'TimerKinds'));
   imports.add(deadlinesImport(model));
+  const { before: childBefore, after: childAfter } = childArming(model, children, imports, previousChildren);
+  if (entries.length === 0) return armingParts(model, childBefore, childAfter);
   const { field, enumType } = entity.lifecycle;
   imports.add(`${subPackage(model, 'domain.enums')}.${enumType}`);
   const getter = `get${cap(field)}()`;
   const idGetter = `get${cap(entity.idField.name)}()`;
-  const before = entries
+  const ownBefore = entries
     .map(({ deadline }) => `        boolean entering${cap(deadline.stateName)} = ${previous} != ${enumType}.${deadline.state};`)
     .join('\n');
-  const after = entries
+  const ownAfter = entries
     .map(
       ({ deadline }) => `        // El plazo de '${deadline.stateName}' se ARMA al entrar, en esta misma transacción: si revierte, no queda.
         if (entering${cap(deadline.stateName)} && saved.${getter} == ${enumType}.${deadline.state}) {
@@ -272,6 +284,10 @@ export function adapterArming(model, entity, imports, previous) {
         }`
     )
     .join('\n');
+  return armingParts(model, [ownBefore, childBefore].filter(Boolean).join('\n'), [ownAfter, childAfter].filter(Boolean).join('\n'));
+}
+
+function armingParts(model, before, after) {
   return {
     fields: ['    private final TimerStore timers;', `    private final ${deadlinesClass(model)} deadlines;`],
     params: ['TimerStore timers', `${deadlinesClass(model)} deadlines`],
@@ -279,6 +295,58 @@ export function adapterArming(model, entity, imports, previous) {
     before,
     after
   };
+}
+
+/** Los plazos de las HIJAS de una raíz (G46): `{ entry, owner }`, que arma el save de la raíz. */
+function childDeadlinesOf(model, root) {
+  if (!root.isAggregateRoot) return [];
+  return modelDeadlines(model)
+    .map((entry) => ({ entry, owner: deadlineOwner(model, entry.entity) }))
+    .filter(({ owner }) => owner?.child && owner.root.name === root.name);
+}
+
+/**
+ * El armado de los plazos de las hijas en el save de la raíz (keel-core, `childDeadlineArming`, D2): `before` guarda el
+ * estado que cada hija tenía en la base, por su id; `after` arma las que ENTRAN en el estado del plazo, en esta misma
+ * transacción. `previousChildren(owner)` da `{ setup, expr, type }`: las líneas que leen lo que había, la colección de
+ * esas hijas tal como están guardadas y su tipo (cada una con el getter del id y el del estado).
+ */
+function childArming(model, children, imports, previousChildren) {
+  if (children.length === 0) return { before: '', after: '' };
+  imports.add('java.util.HashMap');
+  imports.add('java.util.Map');
+  imports.add('java.util.UUID');
+  const relations = new Map();
+  for (const { owner } of children) relations.set(owner.relation.name, owner);
+  const before = [...relations.values()]
+    .map((owner) => {
+      const { setup, expr, type } = previousChildren(owner);
+      const { enumType, field } = owner.child.lifecycle;
+      imports.add(`${subPackage(model, 'domain.enums')}.${enumType}`);
+      const map = `previous${cap(owner.relation.name)}`;
+      return `${setup ?? ''}        // El estado que cada ${owner.child.name} tenía en la base: arma su plazo solo la hija que ENTRA en el estado.
+        Map<UUID, ${enumType}> ${map} = new HashMap<>();
+        for (${type} child : ${expr}) {
+            ${map}.put(child.get${cap(owner.child.idField.name)}(), child.get${cap(field)}());
+        }`;
+    })
+    .join('\n');
+  const after = children
+    .map(({ entry: { entity: child, deadline }, owner }) => {
+      imports.add(`${subPackage(model, 'domain.entity')}.${child.name}`);
+      const { enumType, field } = child.lifecycle;
+      const id = `get${cap(child.idField.name)}()`;
+      const map = `previous${cap(owner.relation.name)}`;
+      return `        // El plazo de ${child.name} en '${deadline.stateName}' se ARMA por hija al entrar, en esta misma transacción.
+        for (${child.name} child : saved.get${cap(owner.relation.name)}()) {
+            if (child.get${cap(field)}() == ${enumType}.${deadline.state} && ${map}.get(child.${id}) != ${enumType}.${deadline.state}) {
+                timers.arm(TimerKinds.${kindConstant(child.name, deadline.stateName)}, child.${id},
+                        child.get${cap(deadline.since)}().plus(deadlines.${deadlineComponent(child.name, deadline.stateName)}()));
+            }
+        }`;
+    })
+    .join('\n');
+  return { before, after };
 }
 
 // ─── Lo que emite build ──────────────────────────────────────────────────────
@@ -1622,7 +1690,10 @@ function findOperation(model, name) {
   return (model.services ?? []).flatMap((service) => service.operations ?? []).find((operation) => operation.name === name);
 }
 
-function deadlineHandler(model, { entity, deadline }) {
+function deadlineHandler(model, entry) {
+  const owner = deadlineOwner(model, entry.entity);
+  if (owner?.child) return childDeadlineHandler(model, entry, owner);
+  const { entity, deadline } = entry;
   const className = deadlineHandlerClass(entity.name, deadline.stateName);
   const operation = findOperation(model, deadline.by);
   const { field, enumType } = entity.lifecycle;
@@ -1686,6 +1757,87 @@ public class ${className} implements TimerHandler {
             return TimerOutcome.finished();
         }
         Instant due = found.get().get${cap(deadline.since)}().plus(deadlines.${deadlineComponent(entity.name, deadline.stateName)}());
+        if (due.isAfter(dbNow)) {
+            return TimerOutcome.rescheduleAt(due);
+        }
+        ${dispatch}
+        return TimerOutcome.finished();
+    }
+}`;
+  return { path: javaPath(model, TIMER_PKG, className), content: javaFile(subPackage(model, TIMER_PKG), imports, body) };
+}
+
+/**
+ * El handler del plazo de una HIJA (G46, keel-core `deadlines.js` D3-D4): el temporizador lleva el id de la hija, así que
+ * carga la RAÍZ con `findBy<Hija>Id`, busca la hija en ella y despacha \`by\` con los dos ids. Revalida como el de la raíz.
+ */
+function childDeadlineHandler(model, { entity: child, deadline }, owner) {
+  const root = owner.root;
+  const className = deadlineHandlerClass(child.name, deadline.stateName);
+  const operation = findOperation(model, deadline.by);
+  const { field, enumType } = child.lifecycle;
+  const { rootField, childField } = childDeadlineMessage(owner);
+  const components = messageComponents(model, operation).filter((component) => !component.entryGate);
+  const value = { [rootField]: `container.get().get${cap(root.idField.name)}()`, [childField]: 'timer.entityId()' };
+  // La frontera neutral (childDeadlineFrontierErrors) garantiza que el mensaje son exactamente esos dos ids.
+  const message = `new ${operation.messageClass}(${components.map((component) => value[component.name]).join(', ')})`;
+  const correlated = usesCorrelation(model);
+  const imports = [
+    'java.time.Instant',
+    'java.util.Optional',
+    'org.springframework.stereotype.Component',
+    `${subPackage(model, MEDIATOR_PKG)}.UseCaseMediator`,
+    `${subPackage(model, messagePackage(operation))}.${operation.messageClass}`,
+    `${subPackage(model, 'domain.repository')}.${root.name}Repository`,
+    `${subPackage(model, 'domain.aggregate')}.${root.name}`,
+    `${subPackage(model, 'domain.entity')}.${child.name}`,
+    `${subPackage(model, 'domain.enums')}.${enumType}`,
+    deadlinesImport(model),
+    correlated ? correlationImport(model) : null,
+    correlated ? 'java.util.UUID' : null
+  ];
+  const dispatch = correlated
+    ? `// Cada disparo es una TRAZA nueva: no la origina ninguna petición, así que aquí nace su correlación.
+        CorrelationContext.runWith(UUID.randomUUID().toString(), () -> mediator.dispatch(${message}));`
+    : `mediator.dispatch(${message});`;
+  const repository = `${decap(root.name)}Repository`;
+  const body = `/**
+ * El plazo de ${child.name} en '${deadline.stateName}' (DSL 2.26, sobre una hija de ${root.name}): vencido ${deadline.since} + el
+ * plazo vigente, la hija pasa a '${deadline.toName}' por ${operation.name}, que despacha este handler con el id de la raíz y el
+ * de la hija.
+ *
+ * <p>El temporizador lleva el id de la HIJA: el handler carga su ${root.name} por él (${rootByChildFinder(owner)}). Antes de
+ * despachar REVALIDA, con la hora de la base y el plazo de AHORA: si la hija ya no existe o ya salió de
+ * '${deadline.stateName}', el temporizador se descarta sin transición (DL-8); si todavía no vence, se rearma (DL-9).
+ */
+@Component
+public class ${className} implements TimerHandler {
+
+    private final ${root.name}Repository ${repository};
+    private final UseCaseMediator mediator;
+    private final ${deadlinesClass(model)} deadlines;
+
+    public ${className}(${root.name}Repository ${repository}, UseCaseMediator mediator, ${deadlinesClass(model)} deadlines) {
+        this.${repository} = ${repository};
+        this.mediator = mediator;
+        this.deadlines = deadlines;
+    }
+
+    @Override
+    public String kind() {
+        return TimerKinds.${kindConstant(child.name, deadline.stateName)};
+    }
+
+    @Override
+    public TimerOutcome handle(ClaimedTimer timer, Instant dbNow) {
+        Optional<${root.name}> container = ${repository}.${rootByChildFinder(owner)}(timer.entityId());
+        Optional<${child.name}> found = container.flatMap(owner -> owner.get${cap(owner.relation.name)}().stream()
+                .filter(candidate -> timer.entityId().equals(candidate.get${cap(child.idField.name)}()))
+                .findFirst());
+        if (found.isEmpty() || found.get().get${cap(field)}() != ${enumType}.${deadline.state}) {
+            return TimerOutcome.finished();
+        }
+        Instant due = found.get().get${cap(deadline.since)}().plus(deadlines.${deadlineComponent(child.name, deadline.stateName)}());
         if (due.isAfter(dbNow)) {
             return TimerOutcome.rescheduleAt(due);
         }

@@ -310,7 +310,12 @@ const BRANCHES_BY_HAND = [
  * sujeto del índice entra en UNCOVERED_BRANCHES, los que no trae a mano con la adaptación por defecto (su nombre como nombre
  * del servicio, que es el namespace raíz). Lo vigila `test/subjects-registered.test.js`.
  */
-export const SUBJECT_EXCLUSIONS = {};
+// G46, temporal: el plazo sobre una HIJA lo genera keel-spring; este generador lo recibe a continuación, en el
+// orden del plan (spring, nest, dotnet, go). Cada exclusión se retira con el arreglo y su red.
+export const SUBJECT_EXCLUSIONS = {
+  'inbox-child-deadline': 'G46 (inc. 7a de PLAN-ROBUSTEZ-GENERADORES.md): el plazo de 2.26 sobre una hija todavía no se genera aquí; keel-spring ya lo genera y lo mide (timer-check). Se retira al generarlo con su red.',
+  'inbox-child-deadline-mongo': 'G46 (inc. 7a de PLAN-ROBUSTEZ-GENERADORES.md): el plazo de 2.26 sobre una hija todavía no se genera aquí; keel-spring ya lo genera y lo mide (timer-check). Se retira al generarlo con su red.'
+};
 
 export const UNCOVERED_BRANCHES = [
   ...BRANCHES_BY_HAND,
