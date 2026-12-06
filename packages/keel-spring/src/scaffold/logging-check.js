@@ -19,7 +19,7 @@
 // Loguear un CAMPO (`command.orderId()`) no casa, que es justo la forma correcta.
 
 import { CONTEXT_EXECUTORS_CLASS } from './concurrency.js';
-import { personalFieldNames } from '@keel-system/keel-core/gen/personal-data';
+import { personalLogNames } from '@keel-system/keel-core/gen/personal-data';
 
 export function generate(model) {
   if (!model.services?.some((service) => service.operations.length > 0)) return [];
@@ -38,7 +38,7 @@ const WHOLE_OBJECT = `${LOG_CALL}[^;]*,[[:space:]]*(command|query|dto|request|pa
  * no es personal también casa, y es preferible al revés. Null si el diseño no marca ninguno.
  */
 export function personalAccessorPattern(model) {
-  const names = personalFieldNames(model);
+  const names = personalLogNames(model);
   if (names.length === 0) return null;
   const accessors = names.flatMap((name) => [name, `get${name[0].toUpperCase()}${name.slice(1)}`]);
   return `${LOG_CALL}[^;]*[.](${accessors.join('|')})[[:space:]]*[(][[:space:]]*[)]`;
@@ -131,7 +131,7 @@ EOF
 scan 'concat' '${CONCAT}' 'concatena dentro del log: usa parámetros {} (o addKeyValue) para que los valores salgan como campos y no se construya la cadena con el nivel apagado'
 scan 'wholeObject' '${WHOLE_OBJECT}' 'loguea un objeto de entrada entero: su toString() lleva al backend de logs los datos de quien llama; loguea solo ids o campos concretos'
 ${personalAccessorPattern(model)
-  ? `# Un dato PERSONAL del diseño (DSL 2.28: ${personalFieldNames(model).join(', ')}): ningún log lo lleva. Loguea el id del agregado.
+  ? `# Un dato PERSONAL del diseño (DSL 2.28: ${personalLogNames(model).join(', ')}): ningún log lo lleva. Loguea el id del agregado.
 scan 'personal' '${personalAccessorPattern(model)}' 'loguea un campo que el diseño marca personal (DSL 2.28): su valor no puede acabar en el backend de logs; loguea el id del agregado'
 `
   : ''}

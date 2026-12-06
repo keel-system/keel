@@ -428,8 +428,9 @@ ${fromGuard}
             }
 ${bodyBlock}${attachmentsBlock}
             javaMailSender.send(mime);
-            log.info("Correo entregado al proveedor: destinatarios={} asunto=\\"{}\\"",
-                    message.to().size(), message.subject());
+            // Nunca el asunto: es texto renderizado con las variables de la plantilla y puede llevar un dato personal (G40).
+            log.info("Correo entregado al proveedor: destinatarios={} mensaje={}",
+                    message.to().size(), message.messageId() == null ? "-" : message.messageId());
         } catch (MailException | MessagingException e) {
             // Se envuelve y se relanza: un envío que falla en silencio es un correo
             // que nadie recibe y del que nadie se entera. Pero se dice A QUIÉN: con

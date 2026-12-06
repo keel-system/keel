@@ -391,7 +391,8 @@ ${resolveFrom}
         errors.map((failure) => failure.response).filter(Boolean).join('; ') || null
       );
     }
-    this.logger.log(\`Correo entregado al proveedor: destinatarios=\${message.to.length} asunto="\${message.subject ?? ''}"\`);
+    // Nunca el asunto: es texto renderizado con las variables de la plantilla y puede llevar un dato personal (G40).
+    this.logger.log(\`Correo entregado al proveedor: destinatarios=\${message.to.length} mensaje=\${message.messageId ?? '-'}\`);
   }
 
   /** El dominio del Message-ID propio: el del despliegue o, sin él, el del remitente. */

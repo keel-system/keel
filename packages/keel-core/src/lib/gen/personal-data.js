@@ -22,6 +22,19 @@ export function personalFieldNames(model) {
   return [...new Set(personalFields(model).flatMap((entry) => entry.fields))].sort();
 }
 
+/**
+ * Lo que la regla `personal` del gate de logs veta (PD-1): los campos personales y, si el servicio envía correo, el
+ * ASUNTO del mensaje (`subject` de MailMessage). El asunto es texto renderizado con las variables de la plantilla, así
+ * que lleva el dato personal sin pasar por el accesor del campo (G40, corrida de control notifications-spring,
+ * 2026-12-05: el adaptador SMTP de los cuatro generadores lo registraba y el gate no lo veía). Sin datos personales en
+ * el diseño, ninguno: el gate no tiene qué proteger.
+ */
+export function personalLogNames(model) {
+  const names = personalFieldNames(model);
+  if (names.length === 0) return names;
+  return model.mail ? [...new Set([...names, 'subject'])].sort() : names;
+}
+
 function keepText(span) {
   if (span.days) return `${span.days} días`;
   if (span.years) return `${span.years} años`;

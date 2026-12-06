@@ -19,7 +19,7 @@
 import { sourceGate } from '@keel-system/keel-core/gen/source-gate';
 import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
 import { GO_GATE } from './idempotency-check.js';
-import { personalFieldNames } from '@keel-system/keel-core/gen/personal-data';
+import { personalLogNames } from '@keel-system/keel-core/gen/personal-data';
 import { goExported } from '../lib/go-projection.js';
 
 /** Dónde busca el gate y cómo son los comentarios de Go: la plataforma del motor neutral. */
@@ -102,7 +102,7 @@ export const LOGGING_RULES = [
  * sobre el campo o el accesor de Go.
  */
 export function personalRule(model) {
-  const names = [...new Set(personalFieldNames(model).map(goExported))];
+  const names = [...new Set(personalLogNames(model).map(goExported))];
   if (names.length === 0) return null;
   return {
     id: 'personal',

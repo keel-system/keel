@@ -18,7 +18,7 @@
 
 import { sourceGate } from '@keel-system/keel-core/gen/source-gate';
 import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
-import { personalFieldNames } from '@keel-system/keel-core/gen/personal-data';
+import { personalLogNames } from '@keel-system/keel-core/gen/personal-data';
 import { csMember } from './render.js';
 
 /** Dónde busca el gate y cómo son los comentarios de C#: la plataforma del motor neutral. */
@@ -76,7 +76,7 @@ export const LOGGING_RULES = [
  * keel-nest, sobre la propiedad de C#.
  */
 export function personalRule(model) {
-  const names = personalFieldNames(model).map(csMember);
+  const names = personalLogNames(model).map(csMember);
   if (names.length === 0) return null;
   return {
     id: 'personal',

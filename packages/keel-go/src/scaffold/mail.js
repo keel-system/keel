@@ -494,7 +494,8 @@ ${body}${attachments}
 		})
 		return &domain.MailDeliveryError{Reason: "El proveedor rechazó a parte de los destinatarios", Accepted: accepted, Rejected: rejected, Detail: strings.Join(responses, "; ")}
 	}
-	s.logger.InfoContext(ctx, "correo entregado al proveedor", "recipients", len(recipients), "subject", message.Subject())
+	// Nunca el asunto: es texto renderizado con las variables de la plantilla y puede llevar un dato personal (G40).
+	s.logger.InfoContext(ctx, "correo entregado al proveedor", "recipients", len(recipients), "messageId", message.MessageID())
 	return nil
 }
 

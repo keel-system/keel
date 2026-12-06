@@ -15,7 +15,7 @@
 // Las reglas son datos (exportadas): el test recorre esta misma lista y la falsa regla a regla, así que una regla
 // nueva no entra sin su caso.
 
-import { personalFieldNames } from '@keel-system/keel-core/gen/personal-data';
+import { personalLogNames } from '@keel-system/keel-core/gen/personal-data';
 
 /** Las herramientas de línea de comandos que build genera: su salida es la consola, a propósito. */
 export const CLI_FILES = ['src/infrastructure/persistence/schema-baseline.ts'];
@@ -64,7 +64,7 @@ export const LOGGING_RULES = [
  * sobre la propiedad de TypeScript en vez del accesor de Java.
  */
 export function personalRule(model) {
-  const names = personalFieldNames(model);
+  const names = personalLogNames(model);
   if (names.length === 0) return null;
   return {
     id: 'personal',

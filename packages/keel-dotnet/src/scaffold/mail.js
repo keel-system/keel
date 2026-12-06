@@ -428,7 +428,8 @@ ${bodyLines}${attachments}
             var accepted = message.To.Concat(message.Cc).Where(address => !client.Rejected.Contains(address, StringComparer.OrdinalIgnoreCase));
             throw new MailDeliveryException("El proveedor rechazó a parte de los destinatarios", null, accepted, client.Rejected, string.Join("; ", client.Responses));
         }
-        LogDelivered(message.To.Count, message.Subject ?? string.Empty);
+        // Nunca el asunto: es texto renderizado con las variables de la plantilla y puede llevar un dato personal (G40).
+        LogDelivered(message.To.Count, message.MessageId ?? "-");
     }
 
     /// <summary>El dominio del Message-ID propio: el del despliegue o, sin él, el del remitente.</summary>
@@ -439,8 +440,8 @@ ${bodyLines}${attachments}
 
     private static bool HasText([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? value) => !string.IsNullOrWhiteSpace(value);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Correo entregado al proveedor: destinatarios={Count} asunto=\\"{Subject}\\"")]
-    private partial void LogDelivered(int count, string subject);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Correo entregado al proveedor: destinatarios={Count} mensaje={MessageId}")]
+    private partial void LogDelivered(int count, string messageId);
 
     /// <summary>
     /// El cliente SMTP que NO aborta el envío con el primer destinatario rechazado (lo que hace MailKit por defecto):
