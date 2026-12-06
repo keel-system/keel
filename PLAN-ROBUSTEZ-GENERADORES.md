@@ -367,7 +367,7 @@ Sin correo ni suscripciones de broker, que son lo que más ajustó notifications
 la sala es DUEÑA de sus reservas (reservas como hijas del agregado `Room`), para que el no solape sea guarda del
 agregado (2.31) y no una regla de unicidad ni de concurrencia.
 
-### Inc. 7a — lo que `check` encontró en room-bookings 0.1.0 antes de correr (EN CURSO, 2026-12-06)
+### Inc. 7a — lo que `check` encontró en room-bookings 0.1.0 antes de correr (HECHO, 2026-12-06)
 
 El diseño salió 13/13 de `--ready` (keel-registry `fbaea7a`) y ningún generador lo aceptaba. Dos huecos, los dos de
 generalidad, antes de ninguna corrida:
@@ -424,11 +424,18 @@ Estado de G46:
   ruta del subdocumento) y la frontera. Red: `test/child-deadline.test.js`, `cs-check` de los dos sujetos sin warnings y
   `db-check`/`doc-check` con DLC-1 a DLC-3 en verde en PostgreSQL, MySQL y MongoDB y los dos sabotajes en exactamente su
   caso.
-- **go** (pendiente): los sujetos están en su `SUBJECT_EXCLUSIONS` con el motivo; cada uno lo retira al
-  generarlo con su red (`db-check`/`doc-check` con las sondas DLC y los dos sabotajes). keel-go tiene además que cambiar su
-  frontera propia (`deadlineErrors`) por la neutral para la hija.
+- **keel-go** (hecho, 1dbb3860): su frontera propia ya no rechaza la hija (solo exige que la raíz esté persistida y que
+  las dos lleven uuid por id; lo demás lo dice la neutral, con su fila en el README), el armado de las hijas en
+  `relationalArming`/`documentArming` (lo que había, de la raíz releída con `query<Raíz>` en la transacción o del documento
+  de antes), el handler y `FindBy<Hija>ID` (por la FK de la tabla de la hija; en documental la ruta del subdocumento).
+  Red: `test/child-deadline.test.js`, `go-check` de los dos sujetos (tidy, gofmt, vet, staticcheck y sus pruebas, también
+  con MySQL) y `db-check`/`doc-check` con `TestTimer_DLC1..3` en verde en PostgreSQL, MySQL y MongoDB y los dos sabotajes
+  tumbando exactamente su prueba.
 
-**Para retomar:** G45 y G46 en keel-core, keel-spring, keel-nest y keel-dotnet hechos. Siguiente: G46 en keel-go (cambiar su frontera propia por la neutral);
-después, que room-bookings quite el `partitionBy` de `importRooms` (`/keel-evolve` en keel-registry) y las cuatro
-corridas. Las corridas: una por generador, sobre
-la misma versión del diseño, registradas como las del inc. 6 y con `audit`.
+G46 queda cerrado en los cuatro (spring 1c462859, nest 117b65ab, dotnet 7888a0bf, go 1dbb3860); ningún generador excluye
+ya los sujetos.
+
+**Para retomar:** inc. 7a cerrado (G45 y G46 en los cuatro). Siguiente: que room-bookings quite el `partitionBy` de
+`importRooms` (`/keel-evolve` en keel-registry, lo hace el usuario), pasar `check` de los cuatro sobre la versión nueva y
+lanzar las cuatro corridas del inc. 7: una por generador, sobre la misma versión del diseño, registradas como las del
+inc. 6 y con `audit`.
