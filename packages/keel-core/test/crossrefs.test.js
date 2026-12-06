@@ -1277,6 +1277,11 @@ const domainForHttp = () => ({
 // `timeoutMs` se inyecta por defecto: desde que existe el aviso de llamada sin tope, una
 // fixture que no lo declare emite uno legítimo y ajeno a lo que el caso mide. Se pone
 // aquí y no en cada caso para que los que SÍ quieran medirlo puedan pasarlo a null.
+// Sin capa dependencies el cliente no lo cita nadie (CHK-HTTP-CLIENT-UNUSED, G47): estos casos miden la forma de la
+// llamada, no quién la usa, así que ese aviso se aparta.
+const NO_DEPENDENCIES = 'el diseño no tiene capa dependencies';
+const callWarnings = (warnings) => warnings.filter((warning) => !warning.includes(NO_DEPENDENCIES));
+
 const httpLayers = (call) => ({
   domain: domainForHttp(),
   'use-cases': {},
@@ -1293,7 +1298,7 @@ const httpLayers = (call) => ({
 test('llamada solo-prosa sigue validando limpio (retrocompatibilidad)', () => {
   const { errors, warnings } = run(httpLayers({ contract: 'GET /prices/{sku} -> { amount: decimal }' }));
   assert.deepEqual(errors, []);
-  assert.deepEqual(warnings, []);
+  assert.deepEqual(callWarnings(warnings), []);
 });
 
 test('llamada estructurada bien formada no produce errores ni warnings', () => {
@@ -1307,7 +1312,7 @@ test('llamada estructurada bien formada no produce errores ni warnings', () => {
     })
   );
   assert.deepEqual(errors, []);
-  assert.deepEqual(warnings, []);
+  assert.deepEqual(callWarnings(warnings), []);
 });
 
 test('tipo inexistente en response.fields es error', () => {
@@ -1661,12 +1666,19 @@ test('dependencies coherente no produce errores ni warnings', () => {
   assert.deepEqual(warnings, []);
 });
 
-test('spec sin capa dependencies sigue validando limpio (retrocompatibilidad)', () => {
+// G47 (corridas room-bookings, 2026-12-06): sin capa dependencies ya no valida limpio si hay clientes HTTP: ninguna
+// operación los usa de forma declarada, y build no puede inyectarlos ni sacar de la transacción a quien los llama.
+test('spec sin capa dependencies: cada cliente HTTP avisa de que nadie lo usa de forma declarada (G47)', () => {
   const layers = depsLayers();
   delete layers.dependencies;
   const { errors, warnings } = run(layers);
   assert.deepEqual(errors, []);
-  assert.deepEqual(warnings, []);
+  const clients = Object.keys(layers['http-clients']?.clients ?? {});
+  assert.ok(clients.length > 0, 'el caso necesita algún cliente HTTP');
+  assert.deepEqual(
+    warnings,
+    clients.map((client) => warnings.find((warning) => warning.startsWith(`http-clients: clients.${client}: el diseño no tiene capa dependencies`)))
+  );
 });
 
 test('usedBy hacia una operación inexistente es error', () => {

@@ -471,7 +471,15 @@ operación con reloj y disparo manual): 11 huecos del generador entre `check` y 
 NEUTRALES y repetidos entre generadores, frente a unos 3,5 por corrida en payment. La generalidad no estaba: la robustez
 del inc. 1–6 cubría las formas que ya existían.
 
-**Para retomar:** arreglar G47–G55 en el orden de la tabla, cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
+Arreglos del inc. 7:
+- **G47** (hecho): la puerta avisa de un cliente HTTP en un diseño sin capa `dependencies` (`CHK-HTTP-CLIENT-UNUSED`, con
+  la mutación `M-HTTP-CLIENT-UNUSED-NO-DEPENDENCIES`, falsada), y toda operación que dispara una activación HTTP —también
+  con `awaits: outcome`— va sin transacción abarcadora, en el endpoint, el listener y el reloj (`httpActivations` en
+  `gen/outbound-boundary.js` y `scheduleDispatch`), con su nota al agente. Cambia el despacho de seis operaciones de
+  catalog-extended y asset-vault en los cuatro, compiladas en verde (compile-check, ts-check, cs-check, go-check).
+  room-bookings tendrá que declarar `dependencies` del calendario (evolución del diseño).
+
+**Para retomar:** arreglar G48–G55 en el orden de la tabla, cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
 G47 y G53 piden decidir antes si el DSL tiene que poder declararlo (operación → llamada saliente, disparo manual asíncrono).
 Después, repetir la corrida de keel-go desde un `build` limpio como control (y las demás si algún arreglo toca lo que ya
 puntuó).

@@ -3244,6 +3244,15 @@ export const MUTATIONS = [
     },
     expect: ['CHK-HTTP-CLIENT-UNUSED']
   },
+  // G47: sin capa dependencies, el cliente lo llaman solo las rules en prosa y build no sabe quién lo usa.
+  {
+    id: 'M-HTTP-CLIENT-UNUSED-NO-DEPENDENCIES',
+    title: 'un cliente HTTP en un diseño sin capa dependencies',
+    mutate: (d) => {
+      delete d.layers.dependencies;
+    },
+    expect: ['CHK-HTTP-CLIENT-UNUSED']
+  },
   {
     id: 'M-DEPS-EXPOSED-ON-DEMAND-LIST',
     title: 'un dato on-demand expuesto en un listado',

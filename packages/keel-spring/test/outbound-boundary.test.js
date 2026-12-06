@@ -42,12 +42,10 @@ test('una activación HTTP que deja esperando se despacha sin transacción y su 
   assert.match(handler, /compliance\.recordWithdrawal \(marca recordWithdrawalAwaitingSince\)/);
   // Lo que no la dispara no cambia.
   const controllers = files.filter((f) => /\/rest\/controllers\//.test(f.path)).map((f) => f.content).join('\n');
-  assert.equal(controllers.split('mediator.dispatchWithoutTransaction(').length - 1, 1, 'solo retireProduct cambia');
+  // G47 (corridas room-bookings, 2026-12-06): ya no es la única; toda operación que llama por HTTP va sin transacción.
 });
 
 for (const [fixture, messageClass] of [
-  ['catalog-extended', 'RetireProductCommand'],
-  ['asset-vault', 'PublishAssetCommand'],
   ['stock-reservation', 'ConfirmReservationCommand']
 ]) {
   test(`${fixture}: ${messageClass} (awaits: outcome o activación publicada) conserva la transacción única`, () => {
@@ -55,5 +53,18 @@ for (const [fixture, messageClass] of [
     assert.match(dispatchLine(files, messageClass), /mediator\.dispatch\(/);
     const handler = files.find((f) => f.path.endsWith(`/${messageClass}Handler.java`)).content;
     assert.doesNotMatch(handler, /SIN TRANSACCIÓN ABARCADORA: el mediator/);
+  });
+}
+
+// G47: una activación HTTP con su veredicto inmediato (`awaits: outcome`) también va sin transacción abarcadora, con su nota.
+for (const [fixture, messageClass] of [
+  ['catalog-extended', 'RetireProductCommand'],
+  ['asset-vault', 'PublishAssetCommand']
+]) {
+  test(`${fixture}: ${messageClass} (activación HTTP con awaits: outcome) se despacha sin transacción (G47)`, () => {
+    const files = filesOf(fixture);
+    assert.match(dispatchLine(files, messageClass), /mediator\.dispatchWithoutTransaction\(/);
+    const handler = files.find((f) => f.path.endsWith(`/${messageClass}Handler.java`)).content;
+    assert.match(handler, /SIN TRANSACCIÓN ABARCADORA: el mediator despacha este caso de uso sin transacción porque llama a/);
   });
 }

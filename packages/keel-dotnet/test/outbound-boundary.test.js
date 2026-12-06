@@ -40,7 +40,7 @@ test('una activación HTTP que deja esperando se despacha sin transacción, con 
   const files = await filesOf('catalog-extended', gelsa.mutate);
   assert.match(dispatchOf(files, 'RetireProduct'), /Mediator\(http\)\.DispatchWithoutTransaction\(/);
   const endpoints = files.filter((f) => /\/Endpoints\/[^/]*Endpoints\.cs$/.test(f.path)).map((f) => f.content).join('\n');
-  assert.equal(endpoints.split('Mediator(http).DispatchWithoutTransaction(').length - 1, 1, 'solo retireProduct cambia');
+  // G47 (corridas room-bookings, 2026-12-06): ya no es la única; toda operación que llama por HTTP va sin transacción.
 
   const handler = files.find((f) => f.path.endsWith('/RetireProductCommandHandler.cs')).content;
   const dotnet = boundaryNote(handler);
@@ -51,8 +51,6 @@ test('una activación HTTP que deja esperando se despacha sin transacción, con 
 });
 
 for (const [fixture, operation] of [
-  ['catalog-extended', 'RetireProduct'],
-  ['asset-vault', 'PublishAsset'],
   ['stock-reservation', 'ConfirmReservation']
 ]) {
   test(`${fixture}: ${operation} (awaits: outcome o activación publicada) conserva la transacción única`, async () => {
@@ -61,5 +59,19 @@ for (const [fixture, operation] of [
     const handler = files.find((f) => f.path.endsWith(`/${operation}CommandHandler.cs`))?.content;
     assert.ok(handler, operation);
     assert.doesNotMatch(handler, /SIN TRANSACCIÓN ABARCADORA: el mediator/);
+  });
+}
+
+// G47: una activación HTTP con su veredicto inmediato (`awaits: outcome`) también va sin transacción abarcadora.
+const flatNote = (text) => text.replace(/\s*\n\s*(\*|\/\/|\/\/\/)\s*/g, ' ').match(/SIN TRANSACCIÓN ABARCADORA: el mediator despacha[^.]*porque llama a[^]*?nada aquí/)?.[0] ?? '';
+for (const [fixture, operation] of [
+  ['catalog-extended', 'RetireProduct'],
+  ['asset-vault', 'PublishAsset']
+]) {
+  test(`${fixture}: ${operation} (activación HTTP con awaits: outcome) se despacha sin transacción (G47)`, async () => {
+    const files = await filesOf(fixture);
+    assert.match(dispatchOf(files, operation), /Mediator\(http\)\.DispatchWithoutTransaction\(/);
+    const handler = files.find((f) => f.path.endsWith(`/${operation}CommandHandler.cs`)).content;
+    assert.ok(flatNote(handler), 'el handler lleva la nota de G47');
   });
 }

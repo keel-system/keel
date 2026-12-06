@@ -5,7 +5,7 @@
     "date": "2026-12-04"
   },
   "keel-go:go-check --fixtures": {
-    "commit": "7888a0bfa956cb082ef6569c778c8b5032bf48f0",
+    "commit": "c8075f7631658a71bef89efa18303e79de50ca23",
     "dirty": true,
     "date": "2026-12-06"
   },

@@ -41,7 +41,7 @@ test('una activación HTTP que deja esperando se despacha sin transacción, con 
   const files = filesOf(planService, 'catalog-extended', acknowledged);
   assert.match(dispatchLine(files, 'RetireProductCommand'), /this\.mediator\.dispatchWithoutTransaction\(/);
   const controllers = files.filter((f) => /\/rest\/controllers\//.test(f.path)).map((f) => f.content).join('\n');
-  assert.equal(controllers.split('this.mediator.dispatchWithoutTransaction(').length - 1, 1, 'solo retireProduct cambia');
+  // G47 (corridas room-bookings, 2026-12-06): ya no es la única; toda operación que llama por HTTP va sin transacción.
 
   const handler = files.find((f) => f.path.endsWith('/retire-product-command-handler.ts')).content;
   assert.match(handler, /compliance\.recordWithdrawal \(marca recordWithdrawalAwaitingSince\)/);
@@ -52,8 +52,6 @@ test('una activación HTTP que deja esperando se despacha sin transacción, con 
 });
 
 for (const [fixture, messageClass, handlerFile] of [
-  ['catalog-extended', 'RetireProductCommand', 'retire-product-command-handler.ts'],
-  ['asset-vault', 'PublishAssetCommand', 'publish-asset-command-handler.ts'],
   ['stock-reservation', 'ConfirmReservationCommand', 'confirm-reservation-command-handler.ts']
 ]) {
   test(`${fixture}: ${messageClass} (awaits: outcome o activación publicada) conserva la transacción única`, () => {
@@ -62,5 +60,22 @@ for (const [fixture, messageClass, handlerFile] of [
     const handler = files.find((f) => f.path.endsWith(`/${handlerFile}`))?.content;
     assert.ok(handler, handlerFile);
     assert.doesNotMatch(handler, /SIN TRANSACCIÓN ABARCADORA: el mediator/);
+  });
+}
+
+// G47: una activación HTTP con su veredicto inmediato (`awaits: outcome`) también va sin transacción abarcadora, con la
+// misma nota que keel-spring.
+const flatNote = (text) => text.replace(/\s*\n\s*(\*|\/\/|\/\/\/)\s*/g, ' ').match(/SIN TRANSACCIÓN ABARCADORA: el mediator despacha[^.]*porque llama a[^]*?nada aquí/)?.[0] ?? '';
+for (const [fixture, messageClass, handlerFile, springFile] of [
+  ['catalog-extended', 'RetireProductCommand', 'retire-product-command-handler.ts', 'RetireProductCommandHandler.java'],
+  ['asset-vault', 'PublishAssetCommand', 'publish-asset-command-handler.ts', 'PublishAssetCommandHandler.java']
+]) {
+  test(`${fixture}: ${messageClass} (activación HTTP con awaits: outcome) se despacha sin transacción (G47)`, () => {
+    const files = filesOf(planService, fixture);
+    assert.match(dispatchLine(files, messageClass), /this\.mediator\.dispatchWithoutTransaction\(/);
+    const handler = files.find((f) => f.path.endsWith(`/${handlerFile}`)).content;
+    const note = flatNote(handler);
+    assert.ok(note, 'el handler lleva la nota de G47');
+    assert.equal(note, flatNote(filesOf(planSpring, fixture).find((f) => f.path.endsWith(`/${springFile}`)).content), 'la misma nota que keel-spring');
   });
 }

@@ -6,6 +6,7 @@
 // escribe en su lenguaje (un `@Scheduled` de seis campos, un `CronJob`).
 
 import { callsPaymentGateway } from './payments-model.js';
+import { httpActivations } from './outbound-boundary.js';
 import { screamingSnake, snakeCase } from './naming.js';
 import { LOCK_VERSION } from './relational.js';
 
@@ -87,7 +88,8 @@ export function feedsGuardedEffect(model, operation) {
  * @returns {{ withoutTransaction: boolean, reason: 'provider'|'irreversible'|'claimed'|null }}
  */
 export function scheduleDispatch(model, operation) {
-  if ((operation.reconciles ?? []).length > 0 || callsPaymentGateway(model, operation.name)) {
+  // G47: toda operación que llama a un proveedor por HTTP (una activación, esperada o no), como el endpoint.
+  if ((operation.reconciles ?? []).length > 0 || callsPaymentGateway(model, operation.name) || httpActivations(operation).length > 0) {
     return { withoutTransaction: true, reason: 'provider' };
   }
   if (feedsGuardedEffect(model, operation)) return { withoutTransaction: true, reason: 'irreversible' };

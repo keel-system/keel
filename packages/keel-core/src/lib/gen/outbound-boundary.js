@@ -24,14 +24,25 @@ export function awaitedOutboundActivations(operation) {
 }
 
 /**
+ * Las activaciones HTTP que la operación dispara, esperadas o no. G47 (corridas room-bookings del inc. 7 del plan de
+ * robustez, 2026-12-06): con `awaits: outcome` no hay espera que confirmar antes de llamar, pero llamar DENTRO de la
+ * transacción del caso de uso retiene una conexión durante el timeout y los reintentos, y si la llamada va bien y el
+ * commit falla el trabajo queda hecho en el proveedor sin rastro aquí. Los cuatro agentes sacaron a mano esas operaciones
+ * de la transacción, y keel-go, que no puede editar el despacho generado, se quedó bloqueado.
+ */
+export function httpActivations(operation) {
+  return (operation?.dependencyActivations ?? []).filter(({ activation }) => activation.http);
+}
+
+/**
  * ¿Se despacha SIN transacción abarcadora? Las acciones de la pasarela y el barrido de pagos, y toda operación que
- * dispara una activación HTTP con `awaitingSince`. Los barridos de una activación (`reconciles`) ya iban sin ella por
- * su planificador (`scheduleDispatch`).
+ * dispara una activación HTTP (G47: también con `awaits: outcome`). Los barridos de una activación (`reconciles`) ya iban
+ * sin ella por su planificador (`scheduleDispatch`, que aplica la misma regla).
  */
 export function commitsBeforeOutbound(model, operationName) {
   if (callsPaymentGateway(model, operationName)) return true;
   const operation = (model.services ?? []).flatMap((service) => service.operations ?? []).find((op) => op.name === operationName);
-  return awaitedOutboundActivations(operation).length > 0;
+  return httpActivations(operation).length > 0;
 }
 
 /**
@@ -41,7 +52,20 @@ export function commitsBeforeOutbound(model, operationName) {
 export function outboundBoundaryNote(model, operation) {
   if (callsPaymentGateway(model, operation.name) || (operation.reconciles ?? []).length > 0) return null;
   const awaited = awaitedOutboundActivations(operation);
-  if (awaited.length === 0) return null;
+  if (awaited.length === 0) {
+    // G47: una activación HTTP con su veredicto inmediato (`awaits: outcome`) también va sin transacción abarcadora.
+    const direct = httpActivations(operation);
+    if (direct.length === 0) return null;
+    const calls = direct.map(({ dependency, activation }) => `${dependency}.${activation.name}`).join(', ');
+    return (
+      `SIN TRANSACCIÓN ABARCADORA: el mediator despacha este caso de uso sin transacción porque llama a ${calls}. ` +
+      'Llama fuera de toda transacción y aplica el veredicto en una escritura propia del repositorio, que confirma la ' +
+      'suya y compara la versión que leíste: si otra escritura ganó entretanto, es el conflicto de concurrencia, no un ' +
+      'guardado encima. Si el diseño quiere dejar constancia ANTES de llamar (una marca, un estado intermedio), guárdala ' +
+      'y confírmala primero: dentro de una transacción, una llamada que va bien con un commit que falla deja el trabajo ' +
+      'hecho en el proveedor y nada aquí'
+    );
+  }
   const list = awaited
     .map(({ dependency, activation }) => `${dependency}.${activation.name} (marca ${activation.awaitingSince})`)
     .join(', ');

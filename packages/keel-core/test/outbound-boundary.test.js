@@ -22,12 +22,19 @@ test('una activación HTTP que deja esperando se despacha sin transacción, y su
   assert.match(note, /payment\.chargeOrder \(marca chargeOrderAwaitingSince\)/);
 });
 
-test('sin awaitingSince, con awaits: outcome o por evento, la transacción única sigue', () => {
-  for (const extra of [{ awaitingSince: null }, { awaits: 'outcome' }, { http: null }]) {
+// G47 (corridas room-bookings, 2026-12-06): toda activación HTTP va sin transacción abarcadora, también sin espera.
+test('una activación HTTP sin awaitingSince o con awaits: outcome también va sin transacción, con su nota', () => {
+  for (const extra of [{ awaitingSince: null }, { awaits: 'outcome' }]) {
     const op = { name: 'createOrder', dependencyActivations: [{ dependency: 'payment', activation: activation(extra) }] };
-    assert.equal(commitsBeforeOutbound(modelWith(op), 'createOrder'), false, JSON.stringify(extra));
-    assert.equal(outboundBoundaryNote(modelWith(op), op), null);
+    assert.equal(commitsBeforeOutbound(modelWith(op), 'createOrder'), true, JSON.stringify(extra));
+    assert.match(outboundBoundaryNote(modelWith(op), op), /^SIN TRANSACCIÓN ABARCADORA: .* porque llama a payment\./);
   }
+});
+
+test('una activación por evento (sin HTTP) sigue en la transacción única', () => {
+  const op = { name: 'createOrder', dependencyActivations: [{ dependency: 'payment', activation: activation({ http: null }) }] };
+  assert.equal(commitsBeforeOutbound(modelWith(op), 'createOrder'), false);
+  assert.equal(outboundBoundaryNote(modelWith(op), op), null);
 });
 
 test('la pasarela de pagos sigue sin transacción, y su nota no es esta', () => {

@@ -47,9 +47,10 @@ test('G5: una activación HTTP que deja esperando se despacha sin transacción, 
   const files = filesOf(planService, 'catalog-extended', { mutate: gelsa.mutate });
   assert.match(dispatchLine(files, 'RetireProduct'), /Handle\(application\.WithoutTransaction\(r\.Context\(\)\), cmd\)/);
   const endpoints = files.filter((f) => f.path.startsWith('internal/httpapi/') && !f.path.endsWith('_test.go')).map((f) => f.content).join('\n');
-  assert.equal(countOf(endpoints, 'application.WithoutTransaction('), 1, 'solo retireProduct cambia');
+  // G47 (corridas room-bookings, 2026-12-06): ya no es la única; toda operación que llama por HTTP va sin transacción.
 
-  const handler = files.find((f) => f.path.startsWith('internal/application/') && f.content.includes('SIN TRANSACCIÓN ABARCADORA: el mediator despacha'));
+  // El de retireProduct: desde G47 la nota la llevan también las demás operaciones que llaman por HTTP.
+  const handler = files.find((f) => f.path.startsWith('internal/application/') && f.content.includes('SIN TRANSACCIÓN ABARCADORA: el mediator despacha') && f.content.includes('recordWithdrawalAwaitingSince'));
   assert.ok(handler, 'el handler de keel-go lleva la nota');
   const go = boundaryNote(handler.content);
   assert.match(go, /compliance\.recordWithdrawal \(marca recordWithdrawalAwaitingSince\)/);
@@ -59,14 +60,24 @@ test('G5: una activación HTTP que deja esperando se despacha sin transacción, 
 });
 
 for (const [fixture, useCase] of [
-  ['catalog-extended', 'RetireProduct'],
-  ['asset-vault', 'PublishAsset'],
   ['stock-reservation', 'ConfirmReservation']
 ]) {
   test(`G5: ${fixture}: ${useCase} (awaits: outcome o activación publicada) conserva la transacción única`, () => {
     const files = filesOf(planService, fixture);
     assert.match(dispatchLine(files, useCase), /Handle\(r\.Context\(\), /);
     assert.ok(!files.some((f) => f.content.includes('SIN TRANSACCIÓN ABARCADORA: el mediator despacha')), fixture);
+  });
+}
+
+// G47: una activación HTTP con su veredicto inmediato (`awaits: outcome`) también va sin transacción abarcadora.
+for (const [fixture, useCase] of [
+  ['catalog-extended', 'RetireProduct'],
+  ['asset-vault', 'PublishAsset']
+]) {
+  test(`G47: ${fixture}: ${useCase} (activación HTTP con awaits: outcome) se despacha sin transacción`, () => {
+    const files = filesOf(planService, fixture);
+    assert.match(dispatchLine(files, useCase), /Handle\(application\.WithoutTransaction\(r\.Context\(\)\), cmd\)/);
+    assert.ok(files.some((f) => f.content.includes('SIN TRANSACCIÓN ABARCADORA: el mediator despacha este caso de uso sin transacción porque llama a')), fixture);
   });
 }
 

@@ -4339,6 +4339,19 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
     }
   }
 
+  // G47 (corridas room-bookings del inc. 7 del plan de robustez, 2026-12-06): sin capa dependencies, un cliente HTTP no lo
+  // cita nadie. Las operaciones que lo llaman solo lo dicen en prosa, así que build no puede inyectarlo en sus handlers ni
+  // sacarlas de la transacción del caso de uso: los cuatro agentes lo cablearon a mano, y keel-go se quedó bloqueado.
+  if (!dependencies) {
+    for (const clientId of Object.keys(httpClients?.clients ?? {})) {
+      warn('CHK-HTTP-CLIENT-UNUSED',
+        `http-clients: clients.${clientId}: el diseño no tiene capa dependencies, así que ninguna operación lo usa de forma ` +
+          'declarada — decláralo como dependencia: una activación (triggeredBy + via.client/call) por cada llamada que una ' +
+          'operación encarga, o un need (usedBy) si solo lee. Lo que diga la prosa de las rules no llega al código generado'
+      );
+    }
+  }
+
   // Un miembro de naturalKey/indexes nombra un campo, una relación o el subcampo de un
   // value object. Una relación se admite por su nombre ('category') o con el sufijo del
   // id ('categoryId'): cuál de los dos usa el código generado depende de si la relación
