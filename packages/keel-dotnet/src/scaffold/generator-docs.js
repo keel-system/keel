@@ -9,6 +9,7 @@
 //   · lo que solo es markdown que un agente lee por ruta —architecture, constitution, orchestration, conventions— va
 //     a `docs/keel/`, UNA sola copia, y no puede citar rutas de harness.
 
+import { GIT_ROOT_PRECONDITION } from '@keel-system/keel-core/gen/skill-preconditions';
 import { identityProvider } from '@keel-system/keel-core/gen/identity-providers';
 import { conditionalWritesAgentNote } from '@keel-system/keel-core/gen/conditional-writes';
 import { usesKafka, usesRabbitMq, usesSnsSqs } from './messaging.js';
@@ -226,7 +227,7 @@ Se invoca **sin argumentos, con el cwd en esta raíz**; todas las rutas son rela
    diseño es un \`culprit: design\`: se **propone** en \`design-gaps.yaml\`, no se aplica (\`infra/score-scenarios.sh\`
    comprueba el sello de \`specs/\` y sale con \`2\` si cambió). Comprueba solo: que existe
    \`specs/validation-scenarios.md\` (sin escenarios no hay contra qué validar: detente y pide cerrar el diseño con
-   \`/keel-design\`), que esta raíz es un repo git (si no, \`git init -b main\`), que está el SDK de .NET 10
+   \`/keel-design\`), ${GIT_ROOT_PRECONDITION}; que está el SDK de .NET 10
    (\`dotnet --list-sdks\`) y que los paquetes se restauran (\`dotnet restore\`). El stack está en
    \`keel-stack.json\`: respétalo.
 

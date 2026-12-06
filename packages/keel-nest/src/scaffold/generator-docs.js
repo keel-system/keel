@@ -9,6 +9,7 @@
 //   · lo que solo es markdown que un agente lee por ruta —architecture, constitution, orchestration,
 //     conventions— va a `docs/keel/`, UNA sola copia, y no puede citar rutas de harness.
 
+import { GIT_ROOT_PRECONDITION } from '@keel-system/keel-core/gen/skill-preconditions';
 import { identityProvider } from '@keel-system/keel-core/gen/identity-providers';
 import { conditionalWritesAgentNote } from '@keel-system/keel-core/gen/conditional-writes';
 import { DESIGN_GAPS_FORM } from '@keel-system/keel-core/gen/design-gaps';
@@ -221,8 +222,8 @@ completo, con sus porqués: \`{{keel:docs}}/orchestration.md\`.
    Un escenario que contradice al diseño es un \`culprit: design\`: se **propone** en \`design-gaps.yaml\`,
    no se aplica (\`infra/score-scenarios.sh\` comprueba el sello de \`specs/\` y sale con \`2\` si cambió).
    Comprueba solo: que existe \`specs/validation-scenarios.md\` (sin escenarios no hay contra qué validar:
-   detente y pide cerrar el diseño con \`/keel-design\`), que esta raíz es un repo git (si no,
-   \`git init -b main\`) y que las dependencias están instaladas (\`npm install\` la primera vez, \`npm ci\`
+   detente y pide cerrar el diseño con \`/keel-design\`), ${GIT_ROOT_PRECONDITION};
+   y que las dependencias están instaladas (\`npm install\` la primera vez, \`npm ci\`
    si ya hay \`package-lock.json\`). El stack está en \`keel-stack.json\`: respétalo.
 
    **Modo evolución.** Si existe \`build/keel-refresh/EVOLUTION.md\`, este proyecto ya estaba completado y algo
