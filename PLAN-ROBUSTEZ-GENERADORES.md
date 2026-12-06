@@ -446,6 +446,7 @@ room-bookings 0.1.1 (keel-registry `a70ca4b`): sin `partitionBy` en `importRooms
 |---|---|---|---|
 | spring (`docs/corridas/2026-12-06-room-bookings-spring.md`) | 26/26, un ciclo | 36 / 16 / 0 | G47–G52 |
 | nest (`docs/corridas/2026-12-06-room-bookings-nest.md`) | 25/25, un ciclo | 31 / 11 / 0 | G47–G50, G52 y G53 |
+| dotnet (`docs/corridas/2026-12-06-room-bookings-dotnet.md`) | 25/25 | 33 / 13 / 0 (+1 arreglo pasado por «ampliado») | G47–G50, G52, G54 y G55 |
 
 Huecos del inc. 7 hasta ahora (además de G45 y G46, que dio `check` antes de correr):
 
@@ -458,11 +459,13 @@ Huecos del inc. 7 hasta ahora (además de G45 y G46, que dio `check` antes de co
 | G51 | `RestClient.builder()` estático: el cliente saliente no usa el `JsonMapper` de la aplicación | keel-spring | keel-spring |
 | G52 | el lote con clave no exige la cabecera aunque el diseño declare `IDEMPOTENCY_KEY_REQUIRED` | lote con clave (D15) | spring y nest medidos |
 | G53 | operación con `schedule` y endpoint: sin exclusión entre el tick y el disparo manual | cronómetro / despacho | spring y nest medidos |
+| G54 | el `Save` de keel-dotnet reutiliza filas rastreadas y obsoletas (dos guardados en un ámbito); y el agujero de la puerta: un arreglo DENTRO de un método de build en un archivo ampliable pasa por «ampliado» | keel-dotnet; `audit` | keel-dotnet (el agujero, los cuatro) |
+| G55 | la nota de la lectura acotada de una HIJA nombra un puerto de la hija que no existe | `gen/read-scope.js` / notas | dotnet medido |
 
 En las dos corridas la puerta de la huella funcionó: todo archivo sellado que el agente cambió está declarado, y `audit` no
 encuentra ninguno sin declarar. Lo que el diseño nuevo destapa son formas que ninguna fixture tenía (la hija suelta, la hija
 con plazo, el cliente sin `dependencies`): 7 huecos en dos corridas, casi todos neutrales y repetidos, frente a unos 3,5 por
 corrida en payment.
 
-**Para retomar:** registrar dotnet y go cuando terminen (como estas); después, arreglar G47–G53 en el orden de la tabla,
+**Para retomar:** registrar go cuando termine (como estas); después, arreglar G47–G55 en el orden de la tabla,
 cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
