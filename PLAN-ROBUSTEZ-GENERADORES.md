@@ -351,3 +351,17 @@ los huecos POR CORRIDA solo se puede afirmar con un diseño que ningún arreglo 
   `--accept-unready` la medida mezclaría los huecos del diseño con los del generador.
 - Medida: la misma del inc. 6 (huecos del generador por corrida, `audit`, ninguno contado como decisión), comparada con
   la media de las corridas de diseños poco corridos (G11–G17 de payment: unos 3,5 por corrida).
+
+**Decidido con el usuario el 2026-12-06: un diseño nuevo.** Se hace con `/keel-design` en `keel-registry` (el workspace
+de las corridas del inc. 6), en una sesión abierta allí, hasta 10/10 de `--ready` y con `DESIGN.md` de `/keel-handoff`.
+Brief propuesto, `room-bookings`: reservas de salas de una oficina con un proveedor externo de calendario. Elegido por
+los mecanismos que notifications no usa:
+- cliente HTTP saliente con resiliencia (el calendario del proveedor: crear y anular el evento de la reserva, con su
+  fallback);
+- búsqueda de 2.32 (salas por capacidad y equipamiento con `in`, texto con `search`, `sortable`);
+- lote de 2.30 (alta de salas en bloque, resultado por elemento);
+- escritura condicional de 2.25 (cambiar una reserva con `If-Match`);
+- plazo de 2.26 (la reserva no confirmada caduca sola);
+- guarda del agregado de 2.31 (sin solape de franjas en una sala; capacidad ≥ asistentes).
+Sin correo ni suscripciones de broker, que son lo que más ajustó notifications. Las corridas: una por generador, sobre
+la misma versión del diseño, registradas como las del inc. 6 y con `audit`.
