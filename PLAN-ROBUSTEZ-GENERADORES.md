@@ -414,12 +414,16 @@ Estado de G46:
   raíz de sus `transitions`). Red: `test/child-deadline.test.js` (falsado), `compile-check` de los dos sujetos y
   `timer-check inbox-child-deadline[-mongo]` con DLC-1 a DLC-3 en verde en PostgreSQL, MySQL y MongoDB, y
   `dl-child-no-arm`/`dl-child-finder` cayendo en exactamente su caso en las dos ramas.
-- **nest, dotnet, go** (pendiente): los sujetos están en su `SUBJECT_EXCLUSIONS` con el motivo; cada uno lo retira al
+- **keel-nest** (hecho): lo mismo en `timer.js`, `repositories.js` y `document-repositories.js` (en relacional la hija se
+  busca en SU tabla: filtrar la raíz por la hija recortaría la colección), la frontera y `repositoryOf` neutral con la
+  caída a la raíz de las `transitions`. Red: `test/child-deadline.test.js`, `ts-check` (113 siluetas strict) y
+  `db-check`/`doc-check` con DLC-1 a DLC-3 en verde en PostgreSQL, MySQL y MongoDB y los dos sabotajes en exactamente su
+  caso; la sonda de la raíz pasa ahora los argumentos del cronómetro según `armingDependencies`.
+- **dotnet, go** (pendiente): los sujetos están en su `SUBJECT_EXCLUSIONS` con el motivo; cada uno lo retira al
   generarlo con su red (`db-check`/`doc-check` con las sondas DLC y los dos sabotajes). keel-go tiene además que cambiar su
   frontera propia (`deadlineErrors`) por la neutral para la hija.
 
-**Para retomar:** G45 y G46 en keel-core y keel-spring hechos. Siguiente: G46 en keel-nest (`src/scaffold/timer.js`
-`adapterArming`/`deadlineHandlerFile`, `repositories.js`/`document-repositories.js`, `services.js`), luego dotnet y go;
+**Para retomar:** G45 y G46 en keel-core, keel-spring y keel-nest hechos. Siguiente: G46 en keel-dotnet, luego keel-go;
 después, que room-bookings quite el `partitionBy` de `importRooms` (`/keel-evolve` en keel-registry) y las cuatro
 corridas. Las corridas: una por generador, sobre
 la misma versión del diseño, registradas como las del inc. 6 y con `audit`.

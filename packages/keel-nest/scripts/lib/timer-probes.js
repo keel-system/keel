@@ -12,7 +12,7 @@
 // La sonda declara `check`, `tx`, `randomUUID`, `stateOf` y, según la rama, `dataSource`/`settings` o
 // `client`/`database`/`settings`.
 
-import { modelDeadlines, lateGuards, DEADLINE_CASES, DEADLINE_SABOTAGES } from '@keel-system/keel-core/gen/deadlines';
+import { modelDeadlines, lateGuards, DEADLINE_CASES, DEADLINE_SABOTAGES, deadlineOwner, childDeadlineMessage } from '@keel-system/keel-core/gen/deadlines';
 import { timerStatements, bindNamed, KEEL_TIMER } from '@keel-system/keel-core/gen/timer-store';
 import { timerPurges, timerSchedules } from '@keel-system/keel-core/gen/timer-plan';
 import { tablePurges } from '../../src/scaffold/purge.js';
@@ -48,7 +48,9 @@ export const TIMER_SUBJECTS = Object.freeze({ relational: 'verification-codes', 
 
 /** El sujeto: el primer plazo con rechazo tardío del diseño, con todo lo que la sonda nombra. */
 export function timerSubject(model) {
-  const entry = modelDeadlines(model).find(({ entity }) => lateGuards(entity).length > 0) ?? modelDeadlines(model)[0];
+  // Los plazos de una RAÍZ: el de una hija tiene su propio bloque (childTimerBlock, G46).
+  const own = modelDeadlines(model).filter(({ entity }) => entity.isAggregateRoot);
+  const entry = own.find(({ entity }) => lateGuards(entity).length > 0) ?? own[0];
   if (!entry) return null;
   const { entity, deadline, kind } = entry;
   const guard = lateGuards(entity).find((candidate) => candidate.from === deadline.state) ?? null;
@@ -161,8 +163,8 @@ export const TIMER_ADAPTER_ARGS = ['timerStore', 'timerDeadlines'];
 
 /** Lo que la sonda declara ANTES de los bloques de raíz: el almacén del cronómetro y los plazos vigentes. */
 export function timerPreamble(model) {
-  const subject = timerSubject(model);
-  if (!subject) return '';
+  // También para un plazo sobre una hija (G46): su bloque usa el mismo almacén y los mismos plazos.
+  if (!timerSubject(model) && !childTimerSubject(model)) return '';
   const document = usesDocument(model);
   const storeClass = document ? 'MongoTimerStore' : 'SqlTimerStore';
   const args = modelDeadlines(model).map(() => '10 * 60_000').join(', ');
@@ -175,6 +177,26 @@ const timerSignal = new TimerArmedSignal();
 const timerStore = new ${storeClass}(tx, timerSignal);
 const timerDeadlines = new ${deadlinesClass(model)}(${args});
 `;
+}
+
+/** Lo que la sonda le pregunta a la tabla del cronómetro, por rama: vaciarla, contar por `kind` y hacer vencer. */
+function timerSupport(model) {
+  if (usesDocument(model)) {
+    return {
+      clear: "await database.collection('keel_timer').deleteMany({});",
+      count: "return database.collection('keel_timer').countDocuments({ kind });",
+      fire: "await database.collection('keel_timer').updateMany({ kind }, { $set: { due_at: await timerStore.dbNow(), claimed_until: null, claim_token: null } });"
+    };
+  }
+  const engine = engineOf(model);
+  const style = engine === 'postgresql' ? 'dollar' : 'question';
+  const fire = bindNamed(timerStatements(engine).fire, style).sql;
+  const count = bindNamed(`SELECT count(*) AS n FROM ${KEEL_TIMER.table} WHERE kind = :kind`, style).sql;
+  return {
+    clear: `await dataSource.query('DELETE FROM ${KEEL_TIMER.table}');`,
+    count: `return Number((await dataSource.query(${JSON.stringify(count)}, [kind]))[0].n);`,
+    fire: `await dataSource.query(${JSON.stringify(fire)}, [kind]);`
+  };
 }
 
 /**
@@ -200,23 +222,7 @@ export function timerBlock(model, ctx, { adapterArgs, replicaTx }) {
     .map((field) => (field.base === 'uuid' ? `${field.name}: randomUUID(), ` : field.base === 'string' ? `${field.name}: randomUUID().slice(0, ${Math.min(field.constraints?.maxLength ?? 36, 36)}), ` : ''))
     .join('');
   const enumOf = (constant) => `${enumType}.${constant}`;
-  const support = document
-    ? {
-        clear: "await database.collection('keel_timer').deleteMany({});",
-        count: "return database.collection('keel_timer').countDocuments({ kind });",
-        fire: "await database.collection('keel_timer').updateMany({ kind }, { $set: { due_at: await timerStore.dbNow(), claimed_until: null, claim_token: null } });"
-      }
-    : (() => {
-        const engine = engineOf(model);
-        const style = engine === 'postgresql' ? 'dollar' : 'question';
-        const fire = bindNamed(timerStatements(engine).fire, style).sql;
-        const count = bindNamed(`SELECT count(*) AS n FROM ${KEEL_TIMER.table} WHERE kind = :kind`, style).sql;
-        return {
-          clear: `await dataSource.query('DELETE FROM ${KEEL_TIMER.table}');`,
-          count: `return Number((await dataSource.query(${JSON.stringify(count)}, [kind]))[0].n);`,
-          fire: `await dataSource.query(${JSON.stringify(fire)}, [kind]);`
-        };
-      })();
+  const support = timerSupport(model);
   const domainCases =
     guard && lateTarget
       ? `
@@ -576,6 +582,188 @@ ${imports}
   ${support.clear}
 } catch (error) {
   check('purgas · el bloque de las purgas en el cronómetro corre sin un error inesperado', false, String(error?.stack ?? error).slice(0, 400));
+}
+`;
+}
+
+// ─── El plazo sobre una HIJA del agregado (G46, inc. 7a de PLAN-ROBUSTEZ-GENERADORES.md) ──────────────────────────
+//
+// El gemelo de keel-spring/src/lib/child-timer-probes.js: DLC-1 (el save de la raíz arma el temporizador de la hija que
+// entra en el estado, en su transacción), DLC-2 (el handler carga la raíz por el id de la hija y despacha by con los dos
+// ids) y DLC-3 (una hija que ya salió se descarta). El reclamo, el arriendo y el sondeo son los del plazo de la raíz, que
+// ya miden DL-4 a DL-10 sobre verification-codes. El id armado se lee RECLAMANDO el temporizador: así la sonda no depende
+// de cómo guarda cada motor `entity_id`.
+
+/** Los sujetos del par con el plazo sobre una hija, por rama (keel-core/test/helpers/child-deadline-designs.js). */
+export const CHILD_TIMER_SUBJECTS = Object.freeze({ relational: 'inbox-child-deadline', document: 'inbox-child-deadline-mongo' });
+
+export const CHILD_TIMER_CASES = Object.freeze([
+  { id: 'DLC-1', what: 'el save de la raíz arma el temporizador de la hija que entra en el estado, en su transacción' },
+  { id: 'DLC-2', what: 'el handler carga la raíz por el id de la hija y despacha by con los dos ids: la hija caduca' },
+  { id: 'DLC-3', what: 'el temporizador de una hija que ya salió del estado se descarta sin transición' }
+]);
+
+/** El sujeto: el primer plazo sobre una hija, con su raíz y su relación; null sin ninguno. */
+export function childTimerSubject(model) {
+  const entry = modelDeadlines(model).find(({ entity }) => deadlineOwner(model, entity)?.child);
+  if (!entry) return null;
+  const owner = deadlineOwner(model, entry.entity);
+  const { entity, deadline } = entry;
+  const lateTarget = entity.lifecycle.transitions.find((transition) => transition.from === deadline.state)?.to.find((state) => state !== deadline.to) ?? null;
+  return { ...entry, owner, lateTarget, enumType: entity.lifecycle.enumType, statusField: entity.lifecycle.field };
+}
+
+/** Los sabotajes de la hija: [sufijo del archivo, expresión, sustituto] por rama, y los casos que tienen que caer. */
+export const CHILD_TIMER_SABOTAGES = Object.freeze({
+  'dl-child-no-arm': {
+    relational: ['-repository-impl.ts', /if \(child\.\w+ === \w+\.\w+ && previous/g, 'if (false && previous'],
+    document: ['-repository-impl.ts', /if \(child\.\w+ === \w+\.\w+ && previous/g, 'if (false && previous'],
+    breaks: ['DLC-1']
+  },
+  'dl-child-finder': {
+    relational: ['-repository-impl.ts', /return child\?\.(\w+) == null \? null : this\.findById\(child\.\1\);/, 'return child == null ? null : this.findById(child.id);'],
+    document: ['-repository-impl.ts', /findOne\(\{ '[\w.]+\._id': /, "findOne({ '_id': "],
+    breaks: ['DLC-2']
+  }
+});
+
+export const isChildTimerSabotage = (id) => Boolean(id && CHILD_TIMER_SABOTAGES[id]);
+
+/** El veredicto de un sabotaje de la hija: verde si caen EXACTAMENTE sus casos DLC. */
+export function childTimerSabotageVerdict(checks, id) {
+  const failed = [...new Set(checks.filter((entry) => !entry.ok && /^DLC-\d+:/.test(entry.name)).map((entry) => entry.name.split(':')[0]))].sort();
+  const want = [...CHILD_TIMER_SABOTAGES[id].breaks].sort();
+  return { exact: failed.join() === want.join(), failed, want };
+}
+
+/** El método semántico que escribiría el agente en la HIJA: un método público de prueba (los de transición son privados). */
+export function childTimerProbePatch(model, file) {
+  const subject = childTimerSubject(model);
+  if (!subject || !file.path.endsWith(classPath(DIRS.entities, subject.entity.name))) return file.content;
+  const anchor = `  get ${subject.entity.idField?.name ?? 'id'}(): `;
+  if (!file.content.includes(anchor)) throw new Error(`timer-probes: el parche de la hija no aplica en ${file.path}`);
+  const method = `  /** Sonda del plazo sobre una hija (db-check/doc-check): el método semántico que escribiría el agente. */
+  probeTransition(target: ${subject.enumType}, now?: Date, deadlines?: ${deadlinesClass(model)}): void {
+    if (now === undefined || deadlines === undefined) this.transitionTo(target);
+    else this.transitionTo(target, now, deadlines);
+  }
+
+`;
+  return file.content.replace(anchor, `${method}${anchor}`);
+}
+
+/** El bloque DLC-1 a DLC-3. `adapterArgs` es la lista de argumentos del adaptador de la raíz. */
+export function childTimerBlock(model, ctx, { adapterArgs }) {
+  const subject = childTimerSubject(model);
+  if (!subject) return '';
+  const { entity: child, deadline, kind, owner, enumType, statusField, lateTarget } = subject;
+  const root = owner.root;
+  const relation = owner.relation.name;
+  const { rootField, childField } = childDeadlineMessage(owner);
+  const childId = child.idField?.name ?? 'id';
+  const rootId = root.idField?.name ?? 'id';
+  const component = deadlineComponent(child.name, deadline.stateName);
+  const support = timerSupport(model);
+  const caseName = (id) => CHILD_TIMER_CASES.find((entry) => entry.id === id).what;
+  ctx.imports.add(`${enumType}|${classPath(DIRS.enums, enumType)}`);
+  const rootSample = sampleEntity(model, root, ctx, 'childtimer');
+  const childSample = sampleEntity(model, child, ctx, 'childtimer');
+  const enumOf = (constant) => `${enumType}.${constant}`;
+  return `
+// ═══ El plazo sobre una hija (DSL 2.26, G46): ${child.name}, hija de ${root.name}, en '${deadline.stateName}' ═══
+{
+  const { ${adapterClass(root)}: ChildTimerRepository } = await import('${distOf(adapterPath(root))}');
+  const { TimerPoller } = await import('${distOf(TIMER_POLLER_TS)}');
+  const { KeelTimerPurge } = await import('${distOf(TIMER_PURGE_TS)}');
+  const { TimerKinds } = await import('${distOf(TIMER_KINDS_TS)}');
+  const { ${deadlineHandlerClass(child.name, deadline.stateName)}: ChildDeadlineHandler } = await import('${distOf(deadlineHandlerPath(child.name, deadline.stateName))}');
+  const KIND = TimerKinds.${kindConstant(child.name, deadline.stateName)};
+  check('DLC: el kind del plazo de la hija es el de keel-core', KIND === ${JSON.stringify(kind)}, KIND);
+  const DL_MS = timerDeadlines.${component};
+  const repository = new ChildTimerRepository(${adapterArgs});
+  const ROOT_STATE = stateOf(${rootSample});
+  const CHILD_STATE = stateOf(${childSample});
+  const childOf = (status, since, id = randomUUID()) => new ${child.name}({ ...CHILD_STATE, ${childId}: id, ${statusField}: status, ${deadline.since}: since });
+  const rootOf = (code, id = randomUUID()) => new ${root.name}({ ...ROOT_STATE, ${rootId}: id, ${relation}: [code], lockVersion: null });
+  // Lo que escribiría el agente en el handler de ${deadline.by}: cargar la raíz, transicionar la hija y guardar la raíz.
+  const mediator = {
+    dispatch: (command) =>
+      tx.inTransaction(async () => {
+        const found = await repository.findById(command.${rootField});
+        found.${relation}.find((candidate) => candidate.${childId} === command.${childField}).probeTransition(${enumOf(deadline.to)});
+        await repository.save(found);
+      })
+  };
+  const handler = new ChildDeadlineHandler(repository, mediator, timerDeadlines);
+  const settingsOf = { enabled: true, maxSleepMs: 30_000, batchSize: 50, leaseMs: 60_000, maxAttempts: 10, retryDelayMs: 0, retentionDays: 7, purgeCron: '0 30 5 * * *' };
+  const poller = () => new TimerPoller(timerStore, [handler], [new KeelTimerPurge(timerStore, settingsOf)], settingsOf, tx, timerSignal);
+  const clear = async () => {
+    ${support.clear}
+  };
+  const timers = async (kind) => {
+    ${support.count}
+  };
+  const fire = async (kind) => {
+    ${support.fire}
+  };
+  /** Guarda una raíz nueva con una hija en \`status\` por el adaptador, en una transacción: [raíz, hija]. */
+  const save = async (status, since) => {
+    const ids = [randomUUID(), randomUUID()];
+    await tx.inTransaction(() => repository.save(rootOf(childOf(status, since, ids[1]), ids[0])));
+    return ids;
+  };
+  /** Una hija con el plazo vencido hace un minuto, con su temporizador armado a mano (no mide el armado). */
+  const expired = async () => {
+    const since = new Date((await timerStore.dbNow()).getTime() - DL_MS - 60_000);
+    const ids = await save(${enumOf(deadline.state)}, since);
+    await tx.inTransaction(() => timerStore.arm(KIND, ids[1], new Date(since.getTime() + DL_MS)));
+    return ids;
+  };
+  const childState = async ([rootIdValue, childIdValue]) =>
+    (await repository.findById(rootIdValue))?.${relation}.find((candidate) => candidate.${childId} === childIdValue)?.${statusField};
+  const dlc = async (id, what, run) => {
+    try {
+      await clear();
+      await run();
+    } catch (error) {
+      check(\`\${id}: \${what}\`, false, error?.stack ?? error);
+    }
+  };
+  await dlc('DLC-1', ${JSON.stringify(caseName('DLC-1'))}, async () => {
+    const ids = await save(${enumOf(deadline.state)}, await timerStore.dbNow());
+    check("DLC-1: guardar la raíz con una hija que entra en '${deadline.stateName}' arma un temporizador", (await timers(KIND)) === 1, await timers(KIND));
+    await fire(KIND);
+    const claimed = await timerStore.claim([KIND], 10, 60_000, randomUUID());
+    check('DLC-1: el temporizador lleva el id de la HIJA, no el de la raíz', claimed[0]?.entityId === ids[1], claimed[0]?.entityId);
+    await clear();
+    try {
+      await tx.inTransaction(async () => {
+        await repository.save(rootOf(childOf(${enumOf(deadline.state)}, await timerStore.dbNow())));
+        throw new Error('revierte');
+      });
+    } catch {
+      // la transacción revirtió a propósito
+    }
+    check('DLC-1: si la transacción revierte, no queda temporizador de la hija', (await timers(KIND)) === 0, await timers(KIND));
+  });
+  await dlc('DLC-2', ${JSON.stringify(caseName('DLC-2'))}, async () => {
+    const ids = await expired();
+    await poller().pollOnce();
+    check("DLC-2: vencido el plazo, la hija pasa a '${deadline.toName}'", (await childState(ids)) === ${enumOf(deadline.to)}, await childState(ids));
+    check('DLC-2: el temporizador cumplido se borra', (await timers(KIND)) === 0, await timers(KIND));
+  });
+  await dlc('DLC-3', ${JSON.stringify(caseName('DLC-3'))}, async () => {
+    const ids = await expired();${lateTarget ? `
+    await tx.inTransaction(async () => {
+      const found = await repository.findById(ids[0]);
+      const code = found.${relation}.find((candidate) => candidate.${childId} === ids[1]);
+      code.probeTransition(${enumOf(lateTarget)}, code.${deadline.since}, timerDeadlines);
+      await repository.save(found);
+    });` : ''}
+    await poller().pollOnce();
+    check('DLC-3: el temporizador de una hija que ya salió del estado se descarta', (await timers(KIND)) === 0, await timers(KIND));
+    check("DLC-3: el cronómetro no mueve una hija que ya no está en '${deadline.stateName}'", (await childState(ids)) === ${enumOf(lateTarget ?? deadline.to)}, await childState(ids));
+  });
 }
 `;
 }

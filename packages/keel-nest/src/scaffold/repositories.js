@@ -14,16 +14,18 @@
 //     guardar el grafo; cero filas es otra escritura que ganó (o un borrado), y sale como conflicto;
 //   · la AUDITORÍA: `created_*`/`updated_*` los estampa el adaptador, como el listener de Spring Data.
 
-import { persistedMembers, collectInternalEntities, orderingFieldOf, orderingTieBreakerOf, partialUniqueIndexes, storedWhenValue, LOCK_VERSION, keyShadow, naturalKeyBatchReason, uniqueFields, internalUniqueKeys, childReliefs, childReliefNote } from '@keel-system/keel-core/gen';
+import { persistedMembers, collectInternalEntities, orderingFieldOf, orderingTieBreakerOf, partialUniqueIndexes, storedWhenValue, LOCK_VERSION, keyShadow, naturalKeyBatchReason, uniqueFields, internalUniqueKeys, childReliefs, childReliefNote, backReferenceTo } from '@keel-system/keel-core/gen';
 import { pluralize } from '@keel-system/keel-core/gen/naming';
 import { idBatchReason, listedIdQueries } from '@keel-system/keel-core/gen/ref-targets';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
-import { DIRS, classPath, capitalize, entityDir, tsModule, tsString } from './render.js';
+import { DIRS, classPath, capitalize, decapitalize, entityDir, tsModule, tsString } from './render.js';
 import { PRECONDITION_FAILED_TS, loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
 import { bridgeClass, bridgePath, usesBridge } from './messaging.js';
 import { domainMembers } from './entities.js';
 import { adapterClaimMethods, adapterGuardMethods, claimDependencies, portClaimMethods, portGuardMethods } from './claim.js';
-import { adapterArming, armingDependencies } from './timer.js';
+import { adapterArming, armingDependencies, childArming, childDeadlinesOf } from './timer.js';
+import { childIdDocumentPath } from '@keel-system/keel-core/gen/internal-unique';
+import { rootByChildFinder } from '@keel-system/keel-core/gen/deadlines';
 import { adapterReconciliationMethods, portReconciliationMethods, reconciliationDependencies } from './reconciliation-claim.js';
 import { renderDocumentAdapter } from './document-repositories.js';
 import { AUDIT_ACTOR_TS } from './audit-actor.js';
@@ -127,6 +129,24 @@ export function uniqueFieldFinders(model, entity) {
  * raíz. Sin él, el agente lo escribía a mano en el puerto y el adaptador generados (corrida payment-dotnet,
  * `ExistsByRefundRequestId`). El mismo criterio que keel-spring, keel-dotnet y keel-go.
  */
+/**
+ * `findBy<Hija>Id` en el puerto de una raíz con hijas que tienen un plazo (DSL 2.26 sobre una hija, G46): el handler del
+ * cronómetro solo tiene el id de la HIJA y carga la raíz por él (keel-core, `deadlines.js`, D3). Uno por hija.
+ */
+export function childDeadlineFinders(model, entity) {
+  const seen = new Set();
+  return childDeadlinesOf(model, entity)
+    .map(({ owner }) => owner)
+    .filter((owner) => !seen.has(owner.child.name) && seen.add(owner.child.name))
+    .map((owner) => ({
+      owner,
+      name: rootByChildFinder(owner),
+      param: `${owner.child.name.charAt(0).toLowerCase()}${owner.child.name.slice(1)}Id`,
+      childId: owner.child.idField?.name ?? 'id',
+      documentPath: childIdDocumentPath(model, owner)
+    }));
+}
+
 export function internalUniqueFinders(model, entity) {
   if (!entity.isAggregateRoot) return [];
   const taken = new Set(
@@ -375,6 +395,15 @@ function renderPort(model, entity) {
 ` + `  abstract ${unique.name}(${unique.params.map((p) => `${p.name}: ${p.type}`).join(', ')}): Promise<${entity.name} | null>;`
     );
   }
+  for (const child of childDeadlineFinders(model, entity)) {
+    methods.push(
+      `  /**
+   * El ${entity.name} que contiene el ${child.owner.child.name} con este id: lo usa el cronómetro, que solo tiene el id
+   * de la hija para despachar su plazo.
+   */
+` + `  abstract ${child.name}(${child.param}: string): Promise<${entity.name} | null>;`
+    );
+  }
   for (const exists of internalUniqueFinders(model, entity)) {
     imports.push(...exists.imports);
     methods.push(
@@ -538,6 +567,18 @@ function renderAdapter(model, entity) {
     methods.push(`  async ${occupant.name}(${occupant.params.map((p) => `${p.name}: ${p.type}`).join(', ')}): Promise<${entity.name} | null> {
     const found = await this.manager.findOne(${ormClass(entity.name)}, ${liveOptions(`{ ${where.join(', ')} }`)});
     return found == null ? null : toDomain${entity.name}(found);
+  }`);
+  }
+
+  for (const child of childDeadlineFinders(model, entity)) {
+    const childOrm = ormClass(child.owner.child.name);
+    imports.push({ symbol: childOrm, from: ormPath(child.owner.child.name) });
+    const fk = fkProperty(backReferenceTo(model, child.owner.child.name, entity.name) ?? `${decapitalize(entity.name)}Owner`);
+    // La hija se busca en SU tabla y la raíz se carga ENTERA por su id: filtrar la raíz por la hija cargaría la colección
+    // recortada a esa hija.
+    methods.push(`  async ${child.name}(${child.param}: string): Promise<${entity.name} | null> {
+    const child = await this.manager.findOne(${childOrm}, { where: { ${child.childId}: ${child.param} }, select: { ${child.childId}: true, ${fk}: true } });
+    return child?.${fk} == null ? null : this.findById(child.${fk});
   }`);
   }
 
@@ -760,6 +801,15 @@ function saveMethod(model, entity, imports) {
   if (arming) {
     lines.push(`      const previous = await manager.findOne(${ormClass(entity.name)}, { where: { ${idName}: entity.${idName} }, select: { ${idName}: true, ${lifecycleField}: true } });`);
   }
+  // El armado de los plazos de las HIJAS (G46): la raíz guardada, con sus hijas, leída en esta misma transacción.
+  const childRelations = Object.keys(relationsTree(model, entity)).length > 0 ? `, relations: ${literal(relationsTree(model, entity))}` : '';
+  const childArmed = childArming(
+    model,
+    entity,
+    imports,
+    `await manager.findOne(${ormClass(entity.name)}, { where: { ${idName}: entity.${idName} }${childRelations} }).then((row) => (row == null ? null : toDomain${entity.name}(row)))`
+  );
+  if (childArmed) lines.push(childArmed.before);
   // El historial (DSL 2.29, T1): lo que había, LEÍDO antes de escribir —TypeORM no tiene entidad gestionada—, tras subir
   // la versión (la fila ya está bloqueada) y dentro de la misma transacción.
   const recorded = history.recordsHistory(entity);
@@ -770,6 +820,7 @@ function saveMethod(model, entity, imports) {
   lines.push(...childReliefLines(model, entity, imports));
   lines.push(`      const saved = await manager.save(${ormClass(entity.name)}, orm);`);
   if (arming) lines.push(arming);
+  if (childArmed) lines.push(childArmed.after);
   if (emitsEvents && usesBridge(model)) {
     // Los eventos que la raíz acumuló salen por el puente DENTRO de esta transacción: con outbox, la fila
     // y el cambio confirman o revierten juntos; con best-effort, se publican tras el commit.

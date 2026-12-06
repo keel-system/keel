@@ -52,7 +52,10 @@ export function repositoryOf(model, operation) {
   if (!service.entity) return roots.length === 1 ? roots[0] : null;
   const target = model.entities.find((entity) => entity.name === service.entity);
   const rootName = target?.rootEntity ?? service.entity;
-  return roots.find((entity) => entity.name === rootName) ?? null;
+  // Y la raíz de la entidad que mueven sus `transitions`: una operación que solo transiciona una HIJA (la `by` de un plazo
+  // sobre una hija, G46: `expireCode`, con `void` de salida) se agrupa por su nombre y se quedaba sin repositorio.
+  const transitioned = model.entities.find((entity) => entity.name === operation.transitions?.[0]?.entity);
+  return roots.find((entity) => entity.name === rootName) ?? roots.find((entity) => entity.name === transitioned?.rootEntity) ?? null;
 }
 
 /** ¿Alguna operación de la raíz pagina? Entonces su puerto lista por página. */

@@ -26,7 +26,8 @@ import { domainMembers } from './entities.js';
 import { TEXT_FOLD_TS } from './persistence-entities.js';
 import { BSON_VALUES_TS } from './document-persistence.js';
 import { PERSISTENCE_ERRORS_TS, PAGE_TS, TRANSACTION_CONTEXT_TS, adapterClass, adapterPath, portClass, portPath, isPaginated, naturalKeyFinder, naturalKeyBatchFinder, occupantFinders, uniqueFieldFinders, internalUniqueFinders, constructorOf, emitsDomainEvents, credentialFinders } from './repositories.js';
-import { adapterArming } from './timer.js';
+import { adapterArming, childArming } from './timer.js';
+import { childDeadlineFinders } from './repositories.js';
 import { documentGuardMethods, documentReconciliationMethods, documentSweepClaimMethods, storedState } from './document-stores.js';
 import { sweepPassImport } from './timer.js';
 import { entityFinders, finderSignature, RANGE_OPERATORS, sortConstant, sortConstants } from './finders.js';
@@ -345,6 +346,18 @@ function saveMethod(model, entity, use) {
       `      const previousState = previous == null ? null : ${use.helper('fromEnumName', `${lifecycle.enumType}, previous.${lifecycleKey}`)};`
     );
   }
+  // El armado de los plazos de las HIJAS (G46): el documento guardado, leído con la sesión de la transacción.
+  const childImports = [];
+  const childArmed = childArming(
+    model,
+    entity,
+    childImports,
+    `await this.collection.findOne({ ${DOCUMENT_ID}: id }, { session }).then((row) => (row == null ? null : toDomain${entity.name}(row)))`
+  );
+  if (childArmed) {
+    for (const imp of childImports) use.import(imp);
+    lines.push(childArmed.before);
+  }
   if (policyTimestamps) lines.push('      // La auditoría de política: `updated_at` en cada escritura, `created_at` solo al nacer.', '      fields.updated_at = now;');
   if (policyAuthorship) lines.push('      // La autoría de política: `updated_by` en cada escritura, `created_by` solo al nacer.', '      fields.updated_by = actor;');
   const onInsert = [policyTimestamps ? 'created_at: now' : null, policyAuthorship ? 'created_by: actor' : null].filter(Boolean);
@@ -373,6 +386,7 @@ function saveMethod(model, entity, use) {
     lines.push(`      await this.collection.updateOne({ ${DOCUMENT_ID}: id }, { $set: fields${creation} }, { upsert: true, session });`);
   }
   if (arming) lines.push(arming);
+  if (childArmed) lines.push(childArmed.after);
   const emitsEvents = (model.events ?? []).some((event) => event.aggregates.includes(entity.name));
   if (emitsEvents && emitsDomainEvents(model, entity)) {
     // Los eventos que la raíz acumuló salen por el puente DENTRO de esta transacción: con outbox, el documento
@@ -477,6 +491,15 @@ export function renderDocumentAdapter(model, entity) {
     const filter = live(keyFilter(model, entity, finder, use));
     methods.push(`  async ${finder.name}(${finder.params.map((p) => `${p.name}: ${p.type}`).join(', ')}): Promise<${entity.name} | null> {
     const found = await this.collection.findOne(${filter}, { session: this.session });
+    return found == null ? null : toDomain${entity.name}(found);
+  }`);
+  }
+
+  for (const child of childDeadlineFinders(model, entity)) {
+    // La ruta del id de la hija dentro del documento de la raíz (keel-core, childIdDocumentPath).
+    const idField = child.owner.child.idField;
+    methods.push(`  async ${child.name}(${child.param}: string): Promise<${entity.name} | null> {
+    const found = await this.collection.findOne({ ${tsString(child.documentPath)}: ${writeScalar(idField, child.param, use)} }, { session: this.session });
     return found == null ? null : toDomain${entity.name}(found);
   }`);
   }

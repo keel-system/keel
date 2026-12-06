@@ -28,7 +28,16 @@
 // no se aparca: se rearma. El relay sigue en su bucle: migra en el incremento 9. El modo POR RÉPLICA no se emite (su
 // único usuario es el relay, inc. 9).
 
-import { modelDeadlines, usesDeadlines, lateGuards, deadlineOf, CLOCK_PORT } from '@keel-system/keel-core/gen/deadlines';
+import {
+  modelDeadlines,
+  usesDeadlines,
+  lateGuards,
+  deadlineOf,
+  deadlineOwner,
+  childDeadlineMessage,
+  rootByChildFinder,
+  CLOCK_PORT
+} from '@keel-system/keel-core/gen/deadlines';
 import { TIMER_DATABASES, claimDrains, clusterRecurrings, scheduledByTimer, timerPurges, timerSchedules, usesTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { agingSweeps, documentAgingTargets, relationalAgingTargets } from '@keel-system/keel-core/gen/aging-targets';
 import { rescueProbes } from '@keel-system/keel-core/gen';
@@ -273,12 +282,60 @@ function deadlinesOf(model, entity) {
 
 /** Las dependencias del constructor del adaptador que arma: el almacén y los plazos vigentes. Van las ÚLTIMAS. */
 export function armingDependencies(model, entity) {
-  if (deadlinesOf(model, entity).length === 0) return [];
+  if (deadlinesOf(model, entity).length === 0 && childDeadlinesOf(model, entity).length === 0) return [];
   return [
     { token: 'TimerStore', name: 'timers', type: 'TimerStore', imports: [{ symbol: 'TimerStore', from: TIMER_STORE_TS }] },
     { token: deadlinesClass(model), name: 'deadlines', type: deadlinesClass(model), imports: [{ symbol: deadlinesClass(model), from: deadlinesPath(model) }] }
   ];
 }
+
+/** Los plazos de las HIJAS de una raíz (G46): `{ entry, owner }`, que arma el save de la raíz. */
+export function childDeadlinesOf(model, root) {
+  if (!root.isAggregateRoot) return [];
+  return modelDeadlines(model)
+    .map((entry) => ({ entry, owner: deadlineOwner(model, entry.entity) }))
+    .filter(({ owner }) => owner?.child && owner.root.name === root.name);
+}
+
+/**
+ * El armado de los plazos de las HIJAS en el save de la raíz (keel-core, `childDeadlineArming`, D2), o null: `before`
+ * guarda el estado que cada hija tenía en la base, por su id, leyendo la raíz guardada (`previousRoot`, una expresión
+ * que da el agregado del dominio o null); `after` arma, tras persistir y en la misma transacción, las que ENTRAN en el
+ * estado del plazo.
+ */
+export function childArming(model, entity, imports, previousRoot) {
+  const children = childDeadlinesOf(model, entity);
+  if (children.length === 0) return null;
+  imports.push({ symbol: 'TimerKinds', from: TIMER_KINDS_TS });
+  const relations = new Map();
+  for (const { owner } of children) relations.set(owner.relation.name, owner);
+  const previousName = `previous${entity.name}`;
+  const before = [
+    `      // El estado que cada hija con plazo tenía en la base: arma su temporizador solo la que ENTRA en el estado.`,
+    `      const ${previousName} = ${previousRoot};`,
+    ...[...relations.values()].map((owner) => {
+      const { field } = owner.child.lifecycle;
+      const id = owner.child.idField?.name ?? 'id';
+      return `      const previous${capitalizeFirst(owner.relation.name)} = new Map((${previousName}?.${owner.relation.name} ?? []).map((child) => [child.${id}, child.${field}] as const));`;
+    })
+  ].join('\n');
+  const after = children
+    .map(({ entry: { entity: child, deadline }, owner }) => {
+      const { field, enumType } = child.lifecycle;
+      imports.push({ symbol: enumType, from: classPath(DIRS.enums, enumType) });
+      const id = child.idField?.name ?? 'id';
+      return `      // El plazo de ${child.name} en '${deadline.stateName}' se ARMA por hija al entrar, en esta misma transacción.
+      for (const child of entity.${owner.relation.name}) {
+        if (child.${field} === ${enumType}.${deadline.state} && previous${capitalizeFirst(owner.relation.name)}.get(child.${id}) !== ${enumType}.${deadline.state}) {
+          await this.timers.arm(TimerKinds.${kindConstant(child.name, deadline.stateName)}, child.${id}, new Date(child.${deadline.since}.getTime() + this.deadlines.${deadlineComponent(child.name, deadline.stateName)}));
+        }
+      }`;
+    })
+    .join('\n');
+  return { before, after };
+}
+
+const capitalizeFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * Las líneas del armado en el `save` del adaptador, o null. `previous` es la expresión del estado que la entidad tenía
@@ -1514,7 +1571,10 @@ function findOperation(model, name) {
   return (model.services ?? []).flatMap((service) => service.operations ?? []).find((operation) => operation.name === name);
 }
 
-function deadlineHandlerFile(model, { entity, deadline }) {
+function deadlineHandlerFile(model, entry) {
+  const owner = deadlineOwner(model, entry.entity);
+  if (owner?.child) return childDeadlineHandlerFile(model, entry, owner);
+  const { entity, deadline } = entry;
   const className = deadlineHandlerClass(entity.name, deadline.stateName);
   const file = deadlineHandlerPath(entity.name, deadline.stateName);
   const operation = findOperation(model, deadline.by);
@@ -1570,6 +1630,76 @@ export class ${className} implements TimerHandler {
     const found = await this.${repository}.findById(timer.entityId);
     if (found == null || found.${field} !== ${enumType}.${deadline.state}) return TimerOutcome.finished();
     const due = new Date(found.${deadline.since}.getTime() + this.deadlines.${deadlineComponent(entity.name, deadline.stateName)});
+    if (due.getTime() > dbNow.getTime()) return TimerOutcome.rescheduleAt(due);
+    ${dispatch}
+    return TimerOutcome.finished();
+  }
+}`
+  );
+}
+
+/**
+ * El handler del plazo de una HIJA (G46, keel-core `deadlines.js` D3-D4): el temporizador lleva el id de la hija, así que
+ * carga la RAÍZ con `findBy<Hija>Id`, busca la hija en ella y despacha `by` con los dos ids. Revalida como el de la raíz.
+ */
+function childDeadlineHandlerFile(model, { entity: child, deadline }, owner) {
+  const root = owner.root;
+  const className = deadlineHandlerClass(child.name, deadline.stateName);
+  const file = deadlineHandlerPath(child.name, deadline.stateName);
+  const operation = findOperation(model, deadline.by);
+  const { field, enumType } = child.lifecycle;
+  const { rootField, childField } = childDeadlineMessage(owner);
+  const correlated = usesCorrelation(model);
+  const repository = `${decap(root.name)}Repository`;
+  const rootId = root.idField?.name ?? 'id';
+  const childId = child.idField?.name ?? 'id';
+  const imports = [
+    { symbol: 'Inject', from: '@nestjs/common' },
+    { symbol: 'Injectable', from: '@nestjs/common' },
+    { symbol: 'UseCaseMediator', from: MEDIATOR_TS },
+    { symbol: operation.messageClass, from: messagePath(operation) },
+    { symbol: portClass(root), from: portPath(root) },
+    { symbol: enumType, from: classPath(DIRS.enums, enumType) },
+    { symbol: deadlinesClass(model), from: deadlinesPath(model) },
+    { symbol: 'TimerKinds', from: TIMER_KINDS_TS },
+    { symbol: 'ClaimedTimer', from: TIMER_STORE_TS, type: true },
+    { symbol: 'TimerHandler', from: TIMER_STORE_TS, type: true },
+    { symbol: 'TimerOutcome', from: TIMER_STORE_TS },
+    ...(correlated ? [{ symbol: 'randomUUID', from: 'node:crypto' }, { symbol: 'CorrelationContext', from: CORRELATION_TS }] : [])
+  ];
+  // La frontera neutral (childDeadlineFrontierErrors) garantiza que el mensaje son exactamente esos dos ids.
+  const message = `new ${operation.messageClass}({ ${rootField}: container.${rootId}, ${childField}: timer.entityId })`;
+  const dispatch = correlated
+    ? `// Cada disparo es una TRAZA nueva: no la origina ninguna petición, así que aquí nace su correlación.
+    await CorrelationContext.runWith(randomUUID(), () => this.mediator.dispatch(${message}));`
+    : `await this.mediator.dispatch(${message});`;
+  return tsModule(
+    file,
+    imports,
+    `/**
+ * El plazo de ${child.name} en '${deadline.stateName}' (DSL 2.26, sobre una hija de ${root.name}): vencido ${deadline.since} + el
+ * plazo vigente, la hija pasa a '${deadline.toName}' por ${operation.name}, que despacha este handler con el id de la raíz y el
+ * de la hija.
+ *
+ * El temporizador lleva el id de la HIJA: el handler carga su ${root.name} por él (${rootByChildFinder(owner)}). Antes de
+ * despachar REVALIDA, con la hora de la base y el plazo de AHORA: si la hija ya no existe o ya salió de
+ * '${deadline.stateName}', el temporizador se descarta sin transición (DL-8); si todavía no vence, se rearma (DL-9).
+ */
+@Injectable()
+export class ${className} implements TimerHandler {
+  readonly kind = TimerKinds.${kindConstant(child.name, deadline.stateName)};
+
+  constructor(
+    @Inject(${portClass(root)}) private readonly ${repository}: ${portClass(root)},
+    @Inject(UseCaseMediator) private readonly mediator: UseCaseMediator,
+    @Inject(${deadlinesClass(model)}) private readonly deadlines: ${deadlinesClass(model)}
+  ) {}
+
+  async handle(timer: ClaimedTimer, dbNow: Date): Promise<TimerOutcome> {
+    const container = await this.${repository}.${rootByChildFinder(owner)}(timer.entityId);
+    const found = container?.${owner.relation.name}.find((candidate) => candidate.${childId} === timer.entityId) ?? null;
+    if (container == null || found == null || found.${field} !== ${enumType}.${deadline.state}) return TimerOutcome.finished();
+    const due = new Date(found.${deadline.since}.getTime() + this.deadlines.${deadlineComponent(child.name, deadline.stateName)});
     if (due.getTime() > dbNow.getTime()) return TimerOutcome.rescheduleAt(due);
     ${dispatch}
     return TimerOutcome.finished();

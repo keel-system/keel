@@ -35,6 +35,7 @@ import { CONDITIONAL_WRITE_DESIGNS } from '../../keel-core/test/helpers/conditio
 import { CHILD_CONDITIONAL_DESIGNS } from '../../keel-core/test/helpers/child-conditional-designs.js';
 import { ENUM_SHADOW_DESIGNS } from '../../keel-core/test/helpers/enum-shadow-designs.js';
 import { OPTIONAL_VO_DESIGNS } from '../../keel-core/test/helpers/optional-vo-designs.js';
+import { CHILD_DEADLINE_DESIGNS } from '../../keel-core/test/helpers/child-deadline-designs.js';
 import { conditionalWriteBlock } from './lib/conditional-probes.js';
 import { READ_SCOPE_SABOTAGE_SPECS, isReadScopeSabotage, readScopeBlock, readScopeCases, readScopeSabotageVerdict } from './lib/read-scope-probes.js';
 import { READ_SCOPE_DESIGNS } from '../../keel-core/test/helpers/read-scope-designs.js';
@@ -61,6 +62,8 @@ import { scheduleTimerClass, scheduleTimerPath } from '../src/scaffold/timer.js'
 import { claimDrains, timerSchedules } from '@keel-system/keel-core/gen/timer-plan';
 import { PURGE_TIMER_SABOTAGES, TIMER_ADAPTER_ARGS, TIMER_SABOTAGES, isPurgeTimerSabotage, isTimerSabotage, purgeTimerBlock, purgeTimerSabotageVerdict, timerBlock, timerPreamble, timerProbePatch, timerSabotage, timerSabotageVerdict } from './lib/timer-probes.js';
 import { modelDeadlines, usesDeadlines } from '@keel-system/keel-core/gen/deadlines';
+import { armingDependencies } from '../src/scaffold/timer.js';
+import { CHILD_TIMER_SABOTAGES, childTimerBlock, childTimerProbePatch, childTimerSabotageVerdict, childTimerSubject, isChildTimerSabotage } from './lib/timer-probes.js';
 import { timerPurges, usesTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { KEEL_TIMER } from '@keel-system/keel-core/gen/timer-store';
 import os from 'node:os';
@@ -141,6 +144,8 @@ const SABOTAGES = {
       .filter((id) => timerSabotage(id, 'relational'))
       .map((id) => [id, timerSabotage(id, 'relational')])
   ),
+  // El plazo sobre una hija (G46): con --subject=inbox-child-deadline, cada uno cae en exactamente su caso DLC.
+  ...Object.fromEntries(Object.entries(CHILD_TIMER_SABOTAGES).map(([id, spec]) => [id, spec.relational])),
   // Las purgas en modo clúster (DSL 2.26, inc. 7): con --subject=notification-mailer, caen R1 y RC-1 del bloque de purgas.
   ...Object.fromEntries(Object.entries(PURGE_TIMER_SABOTAGES).map(([id, { spec }]) => [id, spec])),
   // El reclamo cambia el estado sin subir la versión: con --subject=notification-mailer o job-dispatch, cae GV-1.
@@ -209,7 +214,7 @@ const only = args.find((arg) => arg.startsWith('--database='))?.split('=')[1] ??
 const onlySubject = args.find((arg) => arg.startsWith('--subject='))?.split('=')[1] ?? null;
 const ENGINES = (only ? [only] : ['postgresql', 'mysql']).filter((engine) => DATABASES[engine]);
 // Las formas del esquema que cubre cada sujeto (ver la cabecera).
-const SUBJECTS = ['product-catalog', 'job-dispatch', 'job-dispatch-cycles', 'payout-runs', 'notification-mailer', 'catalog-extended', 'stock-reservation', 'product-catalog-finder', 'product-catalog-authorship', 'mailer-author', 'shop-api', 'catalog-conditional', 'verification-codes', 'vault-scoped', 'shop-scoped', 'cards-logical', 'codes-anonymize', 'codes-delete', 'vault-logical-scoped', 'cards-history', 'cards-history-anonymize', 'vault-history-scoped', 'catalog-batch', 'catalog-batch-atomic', 'catalog-batch-async', 'catalog-batch-keyed', 'catalog-batch-atomic-keyed', 'catalog-invariants', 'catalog-search', 'payment-checkout', 'mailer-child-conditional', 'mailer-child-conditional-enum', 'mailer-optional-vo'];
+const SUBJECTS = ['product-catalog', 'job-dispatch', 'job-dispatch-cycles', 'payout-runs', 'notification-mailer', 'catalog-extended', 'stock-reservation', 'product-catalog-finder', 'product-catalog-authorship', 'mailer-author', 'shop-api', 'catalog-conditional', 'verification-codes', 'vault-scoped', 'shop-scoped', 'cards-logical', 'codes-anonymize', 'codes-delete', 'vault-logical-scoped', 'cards-history', 'cards-history-anonymize', 'vault-history-scoped', 'catalog-batch', 'catalog-batch-atomic', 'catalog-batch-async', 'catalog-batch-keyed', 'catalog-batch-atomic-keyed', 'catalog-invariants', 'catalog-search', 'payment-checkout', 'mailer-child-conditional', 'mailer-child-conditional-enum', 'mailer-optional-vo', 'inbox-child-deadline'];
 // Los sujetos DERIVADOS, por nombre: los finders de las búsquedas (DSL 2.22) en la forma de lista con un subcampo de value
 // object, el MISMO diseño que mide keel-dotnet (keel-core/test/helpers/finder-designs.js); y la autoría, que ninguna
 // fixture relacional declara: por política sobre product-catalog y DECLARADA sobre notification-mailer (raíz e hija),
@@ -246,7 +251,9 @@ const DERIVED = {
   // Y con la condición sobre un ENUM (corrida notifications-nest, 2026-12-04, G32): el relevo compara con su constante.
   ...Object.fromEntries(ENUM_SHADOW_DESIGNS.filter((design) => design.name === 'mailer-child-conditional-enum').map((design) => [design.name, design])),
   // Un value object con campos opcionales: el MISMO diseño que miden keel-dotnet y keel-go.
-  ...Object.fromEntries(OPTIONAL_VO_DESIGNS.filter((design) => design.name === 'mailer-optional-vo').map((design) => [design.name, design]))
+  ...Object.fromEntries(OPTIONAL_VO_DESIGNS.filter((design) => design.name === 'mailer-optional-vo').map((design) => [design.name, design])),
+  // El plazo sobre una hija (G46).
+  ...Object.fromEntries(CHILD_DEADLINE_DESIGNS.filter((design) => design.name === 'inbox-child-deadline').map((design) => [design.name, design]))
 };
 const results = [];
 
@@ -388,6 +395,9 @@ function probeScript(model, engine, db, expected) {
   const paymentSweepCode = paymentSweepBlock(model, ctx);
   // El cronómetro (DSL 2.26): antes de listar los imports, que el bloque también añade.
   const timerCode = timerBlock(model, ctx, { adapterArgs: adapterCtorArgs(model, modelDeadlines(model)[0]?.entity, ctx), replicaTx: 'new TransactionContext(dataSource, settings)' });
+  // El plazo sobre una hija (G46): el adaptador es el de su RAÍZ.
+  const childTimer = childTimerSubject(model);
+  const childTimerCode = childTimer ? childTimerBlock(model, ctx, { adapterArgs: adapterCtorArgs(model, childTimer.owner.root, ctx) }) : '';
   // El ciclo de vida del dato (DSL 2.28), también antes de los imports.
   const lifecycleCode = lifecycleBlock(model, ctx, { document: false, engine, sampleEntity, adapterOf: (owner) => `new ${adapterClass(owner)}(${adapterCtorArgs(model, owner, ctx)})` });
   // El historial de cambios (DSL 2.29), también antes de los imports: el almacén lo reciben los adaptadores.
@@ -510,7 +520,7 @@ ${invariantCode
     // El sujeto de la búsqueda (DSL 2.32) solo mide sus casos: FS-9 cuenta las filas de la tabla, y el resto de
     // product-catalog ya lo mide su propio sujeto.
     ? searchCode
-    : [blocks.join('\n'), concurrencyBlock(model, engine, roots[0], ctx), idempotencyBlock(model, engine), messagingCode, claimCode, reconciliationCode, paymentSweepCode, timerCode, purgeBlock(model), purgeTimerBlock(model), lifecycleCode, historyCode, batchCode, batchJobCode, batchKeyCode].join('\n')}
+    : [blocks.join('\n'), concurrencyBlock(model, engine, roots[0], ctx), idempotencyBlock(model, engine), messagingCode, claimCode, reconciliationCode, paymentSweepCode, timerCode, childTimerCode, purgeBlock(model), purgeTimerBlock(model), lifecycleCode, historyCode, batchCode, batchJobCode, batchKeyCode].join('\n')}
 
 await dataSource.destroy();
 console.log('@@RESULTS@@' + JSON.stringify(results));
@@ -541,7 +551,8 @@ function derivedColumns(model, rootName) {
  * sin mensajería no hay puente, así que el sumidero no va).
  */
 function adapterCtorArgs(model, root, ctx) {
-  if (!root || (!modelDeadlines(model).some(({ entity }) => entity.name === root.name) && !recordsHistory(root))) return 'tx, eventSink';
+  // El cronómetro lo recibe la raíz que arma: por un plazo suyo o de una hija (G46), lo mismo que decide el generador.
+  if (!root || (armingDependencies(model, root).length === 0 && !recordsHistory(root))) return 'tx, eventSink';
   // En el orden del constructor emitido (constructorOf): la transacción, el puente, la configuración de los barridos,
   // la tienda y los números de la reconciliación, y el cronómetro el último. stock-reservation (v1.2.0) los lleva todos:
   // sin los de en medio, el almacén del cronómetro llegaba en el sitio de otro y el adaptador no armaba nada.
@@ -553,7 +564,7 @@ function adapterCtorArgs(model, root, ctx) {
     ...(emitsDomainEvents(model, root) && model.layersPresent?.messaging ? ['eventSink'] : []),
     ...(claimsForEntity(model, root.name).length > 0 ? ['{ batchSize: {}, stalledAfterSeconds: {} }'] : []),
     ...(reconciled.length > 0 ? ['new ReconciliationClaimStore(tx)', windows] : []),
-    ...(modelDeadlines(model).some(({ entity }) => entity.name === root.name) ? TIMER_ADAPTER_ARGS : []),
+    ...(armingDependencies(model, root).length > 0 ? TIMER_ADAPTER_ARGS : []),
     // El almacén del historial (DSL 2.29), el último del constructor.
     ...(recordsHistory(root) ? ['historyStore'] : [])
   ].join(', ');
@@ -1887,7 +1898,7 @@ for (const engine of ENGINES) {
         const out = path.join(dir, file.path);
         fs.mkdirSync(path.dirname(out), { recursive: true });
         // Lo que escribiría el agente para el plazo (el método semántico de la sonda), y después el sabotaje.
-        fs.writeFileSync(out, sabotaged({ ...file, content: typeof file.content === 'string' ? batchProbePatch(model, { ...file, content: timerProbePatch(model, file) }) : file.content }));
+        fs.writeFileSync(out, sabotaged({ ...file, content: typeof file.content === 'string' ? batchProbePatch(model, { ...file, content: childTimerProbePatch(model, { ...file, content: timerProbePatch(model, file) }) }) : file.content }));
       }
       fs.symlinkSync(path.join(projectDir, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
       const compiled = run(process.execPath, [tsc, '-p', 'tsconfig.build.json'], { cwd: dir });
@@ -1987,6 +1998,12 @@ for (const engine of ENGINES) {
         const want = PAYMENT_SWEEP_SABOTAGE_CASES[sabotage];
         for (const check of checks.filter((entry) => !entry.ok && /^PS-\d+:/.test(entry.name))) console.log(`        ✘ ${check.name}${check.detail ? ` — ${check.detail}` : ''}`);
         step(`${engine} · ${subject}: sabotaje ${sabotage} cae en exactamente sus casos`, [...new Set(failed)].sort().join() === [...want].sort().join(), `esperaba [${want.join(', ')}], cayeron [${[...new Set(failed)].join(', ')}]`);
+        continue;
+      }
+      // Un sabotaje del plazo sobre una hija (G46): verde si caen EXACTAMENTE sus casos DLC.
+      if (isChildTimerSabotage(sabotage) && childTimerSubject(model)) {
+        const verdict = childTimerSabotageVerdict(checks, sabotage);
+        step(`${engine} · ${subject}: sabotaje ${sabotage} cae en exactamente sus casos`, verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
         continue;
       }
       // Un sabotaje del cronómetro se juzga al revés: verde si caen EXACTAMENTE sus casos DL (y ningún otro).

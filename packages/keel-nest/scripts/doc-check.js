@@ -55,6 +55,8 @@ import { finderBlock } from './lib/finder-probes.js';
 import { rankBlock, inverseBlock } from './lib/rank-inverse-probes.js';
 import { FINDER_DESIGNS, SEARCH_DESIGNS } from '../../keel-core/test/helpers/finder-designs.js';
 import { OPTIONAL_VO_DESIGNS } from '../../keel-core/test/helpers/optional-vo-designs.js';
+import { CHILD_DEADLINE_DESIGNS } from '../../keel-core/test/helpers/child-deadline-designs.js';
+import { CHILD_TIMER_SABOTAGES, childTimerBlock, childTimerProbePatch, childTimerSabotageVerdict, childTimerSubject, isChildTimerSabotage } from './lib/timer-probes.js';
 import { SEARCH_SABOTAGE_SPECS, isSearchSabotage, searchBlock, searchCases, searchSabotageVerdict } from './lib/search-probes.js';
 import { adapterArgs, storeBlocks, storePreamble } from './lib/document-store-probes.js';
 import { PURGE_TIMER_SABOTAGES, TIMER_SABOTAGES, isPurgeTimerSabotage, isTimerSabotage, purgeTimerBlock, purgeTimerSabotageVerdict, timerBlock, timerPreamble, timerProbePatch, timerSabotage, timerSabotageVerdict } from './lib/timer-probes.js';
@@ -99,6 +101,8 @@ const SABOTAGES = {
       .filter((id) => timerSabotage(id, 'document'))
       .map((id) => [id, timerSabotage(id, 'document')])
   ),
+  // El plazo sobre una hija (G46): con --subject=inbox-child-deadline-mongo, cada uno cae en exactamente su caso DLC.
+  ...Object.fromEntries(Object.entries(CHILD_TIMER_SABOTAGES).map(([id, spec]) => [id, spec.document])),
   // Las purgas en modo clúster (DSL 2.26, inc. 7): con --subject=notification-mailer-mongo, caen R1 y RC-1 del bloque.
   ...Object.fromEntries(Object.entries(PURGE_TIMER_SABOTAGES).map(([id, { spec }]) => [id, spec])),
   // El reclamo cambia el estado sin subir la versión: con --subject=notification-mailer-mongo o job-dispatch-mongo, cae GV-1.
@@ -219,6 +223,8 @@ const SUBJECTS = [
   ...ENTITY_CHECK_DESIGNS.filter((design) => design.name.endsWith('-mongo')).map((design) => ({ name: design.from, label: design.name, withoutLayers: [], mutate: design.mutate })),
   // Un value object con campos opcionales: el MISMO diseño que miden keel-dotnet y keel-go.
   ...OPTIONAL_VO_DESIGNS.filter((design) => design.name.includes('-mongo-')).map((design) => ({ name: design.from, label: design.name, withoutLayers: [], mutate: design.mutate })),
+  // El plazo sobre una hija (G46).
+  ...CHILD_DEADLINE_DESIGNS.filter((design) => design.name.endsWith('-mongo')).map((design) => ({ name: design.from, label: design.name, withoutLayers: [], mutate: design.mutate })),
   // La búsqueda de 2.32 sobre documentos (FS-* y SO-*): el MISMO diseño que mide keel-spring.
   ...SEARCH_DESIGNS.filter((design) => design.name.endsWith('-mongo')).map((design) => ({ name: design.from, label: design.name, withoutLayers: [], mutate: design.mutate })),
   ...HISTORY_DESIGNS.filter((design) => design.name.endsWith('-mongo')).map((design) => ({
@@ -281,6 +287,9 @@ function probeScript(model, db) {
   // El cronómetro (DSL 2.26), también antes de los imports.
   const deadlineEntity = modelDeadlines(model)[0]?.entity;
   const timerCode = deadlineEntity ? timerBlock(model, ctx, { adapterArgs: adapterArgs(model, deadlineEntity), replicaTx: 'new TransactionContext(client, settings)' }) : '';
+  // El plazo sobre una hija (G46): el adaptador es el de su RAÍZ.
+  const childTimer = childTimerSubject(model);
+  const childTimerCode = childTimer ? childTimerBlock(model, ctx, { adapterArgs: adapterArgs(model, childTimer.owner.root) }) : '';
   // El ciclo de vida del dato (DSL 2.28), también antes de los imports.
   const lifecycleCode = lifecycleBlock(model, ctx, { document: true, engine: 'mongodb', sampleEntity, adapterOf: (owner) => `new ${adapterClass(owner)}(${adapterArgs(model, owner)})` });
   // El historial de cambios (DSL 2.29), también antes de los imports: el almacén lo reciben los adaptadores.
@@ -384,7 +393,7 @@ ${invariantCode
   : searchCode
     // El sujeto de la búsqueda (DSL 2.32) solo mide sus casos: FS-9 cuenta los documentos de la colección.
     ? searchCode
-    : [blocks.join('\n'), race, stores, timerCode, lifecycleCode, historyCode, batchCode, batchJobCode, batchKeyCode, paymentSweepCode, purgeTimerBlock(model)].join('\n')}
+    : [blocks.join('\n'), race, stores, timerCode, childTimerCode, lifecycleCode, historyCode, batchCode, batchJobCode, batchKeyCode, paymentSweepCode, purgeTimerBlock(model)].join('\n')}
 
 await client.close();
 console.log('@@RESULTS@@' + JSON.stringify(results));
@@ -675,7 +684,7 @@ try {
     for (const file of files) {
       const out = path.join(dir, file.path);
       fs.mkdirSync(path.dirname(out), { recursive: true });
-      fs.writeFileSync(out, sabotaged({ ...file, content: typeof file.content === 'string' ? batchProbePatch(model, { ...file, content: timerProbePatch(model, file) }) : file.content }));
+      fs.writeFileSync(out, sabotaged({ ...file, content: typeof file.content === 'string' ? batchProbePatch(model, { ...file, content: childTimerProbePatch(model, { ...file, content: timerProbePatch(model, file) }) }) : file.content }));
     }
     fs.symlinkSync(path.join(projectDir, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
     const compiled = run(process.execPath, [tsc, '-p', 'tsconfig.build.json'], { cwd: dir });
@@ -772,6 +781,12 @@ try {
     if (isHistorySabotage(sabotage) && historyCases(model).length > 0) {
       const verdict = historySabotageVerdict(checks, sabotage, model);
       for (const check of checks.filter((entry) => !entry.ok && /^HI-\d+:/.test(entry.name))) console.log(`        ✘ ${check.name}${check.detail ? ` — ${check.detail}` : ''}`);
+      step(`${label}: sabotaje ${sabotage} cae en exactamente sus casos`, verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
+      continue;
+    }
+    // Un sabotaje del plazo sobre una hija (G46): verde si caen EXACTAMENTE sus casos DLC.
+    if (isChildTimerSabotage(sabotage) && childTimerSubject(model)) {
+      const verdict = childTimerSabotageVerdict(checks, sabotage);
       step(`${label}: sabotaje ${sabotage} cae en exactamente sus casos`, verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
       continue;
     }
