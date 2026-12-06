@@ -162,7 +162,7 @@ test('el paquete de RabbitMQ solo viaja con RabbitMQ, y la frontera aún no deja
 test('el arnés de mensajería: los helpers de keel-spring y keel-nest, con los comandos de broker-probes y la conexión por su nombre', () => {
   const { files } = plan('stock-reservation-events');
   const harness = content(files, '.IntegrationTests/Support/Messaging.cs');
-  for (const helper of ['PublishedMessages', 'DeadLetterMessages', 'PurgeMessages', 'DeliverMessage', 'DeliverStockReserved', 'StopBroker', 'StartBroker', 'DeadLetteredEvents', 'AbandonOutboxEvent', 'ClearAbandonedOutboxEvents']) {
+  for (const helper of ['PublishedMessages', 'DeadLetterMessages', 'PurgeMessages', 'DeliverMessage', 'DeliverStockReserved', 'StopBroker', 'StartBroker', 'DeadLetteredEvents', 'AbandonOutboxEvent', 'ClearAbandonedOutboxEvents', 'PendingOutboxEvents']) {
     assert.ok(harness.split('\n').some((line) => line.includes('protected static ') && line.includes(` ${helper}(`)), helper);
   }
   // Los comandos son los de keel-core/gen/broker-probes.js (la API de gestión por el contenedor devtools).

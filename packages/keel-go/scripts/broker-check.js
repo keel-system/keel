@@ -507,11 +507,16 @@ func TestBrokerPublication(t *testing.T) {
 ${mandatoryCase}
 	f.Scenario("FL-BRK-002-C: con el broker caído la fila espera, y sale al volver sin rendirse", func(s *Scenario) {
 		s.StopBroker()
+		retained := s.PendingOutboxEvents(${q(event.name)})
 		eventID := probeID("")
 		probeOutboxRow(s, probeID(""), ${q(routingKey)}, probeEnvelope(eventID))
 		time.Sleep(3 * time.Second)
-		if got := s.PublishedMessages(${q(channel)}); len(got) != 0 {
-			s.Errorf("con el broker caído se leyeron %d mensajes", len(got))
+		// G42: lo observable con el broker parado es la fila RETENIDA; el canal caído no se lee como vacío.
+		if got := s.PendingOutboxEvents(${q(event.name)}); got != retained+1 {
+			s.Errorf("retenidos = %d, se esperaban %d", got, retained+1)
+		}
+		if _, err := published(s.Context(), ${q(channel)}); err == nil || !strings.Contains(err.Error(), "el broker lo paró el propio escenario") {
+			s.Errorf("leer el canal caído tenía que fallar diciéndolo: %v", err)
 		}
 		s.StartBroker()
 		s.Eventually(func() bool { return hasEvent(s.PublishedMessages(${q(channel)}), eventID) }, ${recovery}*time.Second, "no salió tras levantar el broker")

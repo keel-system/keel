@@ -216,8 +216,8 @@ test('el token cacheado se renueva por su claim exp, no vive para siempre', () =
 // ─── El invariante del valor vacío ───────────────────────────────────────────
 
 test('el vacío que fabrica el arnés lo reconoce el predicado de su propio broker', () => {
-  // La autocomprobación del arreglo: `emptyIfBrokerStopped` tiene que devolver algo que
-  // `isEmptyRead` dé por vacío. Con RabbitMQ devolvía `""` y el predicado espera `"[]"`,
+  // La autocomprobación del arreglo (el vacío lo fabricaba `emptyIfBrokerStopped` hasta G42):
+  // `emptyReadValue` tiene que ser algo que `isEmptyRead` dé por vacío. Con RabbitMQ devolvía `""` y el predicado espera `"[]"`,
   // así que la aserción de canal vacío fallaba justo en el único escenario para el que la
   // palanca del broker existe. Los dos lados salen ya del mismo módulo; esto lo ata.
   for (const broker of ['rabbitmq', 'snssqs', 'kafka']) {
@@ -245,7 +245,7 @@ test('la sonda de topología lee de la COLA de arnés, no del topic al que publi
   // a `BROKER_STOPPED.set(false)`, el flag se queda en true para toda la JVM (no hay
   // forkEvery) y `restoreBroker()` —que abre cada @BeforeAll— vuelve a matar cada clase
   // posterior. En la corrida: 4 clases, 8 escenarios. Con el flag puesto, además,
-  // `emptyIfBrokerStopped` da por «canal vacío» cualquier fallo de lectura.
+  // toda lectura del canal falla (G42) diciendo que el escenario paró el broker.
   const harness = project('stock-reservation', SNSSQS).file('AbstractFlowIT.java');
 
   // Dos constantes, y cada una con su papel.
@@ -799,7 +799,7 @@ test('salvo cuando el escenario paró el broker a propósito', () => {
   // Ahí las filas están pendientes POR DISEÑO —es la premisa entera del escenario del canal
   // indisponible— y el relay no puede drenarlas contra un broker caído: la espera no
   // convergería nunca, se agotaría el timeout completo en cada lectura de ese flujo. El gate
-  // es el mismo flag que ya usa emptyIfBrokerStopped, y acierta en las dos mitades del
+  // es el mismo flag que ya usa unreadableIfBrokerStopped, y acierta en las dos mitades del
   // escenario: tras startBroker() el flag ya está limpio y la espera vuelve a hacerse.
   const harness = project('stock-reservation', SQS).file('AbstractFlowIT.java');
   const from = harness.indexOf('private static void awaitOutboxDrained');
@@ -963,14 +963,14 @@ test('leer más mensajes de los que cabe en una llamada BARRE: oculta y suelta',
 });
 
 test('la suelta va en un finally, no al final del camino feliz', () => {
-  // Si la lectura revienta a mitad —y revienta: `emptyIfBrokerStopped` existe porque un escenario
+  // Si la lectura revienta a mitad —y revienta: `unreadableIfBrokerStopped` existe porque un escenario
   // para el broker a propósito— lo ya leído se quedaría oculto los diez segundos, y el escenario
   // SIGUIENTE fallaría por una cola ciega que no es asunto suyo.
   const harness = project('stock-reservation', SWEEP).file('AbstractFlowIT.java');
   const from = harness.indexOf('protected static String publishedMessages');
   const body = harness.slice(from, harness.indexOf('return decodeBodies', from));
 
-  assert.ok(body.indexOf('} finally {') > body.indexOf('emptyIfBrokerStopped'), body);
+  assert.ok(body.indexOf('} finally {') > body.indexOf('unreadableIfBrokerStopped'), body);
   assert.match(body, /\} finally \{[\s\S]*change-message-visibility/);
 });
 
@@ -1207,8 +1207,8 @@ test('la cola de la sonda de topología sale del canal EFECTIVO, no del campo cr
   // Y no fallaba en un sitio inocuo: el `receive-message` contra `.../000000000000/null` revienta
   // ANTES de que startBroker() suelte BROKER_STOPPED, así que el flag se queda en true para toda
   // la JVM y cada clase posterior muere en su @BeforeAll. Con el flag puesto, además,
-  // `emptyIfBrokerStopped` da por «canal vacío» cualquier fallo de lectura: las aserciones
-  // negativas habrían salido verdes sin mirar nada.
+  // `emptyIfBrokerStopped` daba (hasta G42) por «canal vacío» cualquier fallo de lectura: las
+  // aserciones negativas habrían salido verdes sin mirar nada.
   //
   // El caso lo ponía `notification-mailer` hasta que R9 le declaró canales (el canal es su
   // contrato de integración); `inspection-reports` publica sin canal y sigue siéndolo.

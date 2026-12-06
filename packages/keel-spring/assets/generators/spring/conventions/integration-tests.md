@@ -867,7 +867,7 @@ stopBroker();
 try {
     Response created = post("/api/v1/products", body);
     assertBody(created, EXPECTED);                       // la API responde igual
-    assertFalse(publishedMessages("catalog.events", 1).contains("ProductCreated"));
+    assertEquals(1, pendingOutboxEvents("ProductCreated")); // el outbox lo RETIENE
 } finally {
     startBroker();                                       // SIEMPRE, pase lo que pase arriba
 }
@@ -881,9 +881,13 @@ Tres reglas, y saltarse cualquiera convierte el escenario en decorativo o en una
   `resetState()` lo levanta al principio de cada clase de flujo, pero eso es la red, no el
   plan: entre el fallo y el siguiente `@BeforeAll` puede haber varios escenarios del mismo
   flujo dando por buena una infraestructura que no está.
-- **La aserción del canal vacío va ANTES de levantar el broker**, y es la que hace que el
-  escenario pruebe algo. Sin ella, un servidor que publica en línea dentro de la transacción
-  pasa el escenario completo: su mensaje también acaba llegando.
+- **La aserción de lo retenido va ANTES de levantar el broker**, y es la que hace que el
+  escenario pruebe algo: `pendingOutboxEvents(<evento>)` cuenta las filas de ese evento sin
+  publicar. Sin ella, un servidor que publica en línea dentro de la transacción pasa el
+  escenario completo: su mensaje también acaba llegando. **No se afirma leyendo el canal
+  caído**: de un broker parado no se lee nada publique el servicio lo que publique, así que
+  «el canal no recibió nada» sería cierto por construcción. Por eso, con el broker parado por
+  el escenario, `publishedMessages` falla diciéndolo en vez de devolver vacío.
 - **«Exactamente uno» tras la recuperación**, no «al menos uno». Un relay que entrega pero no
   marca la fila reentrega para siempre, y sin ese conteo pasaría igual.
 

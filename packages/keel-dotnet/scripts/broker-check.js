@@ -409,10 +409,14 @@ async function checkBroker(broker) {
       public async Task ConElBrokerCaidoEspera()
       {
           await StopBroker();
+          var retained = PendingOutboxEvents(${cs(event.name)});
           var eventId = BrokerProbe.Id();
           BrokerProbe.OutboxRow(BrokerProbe.Id(), ${cs(routingKey)}, BrokerProbe.Envelope(eventId));
           await Task.Delay(3000);
-          Assert.Empty(await PublishedMessages(${cs(channel)}));
+          // G42: lo observable con el broker parado es la fila RETENIDA; el canal caído no se lee como vacío.
+          Assert.Equal(retained + 1, PendingOutboxEvents(${cs(event.name)}));
+          var unreadable = await Assert.ThrowsAsync<InvalidOperationException>(() => PublishedMessages(${cs(channel)}));
+          Assert.Contains("el broker lo paró el propio escenario", unreadable.Message, StringComparison.Ordinal);
           await StartBroker();
           await Eventually(async () => (await PublishedMessages(${cs(channel)})).Any(message => message.EventId == eventId), TimeSpan.FromSeconds(${recoverySeconds}), "no salió tras levantar el broker");
           Assert.Equal(0, DeadLetteredEvents());

@@ -58,6 +58,7 @@ import {
 import { usesDocument } from './persistence-entities.js';
 import { TRANSACTION_CONTEXT_TS } from './repositories.js';
 import { PROBE_BODY_FILE } from '@keel-system/keel-core/gen/broker-probes';
+import { pendingOutboxOfTypeSql, unreadableWhileStopped } from '@keel-system/keel-core/gen/stopped-channel';
 
 /** ¿Lleva el arnés la mensajería? Con los tres brokers que keel-nest genera. */
 export function usesMessagingHarness(model) {
@@ -148,8 +149,8 @@ function readQueue(queue: string, count: number): BrokerMessage[] {
   try {
     raw = devtools([${ts(read)}]);
   } catch (error) {
-    // Con el broker parado POR EL ESCENARIO, «no hay mensajes» es la lectura correcta.
-    if (brokerStopped) return [];
+    // Con el broker parado POR EL ESCENARIO, el canal no se puede leer, y se dice (G42).
+    if (brokerStopped) throw new Error(CHANNEL_UNREADABLE, { cause: error });
     throw error;
   }
   const list = JSON.parse(raw) as Array<{ routing_key?: string; properties?: Record<string, unknown>; payload?: string }>;
@@ -215,7 +216,7 @@ export function deliverMessage(exchange: string, key: string, body: string, head
 function headersJson(headers: Readonly<Record<string, string>>): string {
   return JSON.stringify(headers);
 }
-${deliveries}${brokerControl(broker, '(con su topología)')}
+${deliveries}${brokerControl(broker, '(con su topología)', '', outbox)}
 /** Espera a que la conexión del servidor con el broker esté arriba (y su topología, declarada). */
 async function awaitBrokerConnection(): Promise<void> {
   const connection = currentApp?.get(RabbitConnection);
@@ -262,9 +263,19 @@ function copyToDevtools(content: string, file: string): void {
 }`;
 }
 
-function brokerControl(broker, recovered, beforeRelease = '') {
+function brokerControl(broker, recovered, beforeRelease = '', outbox = false) {
   return `
-/** Detiene el broker (el escenario del canal indisponible). Las lecturas devuelven vacío mientras tanto. */
+/**
+ * Leer un canal con el broker parado por el escenario (G42): de un broker caído no se lee nada, publique el
+ * servicio lo que publique, así que la lectura falla diciéndolo en vez de devolver un «vacío» que sería cierto
+ * por construcción.
+ */
+const CHANNEL_UNREADABLE = ${tsString(unreadableWhileStopped({ helper: 'pendingOutboxEvents', start: 'startBroker', outbox }))};
+
+/**
+ * Detiene el broker (el escenario del canal indisponible). Mientras tanto, leer el canal falla: lo retenido se
+ * afirma con pendingOutboxEvents(<evento>) y lo entregado, leyendo el canal tras startBroker().
+ */
 export async function stopBroker(): Promise<void> {
   run(containerRuntime(), ['stop', BROKER_CONTAINER]);
   brokerStopped = true;
@@ -375,8 +386,8 @@ function readTopic(topic: string, offset: string): BrokerMessage[] {
     raw = devtools([${ts(read)}]);
   } catch (error) {
     if (isUnknownTopic(error)) return [];
-    // Con el broker parado POR EL ESCENARIO, «no hay mensajes» es la lectura correcta.
-    if (brokerStopped) return [];
+    // Con el broker parado POR EL ESCENARIO, el canal no se puede leer, y se dice (G42).
+    if (brokerStopped) throw new Error(CHANNEL_UNREADABLE, { cause: error });
     throw error;
   }
   return raw
@@ -504,7 +515,7 @@ export function deliverMessage(topic: string, key: string, body: string, headers
 function shellQuote(value: string): string {
   return "'" + value.replace(/'/g, "'\\\\''") + "'";
 }
-${deliveries}${brokerControl(broker, 'y sus consumidores vuelvan a tener particiones')}
+${deliveries}${brokerControl(broker, 'y sus consumidores vuelvan a tener particiones', '', outbox)}
 /** Los topics que existen ahora en el broker (kcat -L). */
 function existingTopics(): Set<string> {
   try {
@@ -689,8 +700,8 @@ function readQueue(queue: string, count: number): BrokerMessage[] {
       if (!sweeping && messages.length < size) break;
     }
   } catch (error) {
-    // Con el broker parado POR EL ESCENARIO, «no hay mensajes» es la lectura correcta.
-    if (brokerStopped) return [];
+    // Con el broker parado POR EL ESCENARIO, el canal no se puede leer, y se dice (G42).
+    if (brokerStopped) throw new Error(CHANNEL_UNREADABLE, { cause: error });
     throw error;
   } finally {
     for (const handle of hidden) {
@@ -759,7 +770,7 @@ export function deliverMessage(topic: string, key: string, body: string, headers
   aws(args);
 }
 ${deliveries}${brokerControl(broker, 'con su topología resembrada', `
-  await reseedTopology();`)}${reseed}${probeLines}
+  await reseedTopology();`, outbox)}${reseed}${probeLines}
 
 /** Espera a que cada consumidor del servicio vuelva a sondear su cola. */
 async function awaitBrokerConnection(): Promise<void> {
@@ -907,6 +918,16 @@ export function deadLetteredEvents(): Promise<number> {
 }
 
 /**
+ * Cuántos eventos de tipo \`eventType\` (el NOMBRE del evento en el diseño) siguen en el outbox SIN PUBLICAR,
+ * rendidos incluidos. Es lo que se afirma con el broker parado (G42): leer el canal caído no dice nada, y la
+ * fila retenida es la que separa un outbox de un servidor que descartó el evento.
+ */
+export async function pendingOutboxEvents(eventType: string): Promise<number> {
+  const type = eventType.replaceAll("'", "''");
+  return countOf(db(\`${pendingOutboxOfTypeSql("'\${type}'")}\`));
+}
+
+/**
  * Agota el presupuesto de reintentos del evento pendiente de tipo \`eventType\` (el NOMBRE del evento en el
  * diseño): la precondición del escenario de la rendición, que de verdad costaría 40 intentos. Va el último
  * de su flujo, o limpia después con clearAbandonedOutboxEvents().
@@ -998,6 +1019,15 @@ async function awaitOutboxDrained(channel: string): Promise<void> {
  */
 export function deadLetteredEvents(): Promise<number> {
   return outboxRelay().countDeadLettered();
+}
+
+/**
+ * Cuántos eventos de tipo \`eventType\` (el NOMBRE del evento en el diseño) siguen en el outbox SIN PUBLICAR,
+ * rendidos incluidos. Es lo que se afirma con el broker parado (G42): leer el canal caído no dice nada, y el
+ * evento retenido es el que separa un outbox de un servidor que lo descartó.
+ */
+export function pendingOutboxEvents(eventType: string): Promise<number> {
+  return outboxCollection().countDocuments({ event_type: eventType, published_at: null });
 }
 
 /**

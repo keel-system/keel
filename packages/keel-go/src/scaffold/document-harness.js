@@ -344,6 +344,10 @@ func deadLetteredEvents(ctx context.Context) (int64, error) {
 	return queryCount(ctx, ${goString(`db.getCollection("${collection}").countDocuments({ ${publishedAt}: null, ${attempts}: { $gte: `)}+strconv.Itoa(maxAttempts())+" } })")
 }
 
+func pendingOutboxEvents(ctx context.Context, eventType string) (int64, error) {
+	return queryCount(ctx, ${goString(`db.getCollection("${collection}").countDocuments({ event_type: `)}+scriptText(eventType)+${goString(`, ${publishedAt}: null })`)})
+}
+
 func abandonOutboxEvent(ctx context.Context, eventType string) error {
 	pending, err := queryCount(ctx, ${goString(`db.getCollection("${collection}").countDocuments({ event_type: `)}+scriptText(eventType)+${goString(`, ${publishedAt}: null })`)})
 	if err != nil {

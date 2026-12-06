@@ -2649,22 +2649,15 @@ test('outbox: fila en la misma transacción, relay determinista y envío tras el
   // RabbitMQ conserva su topología al reiniciar: nada que resembrar.
   assert.ok(!harness.includes('reseedTopology'));
 
-  // La palanca no basta: hay que poder AFIRMAR sobre el canal mientras está caído.
-  // Con el broker parado la lectura falla por transporte —no por «destino
-  // desconocido»—, así que sin esto el Then «el canal sigue vacío» revienta en vez de
-  // pasar, y ese Then es la ÚNICA cláusula que separa un outbox de publicar en línea:
-  // el resto del escenario lo cumple igual un servicio sin outbox ninguno.
+  // G42: con el broker parado POR EL ESCENARIO, leer el canal FALLA diciendo por qué. Hasta
+  // G42 devolvía «vacío», y el Then «el canal no recibió nada» era cierto por construcción:
+  // de un broker parado no se lee nada, publique el servicio lo que publique. Lo observable
+  // durante la caída es la fila retenida, y el arnés la cuenta.
   assert.ok(harness.includes('BROKER_STOPPED'), harness);
-  assert.ok(harness.includes('emptyIfBrokerStopped'), harness);
-  // La condición es el flag, no el tipo de error: una infraestructura que se cae sola
-  // tiene que seguir doliendo donde se cae.
-  //
-  // Y devuelve el vacío QUE ESTE BROKER DICE, no la cadena vacía: con RabbitMQ vacío es
-  // `[]`, y el predicado que lo reconoce es el mismo para todo el arnés. Devolver `""`
-  // hacía fallar la aserción de canal vacío justo en el único escenario para el que esta
-  // palanca existe — en verde no se distingue de que el outbox no funcione.
-  assert.match(harness, /if \(brokerIntentionallyStopped\(\)\) \{\s*return "\[\]";/);
-  assert.ok(isEmptyRead('rabbitmq', '[]'), 'el valor devuelto no lo reconoce el predicado del broker');
+  assert.match(harness, /if \(brokerIntentionallyStopped\(\)\) \{\s*throw new IllegalStateException\("El canal no se puede leer: el broker lo paró el propio escenario/);
+  assert.ok(!/if \(brokerIntentionallyStopped\(\)\) \{\s*return "/.test(harness), 'el canal caído no puede leerse como vacío');
+  assert.match(harness, /protected static int pendingOutboxEvents\(String eventType\)/);
+  assert.match(harness, /SELECT COUNT\(\*\) FROM outbox_event WHERE event_type = '" \+ eventType \+ "' AND published_at IS NULL/);
   // Se marca al parar y se limpia DESPUÉS del sondeo de readiness: entre el `start` y
   // el primer listener que responde, el broker sigue sin servir.
   const startBody = harness.slice(harness.indexOf('protected static void startBroker()'));

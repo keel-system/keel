@@ -242,6 +242,7 @@ import {
   deliverMessage,
   deliver${sub.name},
   eventually,
+  pendingOutboxEvents,
   publishedMessages,
   purgeMessages,
   startBroker,
@@ -325,10 +326,13 @@ describe('FL-BRK-002 · publicación por el outbox', () => {
 ${brokerSpecific}
   it('FL-BRK-002-C: con el broker caído la fila espera, y sale al volver sin rendirse', async () => {
     await stopBroker();
+    const retained = await pendingOutboxEvents('${event.name}');
     const eventId = randomUUID();
     outboxRow(randomUUID(), '${routingKey}', envelope(eventId));
     await pause(3000);
-    expect(await publishedMessages('${channel}')).toHaveLength(0);
+    // G42: lo observable con el broker parado es la fila RETENIDA; el canal caído no se lee como vacío.
+    expect(await pendingOutboxEvents('${event.name}')).toBe(retained + 1);
+    await expect(publishedMessages('${channel}')).rejects.toThrow(/el broker lo paró el propio escenario/);
     await startBroker();
     await eventually(async () => (await publishedMessages('${channel}')).some((m) => m.payload?.metadata?.eventId === eventId), ${recoveryMs}, 'no salió tras levantar el broker');
     expect(await deadLetteredEvents()).toBe(0);

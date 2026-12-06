@@ -53,6 +53,7 @@ import { harnessQueueName } from '@keel-system/keel-core/gen/messaging-provision
 import { goExported } from '../lib/go-projection.js';
 import { alignRows, goString } from '../lib/go-source.js';
 import { usesGoOutbox } from './messaging.js';
+import { pendingOutboxOfTypeSql, unreadableWhileStopped } from '@keel-system/keel-core/gen/stopped-channel';
 import { usesDocument } from '@keel-system/keel-core/gen/features';
 import { documentOutboxHelpers } from './document-harness.js';
 import { connectionName, usesGoRabbitMq } from './rabbitmq.js';
@@ -162,7 +163,9 @@ func (s *Scenario) DeliverMessage(destination, key, body string, headers map[str
 	}
 }
 ${(model.subscriptions ?? []).map((sub) => deliverMethod(sub)).join('')}
-// StopBroker detiene el broker (el escenario del canal indisponible). Las lecturas devuelven vacío mientras tanto.
+// StopBroker detiene el broker (el escenario del canal indisponible). Mientras tanto, leer el canal FALLA: de un broker
+// caído no se lee nada, así que «el canal no recibió nada» sería cierto por construcción (G42). Lo retenido se afirma con
+// PendingOutboxEvents, y lo entregado leyendo el canal tras StartBroker.
 func (s *Scenario) StopBroker() {
 	s.Helper()
 	if err := stopBroker(s.Context()); err != nil {
@@ -246,6 +249,18 @@ function outboxMethods(model) {
 func (s *Scenario) DeadLetteredEvents() int64 {
 	s.Helper()
 	count, err := deadLetteredEvents(s.Context())
+	if err != nil {
+		s.Fatal(err)
+	}
+	return count
+}
+
+// PendingOutboxEvents es cuántos eventos de tipo eventType (el NOMBRE del evento en el diseño) siguen en el outbox SIN
+// PUBLICAR, rendidos incluidos. Es lo que se afirma con el broker parado (G42): leer el canal caído no dice nada, y la
+// fila retenida es la que separa un outbox de un servidor que descartó el evento.
+func (s *Scenario) PendingOutboxEvents(eventType string) int64 {
+	s.Helper()
+	count, err := pendingOutboxEvents(s.Context(), eventType)
 	if err != nil {
 		s.Fatal(err)
 	}
@@ -357,8 +372,12 @@ const (
 // publishedChannels son los canales que publica este servicio.
 var publishedChannels = []string{${channels.join(', ')}}
 
-// brokerStopped dice si el broker está parado POR EL ESCENARIO: entonces «no hay mensajes» es la lectura correcta.
+// brokerStopped dice si el broker está parado POR EL ESCENARIO: entonces el canal no se puede leer, y se dice (G42).
 var brokerStopped atomic.Bool
+
+// channelUnreadable es el error de leer un canal con el broker parado por el escenario (G42): de un broker caído no se
+// lee nada, así que un «vacío» sería cierto por construcción.
+const channelUnreadable = ${goString(unreadableWhileStopped({ helper: 'PendingOutboxEvents', start: 'StartBroker', outbox: usesGoOutbox(model) }))}
 
 // devtools ejecuta args dentro del contenedor devtools, con input en su entrada estándar si no está vacío.
 func devtools(ctx context.Context, input string, args ...string) (string, error) {
@@ -548,8 +567,8 @@ func readQueue(ctx context.Context, queue string) ([]BrokerMessage, error) {
 	})
 	if err != nil {
 		if brokerStopped.Load() {
-			// Con el broker parado POR EL ESCENARIO, «no hay mensajes» es la lectura correcta.
-			return nil, nil
+			// Con el broker parado POR EL ESCENARIO, el canal no se puede leer, y se dice (G42).
+			return nil, fmt.Errorf("%s: %w", channelUnreadable, err)
 		}
 		return nil, err
 	}
@@ -767,7 +786,11 @@ func shellQuote(value string) string {
 func readTopic(ctx context.Context, topic, offset string) ([]BrokerMessage, error) {
 	raw, err := devtools(ctx, "", ${go(read)})
 	if err != nil {
-		if strings.Contains(err.Error(), unknownTopic) || brokerStopped.Load() {
+		if brokerStopped.Load() {
+			// Con el broker parado POR EL ESCENARIO, el canal no se puede leer, y se dice (G42).
+			return nil, fmt.Errorf("%s: %w", channelUnreadable, err)
+		}
+		if strings.Contains(err.Error(), unknownTopic) {
 			return nil, nil
 		}
 		return nil, err
@@ -1051,8 +1074,8 @@ func readQueue(ctx context.Context, queue string, count int) ([]BrokerMessage, e
 		raw, err := awsCLI(ctx, command...)
 		if err != nil {
 			if brokerStopped.Load() {
-				// Con el broker parado POR EL ESCENARIO, «no hay mensajes» es la lectura correcta.
-				return nil, nil
+				// Con el broker parado POR EL ESCENARIO, el canal no se puede leer, y se dice (G42).
+				return nil, fmt.Errorf("%s: %w", channelUnreadable, err)
 			}
 			return nil, err
 		}
@@ -1277,6 +1300,10 @@ func awaitOutboxDrained(ctx context.Context, channel string) error {
 
 func deadLetteredEvents(ctx context.Context) (int64, error) {
 	return queryCount(ctx, fmt.Sprintf("SELECT COUNT(*) FROM outbox_event WHERE published_at IS NULL AND attempts >= %d", maxAttempts()))
+}
+
+func pendingOutboxEvents(ctx context.Context, eventType string) (int64, error) {
+	return queryCount(ctx, ${goString(pendingOutboxOfTypeSql('$TYPE$').split('$TYPE$')[0])}+quoted(eventType)+${goString(pendingOutboxOfTypeSql('$TYPE$').split('$TYPE$')[1])})
 }
 
 func abandonOutboxEvent(ctx context.Context, eventType string) error {

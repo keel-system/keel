@@ -48,6 +48,7 @@ import { csFile, csMember, csString } from './render.js';
 import { usesDotnetOutbox, usesKafka, usesRabbitMq, usesSnsSqs } from './messaging.js';
 import { usesDocument } from './persistence.js';
 import { OUTBOX, clearAbandonedScript } from '@keel-system/keel-core/gen/mongo-probes';
+import { pendingOutboxOfTypeSql, unreadableWhileStopped } from '@keel-system/keel-core/gen/stopped-channel';
 
 /** ¿Lleva el arnés la mensajería? Con los brokers que keel-dotnet genera. */
 export function usesMessagingHarness(model) {
@@ -146,7 +147,11 @@ function flowTestBody(model) {
     protected static void DeliverMessage(string destination, string key, string body, IReadOnlyDictionary<string, string>? headers = null) =>
         BrokerHarness.Deliver(destination, key, body, headers ?? new Dictionary<string, string>());
 ${(model.subscriptions ?? []).map((sub) => deliverMethod(sub)).join('')}
-    /// <summary>Detiene el broker (el escenario del canal indisponible). Las lecturas devuelven vacío mientras tanto.</summary>
+    /// <summary>
+    /// Detiene el broker (el escenario del canal indisponible). Mientras tanto, leer el canal FALLA: de un broker caído no se
+    /// lee nada, así que «el canal no recibió nada» sería cierto por construcción (G42). Lo retenido se afirma con
+    /// PendingOutboxEvents(evento), y lo entregado leyendo el canal tras StartBroker().
+    /// </summary>
     protected static Task StopBroker() => BrokerHarness.StopAsync();
 
     /// <summary>Lo vuelve a levantar y espera a que la conexión del servicio se recupere.</summary>
@@ -173,6 +178,9 @@ function commonPlumbing(model, broker) {
     public static readonly string[] PublishedChannels = [${publishedChannels(model).map((entry) => csString(entry.channel)).join(', ')}];
 
     private static bool brokerStopped;
+
+    /// <summary>Leer un canal con el broker parado por el escenario (G42): falla diciéndolo, no devuelve «vacío».</summary>
+    private const string ChannelUnreadable = ${csString(unreadableWhileStopped({ helper: 'PendingOutboxEvents', start: 'StartBroker', outbox: usesDotnetOutbox(model) }))};
 
     public static string Devtools(IEnumerable<string> arguments, string? input = null)
     {
@@ -315,10 +323,10 @@ ${commonPlumbing(model, broker)}
         {
             raw = WithBodyFile(${probeBody}, bodyFile => Devtools([${cs(read)}]));
         }
-        catch (InvalidOperationException) when (brokerStopped)
+        catch (InvalidOperationException error) when (brokerStopped)
         {
-            // Con el broker parado POR EL ESCENARIO, «no hay mensajes» es la lectura correcta.
-            return [];
+            // Con el broker parado POR EL ESCENARIO, el canal no se puede leer, y se dice (G42).
+            throw new InvalidOperationException(ChannelUnreadable, error);
         }
         using var document = JsonDocument.Parse(raw);
         var messages = new List<BrokerMessage>();
@@ -505,7 +513,12 @@ ${commonPlumbing(model, broker)}
         {
             raw = Devtools([${cs(read)}]);
         }
-        catch (InvalidOperationException error) when (error.Message.Contains(UnknownTopic, StringComparison.Ordinal) || brokerStopped)
+        catch (InvalidOperationException error) when (brokerStopped)
+        {
+            // Con el broker parado POR EL ESCENARIO, el canal no se puede leer, y se dice (G42).
+            throw new InvalidOperationException(ChannelUnreadable, error);
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains(UnknownTopic, StringComparison.Ordinal))
         {
             return [];
         }
@@ -750,10 +763,10 @@ ${commonPlumbing(model, broker)}
                 if (!sweeping && messages.Count < size) break;
             }
         }
-        catch (InvalidOperationException) when (brokerStopped)
+        catch (InvalidOperationException error) when (brokerStopped)
         {
-            // Con el broker parado POR EL ESCENARIO, «no hay mensajes» es la lectura correcta.
-            return [];
+            // Con el broker parado POR EL ESCENARIO, el canal no se puede leer, y se dice (G42).
+            throw new InvalidOperationException(ChannelUnreadable, error);
         }
         finally
         {
@@ -927,6 +940,13 @@ function outboxMembers(model) {
     /// </summary>
     protected static void AbandonOutboxEvent(string eventType) => BrokerHarness.AbandonOutboxEvent(eventType);
 
+    /// <summary>
+    /// Cuántos eventos de tipo <paramref name="eventType"/> (el NOMBRE del evento en el diseño) siguen en el outbox SIN
+    /// PUBLICAR, rendidos incluidos. Es lo que se afirma con el broker parado (G42): leer el canal caído no dice nada, y la
+    /// fila retenida es la que separa un outbox de un servidor que descartó el evento.
+    /// </summary>
+    protected static long PendingOutboxEvents(string eventType) => BrokerHarness.PendingOutboxEvents(eventType);
+
     /// <summary>Retira lo que AbandonOutboxEvent rindió: la purga no lo borra (solo lo publicado), y ensuciaría a los demás.</summary>
     protected static void ClearAbandonedOutboxEvents() => ${
       usesDocument(model) ? `Harness.MongoEval(${csString(clearAbandonedScript(ABANDONED))})` : `Harness.Db("DELETE FROM outbox_event WHERE published_at IS NULL AND attempts >= ${ABANDONED}")`
@@ -1008,6 +1028,9 @@ function relationalOutboxQueries(model) {
     public static long DeadLetteredEvents() =>
         CountOf(Harness.Db($"SELECT COUNT(*) FROM outbox_event WHERE published_at IS NULL AND attempts >= {MaxAttempts}"));
 
+    public static long PendingOutboxEvents(string eventType) =>
+        CountOf(Harness.Db($"${pendingOutboxOfTypeSql("'{Quoted(eventType)}'")}"));
+
     public static void AbandonOutboxEvent(string eventType)
     {
         var type = Quoted(eventType);
@@ -1043,6 +1066,9 @@ function documentOutboxQueries(model) {
 
     public static long DeadLetteredEvents() =>
         CountOf(Harness.MongoEval($"${outbox}.countDocuments({{ ${publishedAt}: null, ${attempts}: {{ $gte: {MaxAttempts} }} }})"));
+
+    public static long PendingOutboxEvents(string eventType) =>
+        CountOf(Harness.MongoEval($"${outbox}.countDocuments({{ ${eventType}: {Js(eventType)}, ${publishedAt}: null }})"));
 
     public static void AbandonOutboxEvent(string eventType)
     {

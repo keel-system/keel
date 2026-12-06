@@ -42,6 +42,7 @@ import {
   fireTimerScript,
   missingClockCountScript,
   outboxPendingScript,
+  outboxPendingOfTypeScript,
   abandonOutboxScript,
   clearAbandonedScript,
   CLOCK,
@@ -74,7 +75,6 @@ import {
   deliverShell,
   collapseToSingleLineJava,
   emptyReadJava,
-  emptyReadValue,
   expr,
   READ_BATCH_LIMIT,
   READ_DEDUPE_KEY,
@@ -93,6 +93,7 @@ import {
 } from '../lib/broker-probes.js';
 import { usesClusterScenarios } from '@keel-system/keel-core/gen/cluster-scenarios';
 import { PROBE_BODY_FILE } from '@keel-system/keel-core/gen/broker-probes';
+import { pendingOutboxOfTypeSql, unreadableWhileStopped } from '@keel-system/keel-core/gen/stopped-channel';
 
 // El reset por script existe con las mismas condiciones con las que docker.js lo
 // genera: una BD con cliResetCmd, una caché que vaciar, o destinos de mensajería
@@ -3426,7 +3427,7 @@ function topologyProbeMethods(model) {
      * {@code sqs receive-message} contra una cola que no existe — y eso no fallaba en un
      * sitio inocuo: {@link #startBroker()} no llega a soltar {@code BROKER_STOPPED}, el flag
      * se queda en {@code true} para toda la JVM y cada clase de flujo posterior muere en su
-     * {@code @BeforeAll}. Con el flag puesto, además, {@code emptyIfBrokerStopped} da por
+     * {@code @BeforeAll}. Con el flag puesto, además, {@code unreadableIfBrokerStopped} da por
      * «canal vacío» cualquier fallo de lectura: las aserciones negativas saldrían verdes sin
      * mirar nada.
      */
@@ -3731,9 +3732,10 @@ ${topologyProbeMethods(model)}${relayPauseMethods(model)}`
 
     /**
      * Detiene el contenedor del broker. Es la palanca de los escenarios de
-     * <b>outbox</b>: con el broker caído, una mutación tiene que responder igual y el
-     * canal tiene que seguir vacío — ahí es donde un servicio que publica directo
-     * dentro de la transacción se separa de uno que escribe en el outbox.
+     * <b>outbox</b>: con el broker caído, una mutación tiene que responder igual y su
+     * evento tiene que quedar RETENIDO ({@link #pendingOutboxEvents}) — ahí es donde un
+     * servicio que publica directo se separa de uno que escribe en el outbox. Mientras
+     * está parado, leer el canal falla diciendo por qué: de un broker caído no se lee nada.
      *
      * <p><b>El escenario que lo llama tiene que restaurarlo</b>, y la forma correcta es
      * un {@code finally}: dejarlo caído envenena todos los flujos siguientes de la
@@ -3745,8 +3747,8 @@ ${topologyProbeMethods(model)}${relayPauseMethods(model)}`
      */
     protected static void stopBroker() {
         runProcess(List.of(containerRuntime(), "stop", BROKER_CONTAINER));
-        // A partir de aquí, un fallo de TRANSPORTE al leer el canal es el efecto
-        // buscado, no una infraestructura rota: ver {@link #brokerIntentionallyStopped}.
+        // A partir de aquí, un fallo de TRANSPORTE al leer el canal es el efecto del
+        // escenario, no una infraestructura rota, y se dice así: ver {@link #unreadableIfBrokerStopped}.
         BROKER_STOPPED.set(true);
     }
 
@@ -4368,7 +4370,7 @@ function deadLetterSection(model) {
             if (isUnknownTopic(e)) {
                 return "";
             }
-            return emptyIfBrokerStopped(e);
+            return unreadableIfBrokerStopped(e);
         }`
       : // El resto de brokers sí tienen la cola creada de antemano, así que leer no falla
         // — pero «vacío» NO es cadena vacía en ninguno de los dos: la API de RabbitMQ
@@ -4910,6 +4912,7 @@ function abandonOutboxSection(model) {
   const ABANDONED = 1000000;
 
   const abandon = abandonOutboxScript(ABANDONED);
+  const pendingOfType = outboxPendingOfTypeScript();
   const update = document
     ? `        mongoEval(${javaString(abandon.prefix)} + eventType + ${javaString(abandon.suffix)});`
     : `        ${statementCall(
@@ -4926,7 +4929,39 @@ function abandonOutboxSection(model) {
         `"DELETE FROM outbox_event WHERE published_at IS NULL AND attempts >= ${ABANDONED}"`
       )};`;
 
+  const pendingCount = document
+    ? `mongoEval(${javaString(pendingOfType.prefix)} + eventType + ${javaString(pendingOfType.suffix)})`
+    : statementCall(entry, argv, `"${pendingOutboxOfTypeSql(`'" + eventType + "'`)}"`);
+
   return `
+    /**
+     * Cuántos eventos de ese tipo (el NOMBRE del evento en el diseño) siguen en el outbox SIN
+     * PUBLICAR, rendidos incluidos. Es lo que se afirma con el broker parado (G42): leer el
+     * canal caído no dice nada, y la fila retenida es la que separa un outbox de un servidor
+     * que descartó el evento.
+     *
+     * <pre>{@code
+     * stopBroker();
+     * try {
+     *     post(...);                                          // la API responde igual
+     *     assertEquals(1, pendingOutboxEvents("ProductCreated"));
+     * } finally {
+     *     startBroker();
+     * }
+     * }</pre>
+     */
+    protected static int pendingOutboxEvents(String eventType) {
+        String output = ${pendingCount};
+        String trimmed = output.trim();
+        int lastBreak = Math.max(trimmed.lastIndexOf('\\n'), trimmed.lastIndexOf('\\r'));
+        String digits = trimmed.substring(lastBreak + 1).replaceAll("[^0-9]", "");
+        if (digits.isEmpty()) {
+            // Vacío NO es cero: un cero inventado haría pasar la aserción de lo retenido sin mirar.
+            throw new IllegalStateException("La consulta de outbox_event no devolvió ningún número (salida: '" + trimmed + "')");
+        }
+        return Integer.parseInt(digits);
+    }
+
     /**
      * Agota el presupuesto de reintentos de los eventos de ese tipo que siguen pendientes:
      * el relay los da por perdidos y deja de reclamarlos.
@@ -5671,20 +5706,19 @@ function brokerSection(model) {
   const outage = usesBrokerControl(model)
     ? `
     /**
-     * Traduce a «canal vacío» el fallo de leer un destino <b>mientras el propio
-     * escenario tiene el broker parado</b>, y solo ese. La condición es el flag, no el
-     * tipo de error: una infraestructura que se cae por su cuenta sigue reventando la
-     * suite en el punto donde se cayó.
+     * El fallo de leer un destino <b>mientras el propio escenario tiene el broker parado</b>
+     * dice POR QUÉ no se puede leer, en vez de traducirse a «canal vacío» (G42). De un broker
+     * parado no se lee nada publique el servicio lo que publique, así que «el canal no recibió
+     * nada» era cierto por construcción y no distinguía un outbox que retiene de un servidor
+     * que descartó el evento. Lo observable durante la caída es la fila retenida
+     * ({@link #pendingOutboxEvents}); lo entregado, el canal tras {@link #startBroker}.
      *
-     * <p>Y «vacío» se dice como lo diga ${broker.label}, no con la cadena vacía. Cada broker
-     * tiene su forma y el predicado que la reconoce es el mismo que usa el resto del arnés
-     * (lib/broker-probes.js): devolver {@code ""} donde este espera {@code "[]"} hacía fallar
-     * la aserción de canal vacío justo en el único escenario para el que esta palanca existe
-     * —el broker caído y el outbox reteniendo—.
+     * <p>Sin el flag, el fallo sale tal cual: una infraestructura que se cae por su cuenta
+     * sigue reventando la suite en el punto donde se cayó.
      */
-    private static String emptyIfBrokerStopped(RuntimeException e) {
+    private static String unreadableIfBrokerStopped(RuntimeException e) {
         if (brokerIntentionallyStopped()) {
-            return ${javaString(emptyReadValue(broker.id))};
+            throw new IllegalStateException(${javaString(unreadableWhileStopped({ helper: 'pendingOutboxEvents', start: 'startBroker', outbox: true }))}, e);
         }
         throw e;
     }
@@ -5696,7 +5730,7 @@ function brokerSection(model) {
 `
     : `
     /** Sin palanca de broker no hay caída provocada: todo fallo de lectura es real. */
-    private static String emptyIfBrokerStopped(RuntimeException e) {
+    private static String unreadableIfBrokerStopped(RuntimeException e) {
         throw e;
     }
 
@@ -5743,7 +5777,7 @@ ${physicalDestinationSection(model)}${doc}
             // silencio aserciones por lo demás correctas.
             return decodePayloads(devtools(${javaArgs(read)}));
         } catch (RuntimeException e) {
-            return emptyIfBrokerStopped(e);
+            return unreadableIfBrokerStopped(e);
         } finally {
             removeFromDevtools(probeFile);
         }
@@ -5840,7 +5874,7 @@ ${physicalDestinationSection(model)}${doc}
                 }
             }
         } catch (RuntimeException e) {
-            return emptyIfBrokerStopped(e);
+            return unreadableIfBrokerStopped(e);
         } finally {
             // Se suelta SIEMPRE, también si la lectura revienta: dejar la cola ciega haría
             // fallar al escenario siguiente por algo que no es suyo.
@@ -6033,7 +6067,7 @@ ${purgeWrapper(model)}
             }
             // Y el broker que el propio escenario tiró: ahí el fallo es de transporte,
             // no de topic, y «vacío» es la respuesta correcta.
-            return emptyIfBrokerStopped(e);
+            return unreadableIfBrokerStopped(e);
         }
     }
 

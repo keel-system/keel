@@ -205,6 +205,17 @@ export function outboxPendingScript() {
   );
 }
 
+/**
+ * Los eventos de ese tipo sin publicar: lo que el outbox RETIENE con el broker parado (G42,
+ * `gen/stopped-channel.js`). Las rendidas también cuentan: tampoco salieron.
+ */
+export function outboxPendingOfTypeScript() {
+  return split(
+    `db.getCollection("${OUTBOX.collection}").countDocuments({ ${OUTBOX.eventType}: "`,
+    `", ${OUTBOX.publishedAt}: null })`
+  );
+}
+
 /** Agota el presupuesto de reintentos de los eventos pendientes de ese tipo. */
 export function abandonOutboxScript(attempts) {
   return split(

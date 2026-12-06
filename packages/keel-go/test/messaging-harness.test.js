@@ -41,7 +41,7 @@ test('stock-reservation-events: el escenario tiene los ayudantes de mensajería 
   const goMethods = new Set([...go.matchAll(/^func \(s \*Scenario\) ([A-Z]\w*)\(/gm)].map((match) => match[1]));
   const csMethods = new Set([...cs.matchAll(/protected static [\w<>[\]?, ]+ ([A-Z]\w*)\(/g)].map((match) => match[1]));
   assert.deepEqual([...goMethods].sort(), [...csMethods].sort());
-  for (const name of ['DeliverStockReserved', 'DeliverStockCountAdjusted', 'DeliverStockRejected', 'AbandonOutboxEvent', 'DeadLetteredEvents']) assert.ok(goMethods.has(name), name);
+  for (const name of ['DeliverStockReserved', 'DeliverStockCountAdjusted', 'DeliverStockRejected', 'AbandonOutboxEvent', 'DeadLetteredEvents', 'PendingOutboxEvents']) assert.ok(goMethods.has(name), name);
 });
 
 test('los comandos son los de keel-core/gen/broker-probes.js', () => {
