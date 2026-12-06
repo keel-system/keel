@@ -438,6 +438,31 @@ ya los sujetos.
 room-bookings 0.1.1 (keel-registry `a70ca4b`): sin `partitionBy` en `importRooms`, con la decisión en `decisions.yaml`;
 13/13 de `--ready` y `check` «factible, sin avisos» en los cuatro (spring 365 archivos, nest 340, dotnet 371, go 305).
 
-**Para retomar:** inc. 7a cerrado. Siguiente: las cuatro corridas del inc. 7 sobre room-bookings 0.1.1 (`a70ca4b`), con
-`postgresql + keycloak` y sin broker, una por generador; registrar cada una al terminar como las del inc. 6 (`audit`,
-puerta de la huella, huecos del generador contrastados con el código). G45 y G46 cuentan como hallazgos de este diseño.
+### Inc. 7 — las corridas sobre room-bookings 0.1.1 (EN CURSO, 2026-12-06)
+
+`postgresql + keycloak`, sin broker, una por generador sobre keel-registry `a70ca4b`.
+
+| Corrida | Matriz | Huella (reescritos / sellados declarados / sin declarar) | Huecos del generador |
+|---|---|---|---|
+| spring (`docs/corridas/2026-12-06-room-bookings-spring.md`) | 26/26, un ciclo | 36 / 16 / 0 | G47–G52 |
+| nest (`docs/corridas/2026-12-06-room-bookings-nest.md`) | 25/25, un ciclo | 31 / 11 / 0 | G47–G50, G52 y G53 |
+
+Huecos del inc. 7 hasta ahora (además de G45 y G46, que dio `check` antes de correr):
+
+| Id | Hueco | Dónde | Generadores |
+|---|---|---|---|
+| G47 | cliente HTTP enlazado solo en prosa: no se inyecta ni saca la operación de la transacción, y `CHK-HTTP-CLIENT-UNUSED` solo corre con capa `dependencies` | keel-core (método) | los cuatro |
+| G48 | el DTO de una hija sin `<raíz>Id` si la hija no declara la relación de vuelta (`use-cases.md:68` dice siempre) | `gen/model.js` | los cuatro |
+| G49 | el `null` de un PATCH sobre un obligatorio de la HIJA no se rechaza (`derivePatchNotNull` mira la entidad del grupo) | `gen/model.js` | los cuatro |
+| G50 | el resultado de una llamada con `fallback` sin desenlace (no disponible / rechazado) | puerto del cliente | spring y nest medidos |
+| G51 | `RestClient.builder()` estático: el cliente saliente no usa el `JsonMapper` de la aplicación | keel-spring | keel-spring |
+| G52 | el lote con clave no exige la cabecera aunque el diseño declare `IDEMPOTENCY_KEY_REQUIRED` | lote con clave (D15) | spring y nest medidos |
+| G53 | operación con `schedule` y endpoint: sin exclusión entre el tick y el disparo manual | cronómetro / despacho | spring y nest medidos |
+
+En las dos corridas la puerta de la huella funcionó: todo archivo sellado que el agente cambió está declarado, y `audit` no
+encuentra ninguno sin declarar. Lo que el diseño nuevo destapa son formas que ninguna fixture tenía (la hija suelta, la hija
+con plazo, el cliente sin `dependencies`): 7 huecos en dos corridas, casi todos neutrales y repetidos, frente a unos 3,5 por
+corrida en payment.
+
+**Para retomar:** registrar dotnet y go cuando terminen (como estas); después, arreglar G47–G53 en el orden de la tabla,
+cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
