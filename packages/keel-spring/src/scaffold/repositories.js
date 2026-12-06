@@ -594,8 +594,12 @@ ${graph}    @Override
   ];
   if (claimMethods.length > 0) methods += `\n\n${claimMethods.join('\n\n')}`;
 
-  // Los finders de las búsquedas (DSL 2.22) son Specification: el repositorio las ejecuta si las sabe ejecutar.
-  const specifications = entityFinders(model, entity).length > 0 || isScopedRoot(model, entity);
+  // Los finders de las búsquedas (DSL 2.22) son Specification: el repositorio las ejecuta si las sabe ejecutar. Y
+  // también cuando una query de la raíz se queda SIN finder de build (`finderGaps`): la nota manda al agente escribir la
+  // búsqueda, y su forma natural es una Specification. Sin esto tenía que cambiar la línea `extends` de este archivo,
+  // que es de build (G39, corrida de control notifications-spring del plan de robustez, 2026-12-05).
+  const agentSearch = model.services.some((group) => group.entity === entity.name && group.operations.some((op) => op.finderGaps?.length > 0));
+  const specifications = entityFinders(model, entity).length > 0 || isScopedRoot(model, entity) || agentSearch;
   if (specifications) imports.add('org.springframework.data.jpa.repository.JpaSpecificationExecutor');
   const body = `public interface ${entity.name}JpaRepository extends JpaRepository<${entity.name}Jpa, ${id.javaType}>${specifications ? `, JpaSpecificationExecutor<${entity.name}Jpa>` : ''} {${methods}\n}`;
 
