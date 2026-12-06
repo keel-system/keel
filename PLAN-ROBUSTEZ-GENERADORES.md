@@ -363,5 +363,7 @@ los mecanismos que notifications no usa:
 - escritura condicional de 2.25 (cambiar una reserva con `If-Match`);
 - plazo de 2.26 (la reserva no confirmada caduca sola);
 - guarda del agregado de 2.31 (sin solape de franjas en una sala; capacidad ≥ asistentes).
-Sin correo ni suscripciones de broker, que son lo que más ajustó notifications. Las corridas: una por generador, sobre
+Sin correo ni suscripciones de broker, que son lo que más ajustó notifications. Decidido con el usuario (2026-12-06):
+la sala es DUEÑA de sus reservas (reservas como hijas del agregado `Room`), para que el no solape sea guarda del
+agregado (2.31) y no una regla de unicidad ni de concurrencia. Las corridas: una por generador, sobre
 la misma versión del diseño, registradas como las del inc. 6 y con `audit`.
