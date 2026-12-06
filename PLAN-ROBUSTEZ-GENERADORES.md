@@ -314,20 +314,27 @@ pero ninguno de clase A ni contado como decisión, y el de nest declarado por el
 designGaps repetidos (`subscription-identity-resolution`, `subscription-business-rejection`,
 `templating-marker-grammar`) son del DSL y se dejan para después del inc. 7: tocarlos ahora sería ajustar a notifications.
 
-### Inc. 6b — arreglos G39–G44 (EN CURSO, 2026-12-05)
+### Inc. 6b — arreglos G39–G44 (HECHO, 2026-12-06)
 
 Uno a uno, generador a generador desde main; cada arreglo con su prueba sin red, su sabotaje y su red en vivo.
 
-| Hueco | Generadores | Arreglo | Red |
-|---|---|---|---|
-| G44 | spring, nest, dotnet | reintentar `ensureRecurring` en cada pasada hasta asegurarlo, como keel-go | prueba del sondeador con un almacén que falla la primera vez |
-| G40 | los cuatro | el adaptador SMTP no registra el asunto; la regla `personal` de `check-logging.sh` mira también `MailMessage` | `mail-check` |
-| G41 | spring, nest (dotnet y go por mirar) | la topología declara la cola y el exchange de la propiedad, no un literal | `broker-check` |
-| G42 | spring, nest (dotnet y go por mirar) | «canal ilegible» distinto de «canal vacío» con el broker parado | `harness-check` |
-| G43 | los cuatro | la precondición compara `git rev-parse --show-toplevel` con la raíz | prueba de la skill |
-| G39 | spring | `JpaSpecificationExecutor` también en la raíz con un listado sin finder | `compile-check` |
+| Hueco | Generadores | Arreglo | Red | Commit |
+|---|---|---|---|---|
+| G44 | spring, nest, dotnet | reintentar `ensureRecurring` en cada pasada hasta asegurarlo, como keel-go | prueba del sondeador con un almacén que falla la primera vez | 0ce4d9ab |
+| G40 | los cuatro | el adaptador SMTP no registra el asunto; la regla `personal` de `check-logging.sh` mira también `MailMessage` | `mail-check` | bb89938e |
+| G41 | los cuatro (dotnet y go también lo tenían) | la topología de RabbitMQ sigue a `messaging.subscriptions.<s>.topic/queue`, no a un literal | `broker-check` | 3f8c40da |
+| G42 | los cuatro (dotnet y go también lo tenían) | leer el canal con el broker parado por el escenario FALLA (`keel-core/gen/stopped-channel.js`); lo retenido se afirma con `pendingOutboxEvents(evento)` | `broker-check` (FL-BRK-002-C de nest, dotnet y go) | 0c313be8 |
+| G43 | los cuatro | la precondición exige `git rev-parse --show-prefix` vacío (`gen/skill-preconditions.js`) | `keel-go/test/skill-git-root.test.js`, que ejecuta git | 86547024 |
+| G39 | spring | `JpaSpecificationExecutor` también en la raíz con una query sin finder de build (`finderGaps`); sujeto nuevo `mailer-agent-search` | `compile-check`, y el sujeto en las redes de tipos de los cuatro | 7c594ee7 |
 
-**Para retomar:** arreglar en el orden de la tabla; después, el inc. 7.
+Medido de paso: la lección de G42 es la de la clase entera. Que el canal de un broker parado salga «vacío» es cierto por
+construcción, y lo único observable durante la caída es la fila retenida en el outbox. En la pasada encadenada de
+broker-check de keel-dotnet, el listener de SNS/SQS no consumió: cayeron los FL-BRK-001 de consumo. Repetida a solas salió 23/23, así que no tiene que
+ver con G42. Queda anotado por si se repite. Fuera de alcance: los retry-topics de Kafka usan nombres literales (la
+misma clase que G41), y `mail-check` de keel-spring da ECONNRESET en MID-1, que ya pasaba antes.
+
+**Para retomar:** inc. 6b cerrado. Siguiente: el inc. 7 en los cuatro generadores. Después, los designGaps del DSL
+(`templating-marker-grammar`, `subscription-business-rejection`, `subscription-identity-resolution`).
 
 ### Inc. 7 — generalidad: un diseño que no ajustó el generador (PENDIENTE)
 
