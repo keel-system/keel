@@ -14,7 +14,7 @@
 // Cada prueba se llama `TestTimer_DL<n>_…` o `TestTimer_R<n>_…`: es lo que lee el veredicto de un sabotaje. Las pruebas de un
 // paquete de Go corren en orden, así que comparten la base y la tabla keel_timer sin pisarse.
 
-import { modelDeadlines, lateGuards, DEADLINE_SABOTAGES } from '@keel-system/keel-core/gen/deadlines';
+import { modelDeadlines, lateGuards, DEADLINE_SABOTAGES, deadlineOwner, childDeadlineMessage } from '@keel-system/keel-core/gen/deadlines';
 import { timerStatements, KEEL_TIMER } from '@keel-system/keel-core/gen/timer-store';
 import { repositoryRoots, usesDocument } from '@keel-system/keel-core/gen/features';
 import { goExported } from '../../src/lib/go-projection.js';
@@ -33,7 +33,10 @@ import { DRAIN_CASES, timerPurges, timerSchedules } from '@keel-system/keel-core
 /** El sujeto: el primer plazo con rechazo tardío del diseño, con todo lo que la sonda nombra. */
 export function timerSubject(model) {
   if (!usesDeadlines(model)) return null;
-  const entry = modelDeadlines(model).find(({ entity }) => lateGuards(entity).length > 0) ?? modelDeadlines(model)[0];
+  // Los plazos de una RAÍZ: el de una hija tiene su propia sonda (G46, childTimerProbeFile).
+  const own = modelDeadlines(model).filter(({ entity }) => entity.isAggregateRoot);
+  const entry = own.find(({ entity }) => lateGuards(entity).length > 0) ?? own[0];
+  if (!entry) return null;
   const { entity, deadline } = entry;
   const guard = lateGuards(entity).find((candidate) => candidate.from === deadline.state) ?? null;
   const lateTarget = entity.lifecycle.transitions.find((transition) => transition.from === deadline.state)?.to.find((state) => state !== deadline.to) ?? null;
@@ -60,7 +63,25 @@ function sabotage(id, spec) {
   return { ...spec, breaks, expect: expectOf(breaks), ...(spec.documentBreaks ? { documentExpect: expectOf(spec.documentBreaks) } : {}) };
 }
 
+const CHILD_EXPECT = (ids) => new RegExp(ids.map((id) => `^TestTimer_${id.replace('-', '')}_`).join('|'));
+const ROOT_REPOSITORY = /^internal\/infrastructure\/(?:postgres|mysql|mongo)\/\w+_repository\.go$/;
+
 export const TIMER_SABOTAGES = Object.freeze({
+  // El plazo sobre una HIJA (G46): con --only=inbox-child-deadline[-mongo], cada uno cae en exactamente su caso DLC.
+  'dl-child-no-arm': {
+    files: ROOT_REPOSITORY,
+    from: /if \(!seen \|\| /,
+    to: 'if false && (!seen || ',
+    breaks: ['DLC-1'],
+    expect: CHILD_EXPECT(['DLC-1'])
+  },
+  'dl-child-finder': {
+    files: ROOT_REPOSITORY,
+    from: /IN \(SELECT \w+ FROM \w+ WHERE \w+ = |\{Key: "\w+\._id", Value: /,
+    to: (match) => (match.startsWith('IN') ? match.replace(/SELECT \w+ FROM/, 'SELECT id FROM') : '{Key: "_id", Value: '),
+    breaks: ['DLC-2'],
+    expect: CHILD_EXPECT(['DLC-2'])
+  },
   'dl-boundary': sabotage('dl-boundary', { files: DOMAIN_ENTITY, from: GUARD, to: 'if $1.Before(now) {' }),
   'dl-no-guard': sabotage('dl-no-guard', { files: DOMAIN_ENTITY, from: GUARD, to: 'if now.IsZero() {' }),
   'dl-no-revalidate': sabotage('dl-no-revalidate', { files: DEADLINE_HANDLER, from: REVALIDATION, to: 'if !ok {$1if due.After(dbNow.AddDate(1000, 0, 0)) {' }),
@@ -103,7 +124,7 @@ export function timerSabotageBreaks(id, branch) {
 /** ¿Cayeron TODOS los casos del sabotaje? (las pruebas en rojo, por su nombre `TestTimer_DL<n>_…`). */
 export function timerBreaksCovered(failed, id, branch) {
   const { breaks } = timerSabotageBreaks(id, branch);
-  const seen = new Set(failed.map((test) => /^TestTimer_(DL|R|TL)(\d+)_/.exec(test)).filter(Boolean).map((m) => `${m[1]}-${m[2]}`));
+  const seen = new Set(failed.map((test) => /^TestTimer_(DLC|DL|R|TL)(\d+)_/.exec(test)).filter(Boolean).map((m) => `${m[1]}-${m[2]}`));
   return breaks.filter((caseId) => !seen.has(caseId));
 }
 
@@ -115,6 +136,7 @@ export function timerBreaksCovered(failed, id, branch) {
  */
 export function timerProbePatch(model, file) {
   const subject = timerSubject(model);
+  if (!subject && childTimerSubject(model)) return childTimerProbePatch(model, file);
   if (!subject || typeof file.content !== 'string' || !/^internal\/domain\/\w+_behavior\.go$/.test(file.path)) return file;
   const { entity, guard } = subject;
   if (!file.content.includes(`// Lo que escribe el agente sobre ${entity.name}:`)) return file;
@@ -141,6 +163,7 @@ func (e *${entity.name}) ProbeTransitionAt(target ${enumType}, now time.Time, de
 /** `timer_probe_test.go` en el paquete del motor, o null si el diseño no tiene plazos. */
 export function timerProbeFile(model) {
   const subject = timerSubject(model);
+  if (!subject && childTimerSubject(model)) return childTimerProbeFile(model);
   if (!subject) return null;
   const { entity, deadline, guard, lateTarget, by } = subject;
   const document = usesDocument(model);
@@ -940,4 +963,329 @@ func TestPurgeTimer_R2_ElTickRearmaParaElSiguienteCron(t *testing.T) {
   const imports = ['context', 'log/slog', 'sync', 'testing', 'time', ...(document ? ['go.mongodb.org/mongo-driver/v2/bson'] : []), 'internal/infrastructure/timer'];
   const dir = storeDir(model);
   return { path: `${dir}/purge_timer_probe_test.go`, content: goFile({ pkg: dir.split('/').pop(), imports, body, module: model.service.goModule, generated: false }) };
+}
+
+// ─── El plazo sobre una HIJA del agregado (G46, inc. 7a de PLAN-ROBUSTEZ-GENERADORES.md) ──────────────────────────
+//
+// El gemelo de keel-spring (src/lib/child-timer-probes.js), keel-nest y keel-dotnet: DLC-1 (el Save de la raíz arma el
+// temporizador de la hija que entra en el estado, en su transacción), DLC-2 (el handler carga la raíz por el id de la hija
+// y despacha by con los dos ids) y DLC-3 (una hija que ya salió se descarta). El reclamo, el arriendo y el sondeo son los
+// del plazo de la raíz, que miden DL-4 a DL-10 sobre verification-codes. El id armado se lee RECLAMANDO el temporizador.
+
+/** El sujeto: el primer plazo sobre una hija, con su raíz y su relación; null sin ninguno. */
+export function childTimerSubject(model) {
+  if (!usesDeadlines(model)) return null;
+  const entry = modelDeadlines(model).find(({ entity }) => deadlineOwner(model, entity)?.child);
+  if (!entry) return null;
+  const owner = deadlineOwner(model, entry.entity);
+  const { entity, deadline } = entry;
+  const guard = lateGuards(entity).find((candidate) => candidate.from === deadline.state) ?? null;
+  const lateTarget = entity.lifecycle.transitions.find((transition) => transition.from === deadline.state)?.to.find((state) => state !== deadline.to) ?? null;
+  const by = (model.services ?? []).flatMap((service) => service.operations ?? []).find((operation) => operation.name === deadline.by);
+  return { entity, deadline, guard, lateTarget, by, owner };
+}
+
+/** Los métodos semánticos de la sonda en el archivo del agente de la HIJA. */
+function childTimerProbePatch(model, file) {
+  const { entity, guard } = childTimerSubject(model);
+  if (typeof file.content !== 'string' || !/^internal\/domain\/\w+_behavior\.go$/.test(file.path)) return file;
+  if (!file.content.includes(`// Lo que escribe el agente sobre ${entity.name}:`)) return file;
+  if (!/^package domain\n/.test(file.content)) throw new Error(`timer-probes: el parche de la hija no aplica en ${file.path}`);
+  const enumType = entity.lifecycle.enumType;
+  const methods = [
+    `// ProbeTransition es la sonda del plazo sobre una hija (db-check/doc-check): el método semántico que escribiría el agente.
+func (e *${entity.name}) ProbeTransition(target ${enumType}) error {
+	return e.transitionTo(target)
+}`
+  ];
+  if (guard) {
+    methods.push(`// ProbeTransitionAt es la sonda con la hora y los plazos: el rechazo tardío.
+func (e *${entity.name}) ProbeTransitionAt(target ${enumType}, now time.Time, deadlines ${deadlinesType(model)}) error {
+	return e.transitionAt(target, now, deadlines)
+}`);
+  }
+  const content = file.content.replace(/^package domain\n/, `package domain\n${guard ? '\nimport "time"\n' : ''}`);
+  return { ...file, content: `${content.trimEnd()}\n\n${methods.join('\n\n')}\n` };
+}
+
+/** `child_timer_probe_test.go` en el paquete del motor. */
+function childTimerProbeFile(model) {
+  const { entity: child, deadline, guard, lateTarget, by, owner } = childTimerSubject(model);
+  const root = owner.root;
+  const document = usesDocument(model);
+  const args = repositoryArgs(model, root, 'probeTx', 'nil', { sweeps: 'probeSweeps', parameters: 'probeParameters', reconciliation: PROBE_RECONCILIATION });
+  const known = new Set(['probeTx', 'nil', 'probeSweeps', 'probeParameters', PROBE_RECONCILIATION, 'deadlines']);
+  const unknown = args.split(', ').filter((arg) => !known.has(arg));
+  if (unknown.length > 0) throw new Error(`timer-probes: el adaptador de ${root.name} recibe ${unknown.join(', ')}, que la sonda no construye`);
+  const { rootField, childField } = childDeadlineMessage(owner);
+  const command = `application.${messageType(by)}`;
+  const enumType = child.lifecycle.enumType;
+  const state = (constant) => `domain.${constantOf(model, enumType, constant)}`;
+  const status = goExported(child.lifecycle.field);
+  const since = goExported(deadline.since);
+  const plazo = deadlineAccessor(child, deadline);
+  const kind = `timer.${kindConstant(child, deadline)}`;
+  const repo = `New${root.name}Repository(${args})`;
+  const relation = goExported(owner.relation.name);
+  const childId = goExported(child.idField?.name ?? 'id');
+  const rootId = goExported(root.idField?.name ?? 'id');
+  const params = model.service.parameters ?? [];
+  const deadlinesValue = deadlinesReadParameters(model)
+    ? `must(domain.New${deadlinesType(model)}(must(domain.New${parametersType(model)}(${params
+        .map((parameter) => `ptr(${parameter.goType === 'string' ? goString(String(parameter.testValue)) : `${parameter.goType}(${parameter.testValue})`})`)
+        .join(', ')}))))`
+    : `must(domain.New${deadlinesType(model)}())`;
+  const store = document
+    ? {
+        clear: `	if _, err := must(probeTx.collection(${goString(KEEL_TIMER.table)})).DeleteMany(t.Context(), bson.D{}); err != nil {
+		t.Fatal(err)
+	}`,
+        count: `	n, err := must(probeTx.collection(${goString(KEEL_TIMER.table)})).CountDocuments(t.Context(), bson.D{{Key: "kind", Value: kind}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n`,
+        fire: `	if _, err := must(probeTx.collection(${goString(KEEL_TIMER.table)})).UpdateMany(t.Context(), bson.D{{Key: "kind", Value: kind}}, bson.D{{Key: "$set", Value: bson.D{{Key: "due_at", Value: bson.NewDateTimeFromTime(childTimerNow(t))}, {Key: "claimed_until", Value: nil}, {Key: "claim_token", Value: nil}}}}); err != nil {
+		t.Fatal(err)
+	}`
+      }
+    : {
+        clear: `	childTimerRun(t, ${goString(`DELETE FROM ${KEEL_TIMER.table}`)}, nil)`,
+        count: `	query, args, err := timerSQL(${goString(`SELECT count(*) FROM ${KEEL_TIMER.table} WHERE kind = :kind`)}, map[string]any{"kind": kind})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int64
+	if err := probeDB.QueryRowContext(t.Context(), query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n`,
+        fire: `	childTimerRun(t, ${goString(timerStatements(sqlDialect(model).engine).fire)}, map[string]any{"kind": kind})`
+      };
+  const runHelper = document
+    ? ''
+    : `
+// childTimerRun ejecuta una sentencia con marcadores nombrados, como el almacén (timerSQL).
+func childTimerRun(t *testing.T, statement string, values map[string]any) {
+	t.Helper()
+	query, args, err := timerSQL(statement, values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := probeDB.ExecContext(t.Context(), query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+`;
+  const lateMove = lateTarget
+    ? `	repo := ${repo}
+	found, ok, err := repo.FindByID(t.Context(), ids.root)
+	if err != nil || !ok {
+		t.Fatalf("la raíz no está: %v", err)
+	}
+	for _, code := range found.${relation}() {
+		if code.${childId}() == ids.child {
+			if err := code.${guard ? `ProbeTransitionAt(${state(lateTarget)}, code.${since}(), deadlines)` : `ProbeTransition(${state(lateTarget)})`}; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := repo.Save(t.Context(), found); err != nil {
+		t.Fatal(err)
+	}
+`
+    : '';
+  const body = `
+// La sonda del plazo sobre una hija (scripts/lib/timer-probes.js de keel-go, G46): ${child.name}, hija de ${root.name}, en
+// '${deadline.stateName}'. No es parte del proyecto generado.
+
+// deadlines son los plazos vigentes con los parámetros de prueba: los recibe el adaptador de ${root.name}.
+var deadlines = ${deadlinesValue}
+
+// childTimerIDs son la raíz y la hija de un caso.
+type childTimerIDs struct {
+	root, child uuid.UUID
+}
+
+// childTimerExpire es lo que escribiría el agente en el handler de ${deadline.by}: cargar la raíz, transicionar la hija y
+// guardar la raíz.
+func childTimerExpire() application.CommandHandler[${command}] {
+	return application.CommandHandlerFunc[${command}](func(ctx context.Context, cmd ${command}) error {
+		repo := ${repo}
+		found, ok, err := repo.FindByID(ctx, cmd.${goExported(rootField)})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("la raíz no está")
+		}
+		for _, code := range found.${relation}() {
+			if code.${childId}() == cmd.${goExported(childField)} {
+				if err := code.ProbeTransition(${state(deadline.to)}); err != nil {
+					return err
+				}
+			}
+		}
+		_, err = repo.Save(ctx, found)
+		return err
+	})
+}
+
+// childTimerPoller es el sondeador emitido, con el handler del plazo de la hija y la purga de la tabla.
+func childTimerPoller(t *testing.T) *timer.Poller {
+	t.Helper()
+	store := NewTimerStore(probeTx)
+	settings := timer.Settings{Enabled: true, MaxSleep: 30 * time.Second, BatchSize: 50, Lease: time.Minute, MaxAttempts: 10, RetentionDays: 7, PurgeCron: "0 30 5 * * *"}
+	handlers := []timer.Handler{timer.New${deadlineHandlerType(child, deadline)}(${repo}, childTimerExpire(), deadlines)}
+	recurrings := []timer.Recurring{must(timer.NewTimerPurge(store, settings))}
+	return must(timer.NewPoller(store, handlers, recurrings, settings, slog.New(slog.DiscardHandler)))
+}
+
+// childTimerRoot es una raíz nueva con una sola hija en un estado y con su ${deadline.since}.
+func childTimerRoot(t *testing.T, ids childTimerIDs, status domain.${enumType}, since time.Time) *domain.${root.name} {
+	t.Helper()
+	childState := sample${child.name}(t, 900+int(probeSeq.Add(1)))
+	childState.${childId} = ids.child
+	childState.${status} = status
+	childState.${since} = since
+	rootState := sample${root.name}(t, 900+int(probeSeq.Add(1)))
+	rootState.${rootId} = ids.root
+	rootState.${relation} = []*domain.${child.name}{domain.Rehydrate${child.name}(childState)}
+	return domain.Rehydrate${root.name}(rootState)
+}
+
+func childTimerStart(t *testing.T) {
+	t.Helper()
+${store.clear}
+}
+${runHelper}
+func childTimerCount(t *testing.T, kind string) int64 {
+	t.Helper()
+${store.count}
+}
+
+func childTimerFire(t *testing.T, kind string) {
+	t.Helper()
+${store.fire}
+}
+
+func childTimerNow(t *testing.T) time.Time {
+	t.Helper()
+	return must(NewTimerStore(probeTx).DBNow(t.Context()))
+}
+
+// childTimerSave guarda por el adaptador una raíz nueva con una hija: es lo que arma.
+func childTimerSave(t *testing.T, status domain.${enumType}, since time.Time) childTimerIDs {
+	t.Helper()
+	ids := childTimerIDs{root: uuid.Must(uuid.NewV7()), child: uuid.Must(uuid.NewV7())}
+	if _, err := ${repo}.Save(t.Context(), childTimerRoot(t, ids, status, since)); err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+// childTimerExpired guarda una hija cuyo plazo venció hace un minuto y arma su temporizador a mano (no mide el armado).
+func childTimerExpired(t *testing.T) childTimerIDs {
+	t.Helper()
+	since := childTimerNow(t).Add(-deadlines.${plazo}() - time.Minute)
+	ids := childTimerSave(t, ${state(deadline.state)}, since)
+	if err := probeTx.Within(t.Context(), application.KindCommand, func(ctx context.Context) error {
+${document ? `		return probeTx.armTimer(ctx, ${kind}, ids.child, since.Add(deadlines.${plazo}()))` : `		q, err := probeTx.conn(ctx)
+		if err != nil {
+			return err
+		}
+		return probeTx.armTimer(ctx, q, ${kind}, ids.child, since.Add(deadlines.${plazo}()))`}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+// childTimerState es el estado guardado de la hija.
+func childTimerState(t *testing.T, ids childTimerIDs) domain.${enumType} {
+	t.Helper()
+	found, ok, err := ${repo}.FindByID(t.Context(), ids.root)
+	if err != nil || !ok {
+		t.Fatalf("la raíz %s no está: %v", ids.root, err)
+	}
+	for _, code := range found.${relation}() {
+		if code.${childId}() == ids.child {
+			return code.${status}()
+		}
+	}
+	t.Fatalf("la hija %s no está en su raíz", ids.child)
+	var none domain.${enumType}
+	return none
+}
+
+func TestTimer_DLC1_ElSaveDeLaRaizArmaElTemporizadorDeLaHija(t *testing.T) {
+	childTimerStart(t)
+	ids := childTimerSave(t, ${state(deadline.state)}, childTimerNow(t))
+	if n := childTimerCount(t, ${kind}); n != 1 {
+		t.Fatalf("guardar la raíz con una hija que entra en '${deadline.stateName}' arma un temporizador: %d", n)
+	}
+	childTimerFire(t, ${kind})
+	claimed := must(NewTimerStore(probeTx).Claim(t.Context(), []string{${kind}}, 10, time.Minute, uuid.New()))
+	if len(claimed) != 1 || claimed[0].EntityID != ids.child {
+		t.Fatalf("el temporizador lleva el id de la HIJA (%s): %+v", ids.child, claimed)
+	}
+	childTimerStart(t)
+	now := childTimerNow(t)
+	err := probeTx.Within(t.Context(), application.KindCommand, func(ctx context.Context) error {
+		ids := childTimerIDs{root: uuid.Must(uuid.NewV7()), child: uuid.Must(uuid.NewV7())}
+		if _, err := ${repo}.Save(ctx, childTimerRoot(t, ids, ${state(deadline.state)}, now)); err != nil {
+			return err
+		}
+		return errors.New("revierte")
+	})
+	if err == nil {
+		t.Fatal("la transacción tenía que revertir")
+	}
+	if n := childTimerCount(t, ${kind}); n != 0 {
+		t.Fatalf("si la transacción revierte, no queda temporizador de la hija: %d", n)
+	}
+}
+
+func TestTimer_DLC2_ElVencidoCargaLaRaizPorLaHijaYCaduca(t *testing.T) {
+	childTimerStart(t)
+	ids := childTimerExpired(t)
+	if _, err := childTimerPoller(t).PollOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := childTimerState(t, ids); got != ${state(deadline.to)} {
+		t.Fatalf("vencido el plazo, la hija pasa a '${deadline.toName}': %v", got)
+	}
+	if n := childTimerCount(t, ${kind}); n != 0 {
+		t.Fatalf("el temporizador cumplido se borra: %d", n)
+	}
+}
+
+func TestTimer_DLC3_UnaHijaQueYaSalioSeDescarta(t *testing.T) {
+	childTimerStart(t)
+	ids := childTimerExpired(t)
+${lateMove}	if _, err := childTimerPoller(t).PollOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := childTimerCount(t, ${kind}); n != 0 {
+		t.Fatalf("el temporizador de una hija que ya salió del estado se descarta: %d", n)
+	}
+	if got := childTimerState(t, ids); got != ${state(lateTarget ?? deadline.to)} {
+		t.Fatalf("el cronómetro no mueve una hija que ya no está en '${deadline.stateName}': %v", got)
+	}
+}
+`;
+  const imports = [
+    'context',
+    'errors',
+    'log/slog',
+    'testing',
+    'time',
+    'github.com/google/uuid',
+    ...(document ? ['go.mongodb.org/mongo-driver/v2/bson'] : []),
+    'internal/application',
+    'internal/domain',
+    'internal/infrastructure/timer'
+  ];
+  const dir = storeDir(model);
+  return { path: `${dir}/timer_probe_test.go`, content: goFile({ pkg: dir.split('/').pop(), imports, body, module: model.service.goModule, generated: false }) };
 }

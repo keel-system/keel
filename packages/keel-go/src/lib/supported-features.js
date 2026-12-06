@@ -17,7 +17,7 @@ import { messagingWithoutPersistenceErrors } from '@keel-system/keel-core/gen/me
 import { conditionalWritesFrontierErrors } from '@keel-system/keel-core/gen/conditional-writes';
 import { optionalAuthFrontierErrors } from '@keel-system/keel-core/gen/read-scope';
 import { batchFrontierErrors, batchPendingErrors } from '@keel-system/keel-core/gen/batch';
-import { declaredDeadlines, modelDeadlines } from '@keel-system/keel-core/gen/deadlines';
+import { childDeadlineFrontierErrors, declaredDeadlines, deadlineOwner, modelDeadlines } from '@keel-system/keel-core/gen/deadlines';
 import { repositoryRoots } from '@keel-system/keel-core/gen/features';
 import { compositeUrlParamErrors } from '@keel-system/keel-core/gen/outbound-params';
 import { GO_PROJECTION } from './go-projection.js';
@@ -97,6 +97,8 @@ export function checkSupportedFeatures(manifest, layers) {
   // hay sentencias medidas para PostgreSQL, MySQL y MongoDB— y del status del rechazo tardío lo rechaza planService, que
   // sí conoce el stack; aquí, las formas que el handler generado del plazo no sabe despachar.
   errors.push(...deadlineErrors(manifest, layers));
+  // El plazo sobre una hija (G46): lo que ningún generador genera, con el mismo motivo en los cuatro.
+  errors.push(...childDeadlineFrontierErrors(layers, 'keel-go'));
   if (declared.includes('storage')) errors.push(...storageErrors(layers));
   // La idempotencia sin persistencia no es un pendiente: el registro de claves tiene que confirmarse en la misma transacción
   // que el efecto, así que no hay mecanismo posible, y se dice (como los otros tres).
@@ -226,6 +228,18 @@ function deadlineErrors(manifest, layers) {
   const errors = [];
   for (const { entity, deadline } of modelDeadlines(model)) {
     const where = `domain: ${entity.name}.lifecycle.deadlines.${deadline.stateName}`;
+    // El plazo sobre una HIJA directa (G46) lo arma el Save de su raíz y lo despacha con los dos ids: lo que no cabe lo dice
+    // la frontera neutral, abajo. Aquí solo lo propio de keel-go: los dos ids, uuid.
+    const owner = deadlineOwner(model, entity);
+    if (owner?.child) {
+      if (!roots.has(owner.root.name) || owner.root.idField?.goType !== 'uuid.UUID' || entity.idField?.goType !== 'uuid.UUID') {
+        errors.push(
+          `${where} (plazo de negocio sobre una hija, DSL 2.26): keel-go arma el temporizador con el uuid de la hija y carga la raíz ` +
+            `por él, así que ${owner.root.name} tiene que ser una raíz persistida y las dos, ${owner.root.name} y ${entity.name}, llevar un uuid por id.`
+        );
+      }
+      continue;
+    }
     if (!roots.has(entity.name) || entity.idField?.goType !== 'uuid.UUID') {
       errors.push(
         `${where} (plazo de negocio, DSL 2.26): keel-go lo arma y lo dispara sobre una raíz de agregado persistida con un uuid por id, y ${entity.name} no lo es ` +

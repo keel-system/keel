@@ -180,7 +180,9 @@ try {
     ...UNCOVERED_BRANCHES.filter((design) => CHILD_CONDITIONAL_DESIGNS.some((child) => child.name === design.name) && (!only || only.split(',').includes(design.name))).map((design) => ({ name: design.name, from: design.from, mutate: (layers, manifest) => design.mutate(manifest, layers) })),
     // Un value object con campos opcionales (keel-core/test/helpers/optional-vo-designs.js): el MISMO sujeto que miden
     // keel-nest y keel-dotnet.
-    ...UNCOVERED_BRANCHES.filter((design) => OPTIONAL_VO_DESIGNS.some((vo) => vo.name === design.name) && !design.name.includes('-mongo-') && (!only || only.split(',').includes(design.name))).map((design) => ({ name: design.name, from: design.from, mutate: (layers, manifest) => design.mutate(manifest, layers) }))
+    ...UNCOVERED_BRANCHES.filter((design) => OPTIONAL_VO_DESIGNS.some((vo) => vo.name === design.name) && !design.name.includes('-mongo-') && (!only || only.split(',').includes(design.name))).map((design) => ({ name: design.name, from: design.from, mutate: (layers, manifest) => design.mutate(manifest, layers) })),
+    // El plazo sobre una HIJA (G46): DLC-1 a DLC-3 (scripts/lib/timer-probes.js, childTimerProbeFile).
+    ...UNCOVERED_BRANCHES.filter((design) => design.name === 'inbox-child-deadline' && (!only || only.split(',').includes(design.name))).map((design) => ({ name: design.name, from: design.from, mutate: (layers, manifest) => design.mutate(manifest, layers) }))
   ]
     .filter((subject) => only || !isReadScopeSabotage(sabotage) || READ_SCOPE_SUBJECTS.relational.includes(subject.name))
     .filter((subject) => only || !isLifecycleSabotage(sabotage) || LIFECYCLE_SUBJECTS.relational.includes(subject.name))

@@ -52,7 +52,8 @@ import { adapterClaimMethods, claimDependencies, portClaimMethods } from './clai
 import { adapterReconciliationMethods, portReconciliationMethods, reconciliationDependencies } from './reconciliation-claim.js';
 import * as paymentSweepClaim from './payment-sweep-claim.js';
 import { PARAMETERS_VAR } from './service-parameters.js';
-import { DEADLINES_VAR, deadlineDependencies, relationalArming } from './timer.js';
+import { DEADLINES_VAR, childDeadlinesOf, deadlineDependencies, relationalArming } from './timer.js';
+import { childIdDocumentPath } from '@keel-system/keel-core/gen/internal-unique';
 import { loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
 import { portGuardMethods, relationalGuardMethods } from './mail.js';
 import { deletePortDoc, lifecycleDependencies, liveCondition, liveSuffix, relationalAdapterMethods, restorePortMethods } from './data-lifecycle.js';
@@ -228,6 +229,23 @@ export function internalUniqueFinders(model, entity) {
     .filter((finder) => finder && !taken.has(finder.name));
 }
 
+/**
+ * `FindBy<Hija>ID` en el puerto de una raíz con hijas que tienen un plazo (DSL 2.26 sobre una hija, G46): el handler del
+ * cronómetro solo tiene el uuid de la HIJA y carga la raíz por él (keel-core, `deadlines.js`, D3). Uno por hija.
+ */
+export function childDeadlineFinders(model, entity) {
+  const seen = new Set();
+  return childDeadlinesOf(model, entity)
+    .map(({ owner }) => owner)
+    .filter((owner) => !seen.has(owner.child.name) && seen.add(owner.child.name))
+    .map((owner) => ({
+      owner,
+      name: `FindBy${owner.child.name}ID`,
+      local: localName(`${owner.child.name.charAt(0).toLowerCase()}${owner.child.name.slice(1)}Id`),
+      documentPath: childIdDocumentPath(model, owner)
+    }));
+}
+
 /** El finder por la clave natural de una raíz, o null. */
 export function naturalKeyFinder(model, entity) {
   return keyFinder(model, entity, entity.naturalKey ?? []);
@@ -310,6 +328,12 @@ function portBody(model, entity) {
   }
   for (const finder of keyFinders(model, entity)) {
     method(`${finder.doc} found es false si no existe.`, `${finder.name}(ctx context.Context, ${finder.params.map((p) => `${localName(p.name)} ${p.type.replace(/^domain\./, '')}`).join(', ')}) (*${name}, bool, error)`);
+  }
+  for (const child of childDeadlineFinders(model, entity)) {
+    method(
+      `el ${name} que contiene el ${child.owner.child.name} con ese id: lo usa el cronómetro, que solo tiene el uuid de la hija para despachar su plazo. found es false si no es de ninguno.`,
+      `${child.name}(ctx context.Context, ${child.local} uuid.UUID) (*${name}, bool, error)`
+    );
   }
   for (const exists of internalUniqueFinders(model, entity)) {
     method(
@@ -765,6 +789,18 @@ func (r *${type}) ${signature} (*domain.${name}, bool, error) {
 	return found[0], true, nil
 }`);
   one('FindByID', `FindByID(ctx context.Context, ${id.name} ${id.type})`, `WHERE ${root.idColumn} = ${ph(model, 1)}${alive}`, id.name);
+  // La raíz que contiene una hija con plazo (G46): por la FK de la tabla de la hija, cargando la raíz ENTERA.
+  for (const child of childDeadlineFinders(model, entity)) {
+    const childTable = sq(model, child.owner.child.tableName);
+    const childIdColumn = sq(model, child.owner.child.idField?.columns?.name ?? 'id');
+    const parentColumn = sq(model, parentColumnOf(entity.name));
+    one(
+      child.name,
+      `${child.name}(ctx context.Context, ${child.local} uuid.UUID)`,
+      `WHERE ${root.idColumn} IN (SELECT ${parentColumn} FROM ${childTable} WHERE ${childIdColumn} = ${ph(model, 1)})${alive}`,
+      writeValue(child.owner.child.idField, child.local, false)
+    );
+  }
   if (loadsExpecting(model, entity)) parts.push(loadExpectingAdapter(entity, type, portName(entity), id));
   if (idBatchReason(model, entity)) {
     parts.push(`// FindAllByID implementa domain.${portName(entity)}.
@@ -1284,7 +1320,7 @@ function saveMethods(model, entity, root, tables, type) {
   const events = emitsEvents(model, entity);
   const outbox = events && usesGoOutbox(model);
   // El armado de los plazos (DSL 2.26), en esta misma transacción: el estado de antes y, tras releer, el temporizador.
-  const arming = entity.lifecycle ? relationalArming(model, entity, local, 'q', (n) => ph(model, n)) : null;
+  const arming = relationalArming(model, entity, local, 'q', (n) => ph(model, n));
   return `// Save implementa domain.${portName(entity)}: escribe el agregado entero en una transacción (la abierta, o una
 // suya) y lo relee en ella.${outbox ? ' Las filas del outbox de sus eventos van en esa misma transacción.' : events ? ' Sus eventos se publican cuando esa transacción confirma.' : ''}
 func (r *${type}) Save(ctx context.Context, ${local} *domain.${name}) (*domain.${name}, error) {${saveGuardLines(entity, local)}${events ? `

@@ -124,7 +124,8 @@ for (const [fixture, database] of [['verification-codes', 'postgresql'], ['verif
     const patched = files.map((file) => timerProbePatch(model, file));
     assert.match(patched.find((file) => file.path === 'internal/domain/verification_code_behavior.go').content, /func \(e \*VerificationCode\) ProbeTransitionAt\(/);
     assert.match(timerProbeFile(model).content, /func TestTimer_DL10_AgotadosLosIntentosSeAparca\(/);
-    for (const [id, sabotage] of Object.entries(TIMER_SABOTAGES)) assert.equal(applyDbSabotage(sabotage, patched, database).changed, 1, `${id} no se aplica`);
+    // Los de la hija (G46) tienen su sujeto, inbox-child-deadline: los comprueba test/child-deadline.test.js.
+    for (const [id, sabotage] of Object.entries(TIMER_SABOTAGES).filter(([candidate]) => !candidate.startsWith('dl-child-'))) assert.equal(applyDbSabotage(sabotage, patched, database).changed, 1, `${id} no se aplica`);
   });
 }
 

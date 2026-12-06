@@ -35,7 +35,9 @@ import {
   lateGuards,
   lateTransitionNote,
   modelDeadlines,
-  usesDeadlines
+  usesDeadlines,
+  deadlineOwner,
+  childDeadlineMessage
 } from '@keel-system/keel-core/gen/deadlines';
 import {
   KEEL_TIMER,
@@ -263,8 +265,65 @@ function deadlinesOf(model, entity) {
 
 /** La dependencia que el adaptador de una raíz con plazos recibe: los plazos vigentes, con los que calcula el vencimiento. */
 export function deadlineDependencies(model, entity) {
-  if (deadlinesOf(model, entity).length === 0) return [];
+  if (deadlinesOf(model, entity).length === 0 && childDeadlinesOf(model, entity).length === 0) return [];
   return [{ field: 'deadlines', type: `domain.${deadlinesType(model)}` }];
+}
+
+/** Los plazos de las HIJAS de una raíz (G46): `{ entry, owner }`, que arma el Save de la raíz. */
+export function childDeadlinesOf(model, root) {
+  if (!root.isAggregateRoot) return [];
+  return modelDeadlines(model)
+    .map((entry) => ({ entry, owner: deadlineOwner(model, entry.entity) }))
+    .filter(({ owner }) => owner?.child && owner.root.name === root.name);
+}
+
+/** Una relación de la raíz por cada hija con plazo: el mapa de lo que había es uno por relación. */
+function childRelations(children) {
+  const relations = new Map();
+  for (const { owner } of children) relations.set(owner.relation.name, owner);
+  return [...relations.values()];
+}
+
+/** Los mapas de las hijas que había, por id, sobre el agregado de antes (`priorRoot`, una expresión Go o nil). */
+function childPriorMaps(children, priorRoot, indent = '\t\t') {
+  return childRelations(children)
+    .map((owner) => {
+      const rel = goExported(owner.relation.name);
+      return `${indent}prior${rel} := map[uuid.UUID]*domain.${owner.child.name}{}
+${indent}if ${priorRoot} != nil {
+${indent}	for _, child := range ${priorRoot}.${rel}() {
+${indent}		prior${rel}[child.${goExported(owner.child.idField?.name ?? 'id')}()] = child
+${indent}	}
+${indent}}`;
+    })
+    .join('\n');
+}
+
+/**
+ * El armado de las hijas que ENTRAN en el estado de su plazo (keel-core, `childDeadlineArming`, D2), tras releer y en la
+ * misma transacción. `arm(kind, id, due)` es la llamada que arma, con o sin el ejecutor de la rama relacional.
+ */
+function childArmingLines(model, children, arm) {
+  return children
+    .map(({ entry: { entity: child, deadline }, owner }) => {
+      const rel = goExported(owner.relation.name);
+      const id = `child.${goExported(child.idField?.name ?? 'id')}()`;
+      const { due, guard, optional } = dueExpression(child, deadline, 'child');
+      const entering = `(!seen || !(${savedInState(model, child, 'priorChild', deadline.state)})) && ${savedInState(model, child, 'child', deadline.state)}`;
+      return `		// El plazo de ${child.name} en '${deadline.stateName}' se ARMA por hija al entrar, en esta misma transacción (G46).
+		for _, child := range saved.${rel}() {
+			priorChild, seen := prior${rel}[${id}]
+			if ${entering} {${optional ? `
+				if ${guard} == nil {
+					return errors.New(${goString(`${child.name} en ${deadline.stateName} sin ${deadline.since}: el plazo no se puede armar`)})
+				}` : ''}
+				if err := ${arm(`timer.${kindConstant(child, deadline)}`, id, optional ? `${guard}.Add(r.deadlines.${deadlineAccessor(child, deadline)}())` : due)}; err != nil {
+					return err
+				}
+			}
+		}`;
+    })
+    .join('\n');
 }
 
 /** El vencimiento de un plazo sobre la entidad guardada, como expresión Go (y la comprobación de un `since` opcional). */
@@ -291,8 +350,28 @@ function savedInState(model, entity, saved, state) {
  * rearma); `after` arma, tras releer, en esa misma transacción.
  */
 export function relationalArming(model, entity, local, q, ph) {
-  const entries = deadlinesOf(model, entity);
-  if (entries.length === 0) return null;
+  const entries = entity.lifecycle ? deadlinesOf(model, entity) : [];
+  const children = childDeadlinesOf(model, entity);
+  if (entries.length === 0 && children.length === 0) return null;
+  const idColumnOfRoot = entity.idField?.columns?.name ?? 'id';
+  // Las hijas (G46): lo que había sale de la raíz RELEÍDA antes de escribir, en esta misma transacción.
+  const childPart =
+    children.length === 0
+      ? null
+      : {
+          before: `		// Las hijas con plazo ANTES de este guardado (G46): se arma solo la que ENTRA en el estado.
+		priorStates, priorErr := query${entity.name}(ctx, ${q}, ${goString(`WHERE ${idColumnOfRoot} = ${ph(1)}`)}, ${local}.${goExported(entity.idField?.name ?? 'id')}())
+		if priorErr != nil {
+			return priorErr
+		}
+		var priorRoot *domain.${entity.name}
+		if len(priorStates) > 0 {
+			priorRoot = domain.Rehydrate${entity.name}(priorStates[0])
+		}
+${childPriorMaps(children, 'priorRoot')}`,
+          after: childArmingLines(model, children, (kind, id, due) => `r.tx.armTimer(ctx, ${q}, ${kind}, ${id}, ${due})`)
+        };
+  if (entries.length === 0) return childPart;
   const { field, enumType } = entity.lifecycle;
   const column = entity.fields.find((candidate) => candidate.name === field)?.columns?.name ?? snakeCase(field);
   const idColumn = entity.idField?.columns?.name ?? 'id';
@@ -317,13 +396,14 @@ export function relationalArming(model, entity, local, q, ph) {
 		}`;
     })
     .join('\n');
-  return { before, after };
+  return childPart ? { before: `${before}\n${childPart.before}`, after: `${after}\n${childPart.after}` } : { before, after };
 }
 
 /** Las piezas del armado en el Save del adaptador DOCUMENTAL, o null: el documento de antes se lee en la sesión. */
 export function documentArming(model, entity, local, filter) {
-  const entries = deadlinesOf(model, entity);
-  if (entries.length === 0) return null;
+  const entries = entity.lifecycle ? deadlinesOf(model, entity) : [];
+  const children = childDeadlinesOf(model, entity);
+  if (entries.length === 0 && children.length === 0) return null;
   const before = `		// El documento ANTES de este guardado: un plazo se arma al ENTRAR en su estado (DSL 2.26). Se lee en la sesión de la
 		// transacción del caso de uso, antes de reemplazarlo.
 		prior, err := r.find(ctx, bson.D{{Key: "_id", Value: ${filter}}}, options.Find().SetLimit(1))
@@ -345,7 +425,15 @@ export function documentArming(model, entity, local, filter) {
 		}`;
     })
     .join('\n');
-  return { before, after };
+  if (children.length === 0) return { before, after };
+  // Las hijas (G46): lo que había sale del mismo documento de antes, ya leído en la sesión.
+  const childBefore = `		var priorRoot *domain.${entity.name}
+		if len(prior) > 0 {
+			priorRoot = prior[0]
+		}
+${childPriorMaps(children, 'priorRoot')}`;
+  const childAfter = childArmingLines(model, children, (kind, id, due) => `r.tx.armTimer(ctx, ${kind}, ${id}, ${due})`);
+  return { before: `${before}\n${childBefore}`, after: [after, childAfter].filter(Boolean).join('\n') };
 }
 
 // ─── Lo que emite build ──────────────────────────────────────────────────────────────────────────
@@ -1116,7 +1204,10 @@ func (r *recurring) Tick(ctx context.Context) error {
 }
 `;
 
-function deadlineHandlerBody(model, { entity, deadline }) {
+function deadlineHandlerBody(model, entry) {
+  const owner = deadlineOwner(model, entry.entity);
+  if (owner?.child) return childDeadlineHandlerBody(model, entry, owner);
+  const { entity, deadline } = entry;
   const type = deadlineHandlerType(entity, deadline);
   const operation = byOperation(model, deadline);
   const contract = contractOf(operation, model);
@@ -1179,6 +1270,96 @@ func (d *${type}) Handle(ctx context.Context, claimed Claimed, dbNow time.Time) 
 		return Finished(), nil
 	}` : ''}
 	due := ${optionalSince ? `(*${since})` : since}.Add(d.deadlines.${deadlineAccessor(entity, deadline)}())
+	if due.After(dbNow) {
+		return RescheduleAt(due), nil
+	}
+${dispatch}
+	return Finished(), nil
+}
+`;
+}
+
+/**
+ * El handler del plazo de una HIJA (G46, keel-core `deadlines.js` D3-D4): el temporizador lleva el uuid de la hija, así que
+ * carga la RAÍZ con `FindBy<Hija>ID`, busca la hija en ella y despacha `by` con los dos ids. Revalida como el de la raíz.
+ */
+function childDeadlineHandlerBody(model, { entity: child, deadline }, owner) {
+  const root = owner.root;
+  const type = deadlineHandlerType(child, deadline);
+  const operation = byOperation(model, deadline);
+  const contract = contractOf(operation, model);
+  const message = messageType(operation);
+  const { rootField, childField } = childDeadlineMessage(owner);
+  const components = messageComponents(operation, model).filter((candidate) => !candidate.entryGate);
+  const fieldOf = (name) => goExported(components.find((component) => component.name === name)?.name ?? name);
+  const { field: status, enumType } = child.lifecycle;
+  const statusField = child.fields.find((candidate) => candidate.name === status);
+  const optionalStatus = statusField && isOptional(statusField);
+  const constant = `domain.${constantOf(model, enumType, deadline.state)}`;
+  const state = optionalStatus ? `found.${goExported(status)}() == nil || *found.${goExported(status)}() != ${constant}` : `found.${goExported(status)}() != ${constant}`;
+  const sinceField = child.fields.find((candidate) => candidate.name === deadline.since);
+  const optionalSince = sinceField && isOptional(sinceField);
+  const since = `found.${goExported(deadline.since)}()`;
+  const handlerField = contract.kind === 'KindCommand' ? `application.CommandHandler[application.${message}]` : `application.${contract.handler.replace(/\[(\w+), /, (all, m) => `[application.${m}, application.`)}`;
+  const value = `application.${message}{${fieldOf(rootField)}: container.${goExported(root.idField?.name ?? 'id')}(), ${fieldOf(childField)}: claimed.EntityID}`;
+  const dispatch =
+    contract.kind === 'KindCommand'
+      ? `	if err := d.${lower(useCaseField(operation))}.Handle(ctx, ${value}); err != nil {
+		return Outcome{}, err
+	}`
+      : `	if _, err := d.${lower(useCaseField(operation))}.Handle(ctx, ${value}); err != nil {
+		return Outcome{}, err
+	}`;
+  const repository = `domain.${root.name}Repository`;
+  const childId = goExported(child.idField?.name ?? 'id');
+  return `
+// ${type} es el plazo de ${child.name} en '${deadline.stateName}' (DSL 2.26, sobre una hija de ${root.name}): vencido ${deadline.since}
+// + el plazo vigente, la hija pasa a '${deadline.toName}' por ${operation.name}, que despacha este handler con el id de la raíz y
+// el de la hija.
+//
+// El temporizador lleva el uuid de la HIJA: el handler carga su ${root.name} por él (FindBy${child.name}ID). Antes de despachar
+// REVALIDA, con la hora de la base y el plazo de AHORA: si la hija ya no existe o ya salió de '${deadline.stateName}', el
+// temporizador se descarta sin transición (DL-8); si todavía no vence, se rearma (DL-9).
+type ${type} struct {
+${alignRows([
+  { indent: '\t', cells: ['repository', repository] },
+  { indent: '\t', cells: [lower(useCaseField(operation)), handlerField] },
+  { indent: '\t', cells: ['deadlines', `domain.${deadlinesType(model)}`] }
+]).join('\n')}
+}
+
+// New${type} prepara el plazo con el repositorio de ${root.name}, el caso de uso ${operation.name} y los plazos vigentes.
+func New${type}(repository ${repository}, ${lower(useCaseField(operation))} ${handlerField}, deadlines domain.${deadlinesType(model)}) *${type} {
+	return &${type}{repository: repository, ${lower(useCaseField(operation))}: ${lower(useCaseField(operation))}, deadlines: deadlines}
+}
+
+// Kind implementa Handler.
+func (d *${type}) Kind() string {
+	return ${kindConstant(child, deadline)}
+}
+
+// Handle implementa Handler: carga la raíz por la hija, revalida y, si el plazo sigue vencido, despacha ${operation.name}.
+func (d *${type}) Handle(ctx context.Context, claimed Claimed, dbNow time.Time) (Outcome, error) {
+	container, ok, err := d.repository.FindBy${child.name}ID(ctx, claimed.EntityID)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if !ok {
+		return Finished(), nil
+	}
+	var found *domain.${child.name}
+	for _, candidate := range container.${goExported(owner.relation.name)}() {
+		if candidate.${childId}() == claimed.EntityID {
+			found = candidate
+		}
+	}
+	if found == nil || ${state} {
+		return Finished(), nil
+	}${optionalSince ? `
+	if ${since} == nil {
+		return Finished(), nil
+	}` : ''}
+	due := ${optionalSince ? `(*${since})` : since}.Add(d.deadlines.${deadlineAccessor(child, deadline)}())
 	if due.After(dbNow) {
 		return RescheduleAt(due), nil
 	}
@@ -2299,7 +2480,7 @@ export function deadlinesWiring(model, parametersVar) {
  */
 export function timerWiring(model, store, repositoryCall) {
   const handlers = modelDeadlines(model).map(
-    ({ entity, deadline }) => `		timer.New${deadlineHandlerType(entity, deadline)}(${repositoryCall(entity)}, useCases.${useCaseField(byOperation(model, deadline))}, ${DEADLINES_VAR}),`
+    ({ entity, deadline }) => `		timer.New${deadlineHandlerType(entity, deadline)}(${repositoryCall(deadlineOwner(model, entity)?.root ?? entity)}, useCases.${useCaseField(byOperation(model, deadline))}, ${DEADLINES_VAR}),`
   );
   // Las purgas de las tablas del generador (inc. 7): la tarea de siempre (scheduler.PurgeTask, con su SQL y sus lotes), que
   // ya no va al reloj de cada réplica sino al cronómetro, en modo clúster.
