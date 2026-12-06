@@ -438,7 +438,7 @@ ya los sujetos.
 room-bookings 0.1.1 (keel-registry `a70ca4b`): sin `partitionBy` en `importRooms`, con la decisión en `decisions.yaml`;
 13/13 de `--ready` y `check` «factible, sin avisos» en los cuatro (spring 365 archivos, nest 340, dotnet 371, go 305).
 
-### Inc. 7 — las corridas sobre room-bookings 0.1.1 (EN CURSO, 2026-12-06)
+### Inc. 7 — las corridas sobre room-bookings 0.1.1 (CORRIDAS HECHAS, 2026-12-06; arreglos pendientes)
 
 `postgresql + keycloak`, sin broker, una por generador sobre keel-registry `a70ca4b`.
 
@@ -447,25 +447,31 @@ room-bookings 0.1.1 (keel-registry `a70ca4b`): sin `partitionBy` en `importRooms
 | spring (`docs/corridas/2026-12-06-room-bookings-spring.md`) | 26/26, un ciclo | 36 / 16 / 0 | G47–G52 |
 | nest (`docs/corridas/2026-12-06-room-bookings-nest.md`) | 25/25, un ciclo | 31 / 11 / 0 | G47–G50, G52 y G53 |
 | dotnet (`docs/corridas/2026-12-06-room-bookings-dotnet.md`) | 25/25 | 33 / 13 / 0 (+1 arreglo pasado por «ampliado») | G47–G50, G52, G54 y G55 |
+| go (`docs/corridas/2026-12-06-room-bookings-go.md`) | **bloqueada por el generador** tras la fase 1 (sin parche, decisión del usuario) | 19 / 0 / — | G47, G48 y G53 |
 
-Huecos del inc. 7 hasta ahora (además de G45 y G46, que dio `check` antes de correr):
+Huecos del inc. 7 (además de G45 y G46, que dio `check` antes de correr):
 
 | Id | Hueco | Dónde | Generadores |
 |---|---|---|---|
-| G47 | cliente HTTP enlazado solo en prosa: no se inyecta ni saca la operación de la transacción, y `CHK-HTTP-CLIENT-UNUSED` solo corre con capa `dependencies` | keel-core (método) | los cuatro |
+| G47 | cliente HTTP enlazado solo en prosa: no se inyecta ni saca la operación de la transacción, y `CHK-HTTP-CLIENT-UNUSED` solo corre con capa `dependencies` (en keel-go bloquea: el cableado es de build) | keel-core (método) | los cuatro medidos |
 | G48 | el DTO de una hija sin `<raíz>Id` si la hija no declara la relación de vuelta (`use-cases.md:68` dice siempre) | `gen/model.js` | los cuatro |
 | G49 | el `null` de un PATCH sobre un obligatorio de la HIJA no se rechaza (`derivePatchNotNull` mira la entidad del grupo) | `gen/model.js` | los cuatro |
 | G50 | el resultado de una llamada con `fallback` sin desenlace (no disponible / rechazado) | puerto del cliente | spring y nest medidos |
 | G51 | `RestClient.builder()` estático: el cliente saliente no usa el `JsonMapper` de la aplicación | keel-spring | keel-spring |
 | G52 | el lote con clave no exige la cabecera aunque el diseño declare `IDEMPOTENCY_KEY_REQUIRED` | lote con clave (D15) | spring y nest medidos |
-| G53 | operación con `schedule` y endpoint: sin exclusión entre el tick y el disparo manual | cronómetro / despacho | spring y nest medidos |
+| G53 | operación con `schedule` y endpoint: el disparo manual no es asíncrono (el diseño pide 204 al arrancar) ni excluye al tick (204 sin arrancar otra); lo dice la prosa, así que mirar si el DSL debe poder declararlo | cronómetro / despacho / DSL | spring, nest y go medidos |
 | G54 | el `Save` de keel-dotnet reutiliza filas rastreadas y obsoletas (dos guardados en un ámbito); y el agujero de la puerta: un arreglo DENTRO de un método de build en un archivo ampliable pasa por «ampliado» | keel-dotnet; `audit` | keel-dotnet (el agujero, los cuatro) |
 | G55 | la nota de la lectura acotada de una HIJA nombra un puerto de la hija que no existe | `gen/read-scope.js` / notas | dotnet medido |
 
-En las dos corridas la puerta de la huella funcionó: todo archivo sellado que el agente cambió está declarado, y `audit` no
-encuentra ninguno sin declarar. Lo que el diseño nuevo destapa son formas que ninguna fixture tenía (la hija suelta, la hija
-con plazo, el cliente sin `dependencies`): 7 huecos en dos corridas, casi todos neutrales y repetidos, frente a unos 3,5 por
-corrida en payment.
+Lectura del inc. 7. En las tres corridas que puntuaron, la puerta de la huella funcionó: todo archivo sellado que el agente
+cambió está declarado y `audit` no encuentra ninguno sin declarar (salvo el agujero de G54). La de keel-go no puntuó: el
+agente no puede editar lo generado y se detuvo nombrando tres huecos, que es la regla haciendo su trabajo. El diseño nuevo
+destapa formas que ninguna fixture tenía (la hija suelta, la hija con plazo, el cliente HTTP sin `dependencies`, la
+operación con reloj y disparo manual): 11 huecos del generador entre `check` y las cuatro corridas (G45–G55), casi todos
+NEUTRALES y repetidos entre generadores, frente a unos 3,5 por corrida en payment. La generalidad no estaba: la robustez
+del inc. 1–6 cubría las formas que ya existían.
 
-**Para retomar:** registrar go cuando termine (como estas); después, arreglar G47–G55 en el orden de la tabla,
-cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
+**Para retomar:** arreglar G47–G55 en el orden de la tabla, cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
+G47 y G53 piden decidir antes si el DSL tiene que poder declararlo (operación → llamada saliente, disparo manual asíncrono).
+Después, repetir la corrida de keel-go desde un `build` limpio como control (y las demás si algún arreglo toca lo que ya
+puntuó).
