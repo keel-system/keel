@@ -860,15 +860,18 @@ test('fallback: onFailure fail lanza la excepción declarada en el diseño', () 
   );
 });
 
-test('fallback: onFailure degrade cita la prosa y deja el resultado al agente', () => {
+test('fallback: onFailure degrade devuelve el desenlace y el rechazo es REJECTED (G50)', () => {
   const layers = withActivation(withBreaker(baseLayers()), {
     action: 'degrade',
     degradedTo: 'El pedido se registra sin confirmación y se avisa después.'
   });
   const adapter = adapterOf(modelFrom(layers));
 
-  assert.ok(adapter.includes('El pedido se registra sin confirmación y se avisa después.'));
-  assert.ok(adapter.includes('throw new UnsupportedOperationException("TODO: fallback getProductsByIds")'));
+  // Sin TODO: el fallback escribe el desenlace y lo que el diseño pide con él es del handler.
+  assert.ok(!adapter.includes('TODO: fallback getProductsByIds'));
+  assert.match(adapter, /return GetProductsByIdsResult\.unavailable\(\);/);
+  // El 4xx no es «no disponible»: su sobrecarga devuelve REJECTED sin delegar.
+  assert.match(adapter, /HttpClientErrorException throwable\) \{[\s\S]*?return GetProductsByIdsResult\.rejected\(\);/);
 });
 
 test('fallback: con dos activaciones por la misma llamada, build no elige por el agente', () => {

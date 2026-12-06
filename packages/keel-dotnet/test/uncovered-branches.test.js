@@ -32,10 +32,12 @@ test('catalog-extended: réplica con onMiss degrade — el lector lleva la prosa
   assert.ok(files.some((file) => /Handler\.cs$/.test(file.path) && file.content.includes(prose)), 'la nota del handler no dice cómo degradar');
 });
 
-test('catalog-extended: activación con onFailure degrade — el fallback deja el TODO con la prosa (activations.onFailure.degradedTo)', async () => {
+test('catalog-extended: activación con onFailure degrade — el desenlace y la prosa en la nota del handler (activations.onFailure.degradedTo, G50)', async () => {
   const files = await emitted('catalog-extended-activation-degrade');
   const prose = branch('catalog-extended-activation-degrade').prose;
-  assert.ok(files.some((file) => file.path.endsWith('.cs') && file.content.includes(prose)), 'la prosa de degradedTo no llega a lo emitido');
+  // Desde G50 la prosa va en la nota del handler, que se parte en líneas de comentario.
+  const flat = (text) => text.replace(/\s*(\/\/\/?|\*)\s*/g, ' ').replace(/\s+/g, ' ');
+  assert.ok(files.some((file) => file.path.endsWith('.cs') && flat(file.content).includes(prose)), 'la prosa de degradedTo no llega a lo emitido');
 });
 
 test('payment-checkout: captura parcial — el puerto y el adaptador llevan el importe (payments.capture.amount)', async () => {

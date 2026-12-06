@@ -13,6 +13,7 @@
 // (api-key, bearer, basic, oauth2 client-credentials) se aplica en el bean
 // RestClient; las credenciales llegan por configuración, nunca del diseño.
 
+import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
 import { servesLastKnown } from '@keel-system/keel-core/gen/last-known';
 import { javaFile, javaPath, subPackage } from './render.js';
 import { domainTypeImport } from './entities.js';
@@ -31,6 +32,14 @@ const SUPPORT_PKG = 'application.support';
 export function generate(model) {
   if (!model.layersPresent.httpClients || !model.httpClients) return [];
   const files = [];
+  // G50: una llamada con activaciones `onFailure: degrade` lleva su desenlace (keel-core, call-outcome.js). Sin cuerpo,
+  // devuelve el desenlace a secas en vez de void.
+  for (const client of model.httpClients) {
+    for (const call of client.calls) {
+      if (reportsOutcome(call) && call.bodiless) call.resultType = CALL_OUTCOME_TYPE;
+    }
+  }
+  if (model.httpClients.some((client) => client.calls.some(reportsOutcome))) files.push(renderCallOutcome(model));
   if (model.httpClients.some((client) => client.auth?.type === 'oauth2-client-credentials')) {
     files.push(renderOAuth2Config(model));
   }
@@ -251,6 +260,33 @@ function renderResult(model, client, call) {
 `
     : '';
 
+  if (reportsOutcome(call)) {
+    const fieldList = call.responseFields.map((f) => `${f.javaType} ${f.name}`).join(', ');
+    const nulls = call.responseFields.map(() => 'null');
+    const outcomeBody = `/**
+ * Resultado de ${client.id}.${call.name} en términos del dominio, con su DESENLACE (G50): la activación que sale por esta
+ * llamada declara onFailure: degrade, así que el handler distingue la respuesta del proveedor de su ausencia.${todo}
+ */
+public record ${call.resultType}(${[`${CALL_OUTCOME_TYPE} outcome`, ...call.responseFields.map((f) => `${f.javaType} ${f.name}`)].join(', ')}) {
+
+    /** El proveedor contestó: sus campos. */
+    public static ${call.resultType} applied(${fieldList}) {
+        return new ${call.resultType}(${[`${CALL_OUTCOME_TYPE}.APPLIED`, ...call.responseFields.map((f) => f.name)].join(', ')});
+    }
+
+    /** El proveedor no respondió (timeout, 5xx, conexión, circuito abierto): sin campos. */
+    public static ${call.resultType} unavailable() {
+        return new ${call.resultType}(${[`${CALL_OUTCOME_TYPE}.UNAVAILABLE`, ...nulls].join(', ')});
+    }
+
+    /** El proveedor nos rechazó (4xx): sin campos. */
+    public static ${call.resultType} rejected() {
+        return new ${call.resultType}(${[`${CALL_OUTCOME_TYPE}.REJECTED`, ...nulls].join(', ')});
+    }
+}`;
+    return { path: javaPath(model, PORT_PKG, call.resultType), content: javaFile(subPackage(model, PORT_PKG), [...imports], outcomeBody) };
+  }
+
   const body = `/**
  * Resultado de ${client.id}.${call.name} en términos del dominio.${todo}${stale ? `
  *
@@ -281,14 +317,14 @@ function renderMapper(model, client) {
       const args = call.responseFields.map((f) => `response.${f.name}()`).join(', ');
       methods.push(`    /** Traduce la respuesta wire de ${call.name} al resultado del dominio. */
     public ${call.resultType} to${pascal}Result(${call.responseType} response) {
-        return new ${call.resultType}(${args});
+        return ${reportsOutcome(call) ? `${call.resultType}.applied` : `new ${call.resultType}`}(${args});
     }`);
     } else {
       imports.add(`${portPkg}.${call.resultType}`);
       methods.push(`    /** Traduce la respuesta wire de ${call.name} al resultado del dominio. */
     public ${call.resultType} to${pascal}Result(${call.responseType} response) {
         // TODO (agente): mapea la respuesta del contract "${call.contract}" al resultado del dominio.
-        return new ${call.resultType}();
+        return ${reportsOutcome(call) ? `${call.resultType}.applied` : `new ${call.resultType}`}();
     }`);
     }
     if (call.requestType) {
@@ -328,7 +364,7 @@ function renderAdapter(model, client) {
     `${subPackage(model, PORT_PKG)}.${client.clientClass}`
   ]);
   for (const call of client.calls) {
-    if (!call.bodiless) imports.add(`${subPackage(model, PORT_PKG)}.${call.resultType}`);
+    if (!call.bodiless || reportsOutcome(call)) imports.add(`${subPackage(model, PORT_PKG)}.${call.resultType}`);
   }
 
   const methods = client.calls.map((call) => renderCallMethod(model, client, call, imports)).join('\n\n');
@@ -477,7 +513,7 @@ function renderCallMethod(model, client, call, imports) {
   const pascal = call.pascal;
   // `return` delante de la delegación solo si hay algo que devolver: en Java un
   // `return f()` con f void no compila.
-  const ret = call.bodiless ? '' : 'return ';
+  const ret = call.bodiless && !reportsOutcome(call) ? '' : 'return ';
 
   // El fallbackMethod va en el aspecto MÁS EXTERNO, que es `@Retry`: el orden de
   // resilience4j es Retry(CircuitBreaker(llamada)). Ponerlo en el circuito teniendo
@@ -570,7 +606,7 @@ function renderCallMethod(model, client, call, imports) {
           imports.add('org.slf4j.LoggerFactory'),
           `\n        if (response == null) {
             log.warn("${client.id}.${call.name} respondió sin cuerpo; el contrato declara ${call.responseFields.length} campo(s)");
-            return new ${call.resultType}(${neutralResultArgs(call, imports)});
+            return ${reportsOutcome(call) ? `${call.resultType}.unavailable()` : `new ${call.resultType}(${neutralResultArgs(call, imports)})`};
         }`)
         : '';
     // Con `onUnavailable: lastKnown`, el resultado se recuerda ANTES de devolverlo. El
@@ -581,7 +617,8 @@ function renderCallMethod(model, client, call, imports) {
       callBody = `${preamble}        restClient.${verb}()
                 ${uriStep}${headerSteps}${idempotencyStep}${bodyStep}
                 .retrieve()
-                .toBodilessEntity();`;
+                .toBodilessEntity();${reportsOutcome(call) ? `
+        return ${CALL_OUTCOME_TYPE}.APPLIED;` : ''}`;
     }
     const rememberStep = policy
       ? `
@@ -636,9 +673,14 @@ ${callBody}
         // conflicto suyo—, la traducción va con .onStatus(...) en la llamada, no aquí.
         log.warn("${client.id}.${call.name} rechazada por el proveedor ({})", throwable.getStatusCode());\n`
       : '';
+    // G50: con desenlace, el rechazo no es «no disponible»: es REJECTED, y lo resuelve aquí.
+    const delegate =
+      failure.rejection && reportsOutcome(call)
+        ? `return ${outcomeValue(call, 'rejected')};`
+        : `${ret}${call.unavailableMethod}(${args});`;
     return `    /** ${failure.reason} */
     private ${call.resultType} ${call.fallbackMethod}(${[...params, `${failure.simple} throwable`].join(', ')}) {
-${rejection}        ${ret}${call.unavailableMethod}(${args});
+${rejection}        ${delegate}
     }`;
   });
 
@@ -766,6 +808,11 @@ function fallbackBody(model, client, call, imports) {
     return `${trace}${prose}${origin}        // TODO (agente): el diseño declara onFailure.error = ${onFailure.error}, pero ninguna
         // operación de use-cases lo declara todavía, así que su clase no existe.
         throw new UnsupportedOperationException("TODO: fallback ${call.name}");`;
+  }
+
+  if (onFailure?.action === 'degrade' && reportsOutcome(call)) {
+    return `${trace}${prose}${origin}        // El desenlace lo distingue: qué hacer con él lo decide el handler (onFailure.degradedTo).
+        return ${outcomeValue(call, 'unavailable')};`;
   }
 
   if (onFailure?.action === 'degrade') {
@@ -929,4 +976,25 @@ ${contractGuard(call.requestType, call.bodyFields, {
     path: javaPath(model, HTTP_PKG, call.requestType),
     content: javaFile(subPackage(model, HTTP_PKG), [...imports], body)
   };
+}
+
+// ─── El desenlace de una llamada degradada (G50) ─────────────────────────────
+
+/** El valor Java de un desenlace: la constante a secas sin cuerpo, la fábrica del resultado con él. */
+function outcomeValue(call, outcome) {
+  return call.bodiless ? `${CALL_OUTCOME_TYPE}.${outcome.toUpperCase()}` : `${call.resultType}.${outcome}()`;
+}
+
+/** `CallOutcome`, en el paquete de los puertos de los clientes: lo que devuelve una llamada degradada. */
+function renderCallOutcome(model) {
+  const constants = CALL_OUTCOMES.map((outcome) => outcome.toUpperCase()).join(',\n    ');
+  const body = `/**
+ * El desenlace de una llamada saliente cuya activación declara onFailure: degrade (keel-core, call-outcome.js):
+ * APPLIED, el proveedor contestó; UNAVAILABLE, no respondió (timeout, 5xx, conexión o circuito abierto); REJECTED, nos
+ * rechazó con un 4xx. El fallback lo resuelve; lo que el diseño pide con cada uno lo hace el handler.
+ */
+public enum ${CALL_OUTCOME_TYPE} {
+    ${constants}
+}`;
+  return { path: javaPath(model, PORT_PKG, CALL_OUTCOME_TYPE), content: javaFile(subPackage(model, PORT_PKG), [], body) };
 }

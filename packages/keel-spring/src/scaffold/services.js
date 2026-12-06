@@ -41,6 +41,7 @@ import { claimMechanism } from './claim.js';
 import { cacheNote } from '@keel-system/keel-core/gen/cache-plan';
 import { naturalKeyBatchFinder, naturalKeyFinder } from './repositories.js';
 import { outboundBoundaryNote } from '@keel-system/keel-core/gen/outbound-boundary';
+import { callOutcomeNote } from '@keel-system/keel-core/gen/call-outcome';
 import { deletedRootOf, logicalDeletionNote, restoreNote } from '@keel-system/keel-core/gen/data-lifecycle';
 import * as history from './history.js';
 import { BATCH_ITEM_COMPONENT } from './batch.js';
@@ -953,6 +954,9 @@ function renderHandler(model, service, operation) {
   // La frontera: encargar y dejar esperando es un orden de commits, no una transacción (keel-core/gen/outbound-boundary).
   const boundary = outboundBoundaryNote(model, operation);
   if (boundary) notes.push(boundary);
+  // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
+  const outcome = callOutcomeNote(operation, (constant) => `CallOutcome.${constant.toUpperCase()}`);
+  if (outcome) notes.push(outcome);
   // Orden de los efectos. Solo se dice cuando hay las dos cosas, porque solo entonces
   // se puede equivocar: una llamada saliente NO participa de la transacción, así que
   // si sale antes de la guarda de estado y la guarda rechaza, el rollback deshace la

@@ -489,9 +489,16 @@ Arreglos del inc. 7:
   (`getVerificationCode`, la hija suelta; `changeCodeEmail`, el PATCH de la hija). Compilados en los cuatro sobre el par,
   conduit, inspection-reports y el sujeto; `typecheck-all` de spring, nest y dotnet en verde sobre el corpus.
 
-**Para retomar:** arreglar G50–G55 en el orden de la tabla, cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
-G50: con una activación `onFailure: degrade`, el resultado de la llamada lleva el desenlace (aplicado / no disponible /
-rechazado) y build escribe el fallback entero (hoy es un TODO sobre un tipo sellado que no puede expresarlo).
+- **G50** (hecho): una llamada cuyas activaciones declaran todas `onFailure: degrade` (y ningún need) devuelve su desenlace
+  (`CallOutcome`: aplicado, no disponible, rechazado; neutral en `gen/call-outcome.js`): el resultado lo lleva como primer
+  componente con tres fábricas, y sin cuerpo la llamada devuelve el desenlace a secas en vez de void. Build escribe el
+  fallback entero (no disponible) y el 4xx devuelve el rechazado sin delegar; lo que el diseño pide con cada uno va en la
+  nota del handler. Sujetos `stock-degrade` y `vault-degrade` (ninguna fixture tenía una activación degradada), paridad en
+  `keel-go/test/call-outcome-parity.test.js` (falsada), compilados en los cuatro (y probados en Go).
+
+**Para retomar:** arreglar G51–G55 en el orden de la tabla, cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
+G51: el bean del `RestClient` recibe el `RestClient.Builder` de Boot (los conversores con el `JsonMapper` de la aplicación);
+`spring-boot-restclient` pasa de test a `main` con clientes HTTP.
 G47 y G53 piden decidir antes si el DSL tiene que poder declararlo (operación → llamada saliente, disparo manual asíncrono).
 Después, repetir la corrida de keel-go desde un `build` limpio como control (y las demás si algún arreglo toca lo que ya
 puntuó).

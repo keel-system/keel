@@ -36,12 +36,14 @@ test(`${SUBJECT}: réplica con onMiss degrade — el resultado degradado lleva l
   assert.ok(files.some((file) => file.content.includes(prose)), 'la prosa de degradedTo no llega a lo emitido');
 });
 
-test(`${SUBJECT}: activación con onFailure degrade — el fallback deja el TODO con la prosa (activations.onFailure.degradedTo)`, () => {
+test(`${SUBJECT}: activación con onFailure degrade — el desenlace y la prosa en la nota del handler (activations.onFailure.degradedTo, G50)`, () => {
   const prose = 'El producto queda sin reindexar hasta el próximo cambio; la búsqueda lo encuentra con sus datos viejos.';
   const files = emitted((layers) => {
     layers.dependencies.dependencies['search-index'].activations.indexProduct.onFailure = { action: 'degrade', degradedTo: prose };
   });
-  assert.ok(files.some((file) => file.content.includes(prose)), 'la prosa de degradedTo no llega a lo emitido');
+  // Desde G50 la prosa va en la nota del handler, que se parte en líneas de comentario.
+  const flat = (text) => text.replace(/\s*(\/\/\/?|\*)\s*/g, ' ').replace(/\s+/g, ' ');
+  assert.ok(files.some((file) => typeof file.content === 'string' && flat(file.content).includes(prose)), 'la prosa de degradedTo no llega a lo emitido');
 });
 
 // La autoría declarada: vacía es AUSENTE. El alta la deja en '' (domain-modeling.md), y con `??=` el adaptador guardaba

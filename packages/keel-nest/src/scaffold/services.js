@@ -26,6 +26,7 @@ import { finderCall } from './finders.js';
 import { usesLikePattern, LIKE_PATTERN_TS } from './persistence-entities.js';
 import { refTargetsOf, listedIdsNote } from '@keel-system/keel-core/gen/ref-targets';
 import { outboundBoundaryNote } from '@keel-system/keel-core/gen/outbound-boundary';
+import { callOutcomeNote } from '@keel-system/keel-core/gen/call-outcome';
 import { inverseCollectionsNote } from '@keel-system/keel-core/gen/inverse-collections';
 import { resolverPath } from './ref-resolvers.js';
 import { uploadNotes } from '@keel-system/keel-core/gen/buckets';
@@ -646,6 +647,9 @@ function handlerNotes(model, operation) {
   // La frontera: encargar y dejar esperando es un orden de commits, no una transacción (keel-core/gen/outbound-boundary).
   const boundary = outboundBoundaryNote(model, operation);
   if (boundary) notes.push(boundary);
+  // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
+  const outcome = callOutcomeNote(operation, (constant) => `CallOutcome.${constant.toUpperCase()}`);
+  if (outcome) notes.push(outcome);
   for (const { dependency, need } of operation.dependencyNeeds ?? []) notes.push(needNote(dependency, need, operation, model));
   for (const note of projectionNotes(model, operation)) notes.push(note);
   for (const eventName of operation.emits ?? []) {

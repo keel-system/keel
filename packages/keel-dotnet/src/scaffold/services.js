@@ -43,6 +43,7 @@ import { OPERATION_CACHE_PORT, cacheCall, cachesOperation } from './cache.js';
 import { cacheNote } from '@keel-system/keel-core/gen/cache-plan';
 import { projectionNamespace, projectionNotes, projectionsFedBy, readerLocal, replicaBatchFinder } from './projections.js';
 import { refTargetsOf, listedIdsNote } from '@keel-system/keel-core/gen/ref-targets';
+import { callOutcomeNote } from '@keel-system/keel-core/gen/call-outcome';
 import { outboundBoundaryNote } from '@keel-system/keel-core/gen/outbound-boundary';
 import { inverseCollectionsNote } from '@keel-system/keel-core/gen/inverse-collections';
 import { resolverClass } from './ref-resolvers.js';
@@ -608,6 +609,9 @@ function handlerNotes(model, operation) {
   // La frontera: encargar y dejar esperando es un orden de commits, no una transacción (keel-core/gen/outbound-boundary).
   const boundary = outboundBoundaryNote(model, operation);
   if (boundary) notes.push(boundary);
+  // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
+  const outcome = callOutcomeNote(operation, (constant) => `CallOutcome.${constant.charAt(0).toUpperCase()}${constant.slice(1)}`);
+  if (outcome) notes.push(outcome);
   for (const { dependency, need } of operation.dependencyNeeds ?? []) notes.push(needNote(model, dependency, need, operation));
   for (const note of projectionNotes(model, operation)) notes.push(note);
   for (const note of embedNotes(model, operation)) notes.push(note);

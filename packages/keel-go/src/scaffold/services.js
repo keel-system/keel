@@ -22,6 +22,7 @@ import { finderCall } from './finders.js';
 import { followUpRejectionNote, refundReferenceNote, savedMethodNote } from '@keel-system/keel-core/gen/rejection-notes';
 import { currencyNote, notFoundSweepNote, refundSweepNote, sweepIsolationNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { isPartialUpdate, repositoryRoots } from '@keel-system/keel-core/gen/features';
+import { callOutcomeNote } from '@keel-system/keel-core/gen/call-outcome';
 import { outboundBoundaryNote } from '@keel-system/keel-core/gen/outbound-boundary';
 import { naturalKeyFinder, repositoryParam } from './repositories.js';
 import { deletedRootOf, logicalDeletionNote, restoreNote } from '@keel-system/keel-core/gen/data-lifecycle';
@@ -576,6 +577,9 @@ function handlerNotes(model, operation) {
   // La frontera: encargar y dejar esperando es un orden de commits, no una transacción (keel-core/gen/outbound-boundary).
   const boundary = outboundBoundaryNote(model, operation);
   if (boundary) notes.push(boundary);
+  // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
+  const outcome = callOutcomeNote(operation, (constant) => `domain.CallOutcome${constant.charAt(0).toUpperCase()}${constant.slice(1)}`);
+  if (outcome) notes.push(outcome);
   for (const eventName of operation.emits ?? []) {
     const event = (model.events ?? []).find((e) => e.name === eventName);
     const emitters = [...new Set((event?.emittedBy ?? []).filter((e) => e.operation === operation.name && e.aggregate).map((e) => e.aggregate))];

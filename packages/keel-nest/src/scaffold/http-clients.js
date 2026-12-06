@@ -12,6 +12,7 @@
 //
 // `src/infrastructure/http/` es la plataforma de ENTRADA (Fastify): lo saliente va a `infrastructure/clients`.
 
+import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
 import { LAST_KNOWN_MAX_ENTRIES, servesLastKnown } from '@keel-system/keel-core/gen/last-known';
 import { fallbackFailures, resiliencePolicy, RESILIENCE_DEFAULTS } from '@keel-system/keel-core/gen/outbound-resilience';
 import { DIRS, classPath, declType, fieldImports, fileName, tsModule, tsString, tsdoc } from './render.js';
@@ -81,6 +82,13 @@ export function outboundIdempotentCalls(model) {
 
 export const portPath = (client) => classPath(DIRS.clients, client.clientClass);
 const resultPath = (call) => classPath(DIRS.clients, call.resultType);
+// G50: el desenlace de una llamada degradada (keel-core, call-outcome.js), en el dominio de los clientes.
+const CALL_OUTCOME_TS = classPath(DIRS.clients, CALL_OUTCOME_TYPE);
+const outcomeImport = { symbol: CALL_OUTCOME_TYPE, from: CALL_OUTCOME_TS };
+/** Lo que devuelve la llamada: con desenlace y sin cuerpo, el desenlace a secas. */
+const returnsOf = (call) => (call.bodiless ? (reportsOutcome(call) ? CALL_OUTCOME_TYPE : 'void') : call.resultType);
+/** El valor de un desenlace: la constante sin cuerpo, la fábrica del resultado con él. */
+const outcomeValue = (call, outcome) => (call.bodiless ? `${CALL_OUTCOME_TYPE}.${outcome.toUpperCase()}` : `${call.resultType}.${outcome}()`);
 const infraPath = (className) => `src/${CLIENTS_DIR}/${fileName(className)}.ts`;
 
 export function generate(model) {
@@ -98,6 +106,7 @@ export function generate(model) {
   if (outboundIdempotentCalls(model).length > 0) files.push({ path: OUTBOUND_IDEMPOTENCY_TS, content: outboundIdempotencyTs(model) });
   if (lastKnownNeeds(model).length > 0) files.push({ path: LAST_KNOWN_TS, content: lastKnownTs() });
   if (usesOAuth2(model)) files.push({ path: OAUTH2_TS, content: oauth2Ts() });
+  if (model.httpClients.some((client) => client.calls.some(reportsOutcome))) files.push({ path: CALL_OUTCOME_TS, content: callOutcomeTs() });
   // Un value object compuesto en una respuesta se lee con el MISMO lector que en la entrada (value-readers.ts), que
   // emiten la API o, sin ella, la mensajería; si no hay ninguna de las dos, lo emite esta capa.
   if (readsCompositeResponses(model) && !usesApi(model) && !usesSubscriptionMessages(model)) files.push(valueReaders(model));
@@ -164,8 +173,9 @@ function portTs(model, client) {
   const file = portPath(client);
   const imports = importsOf(model, client.calls.flatMap(callFields));
   for (const call of client.calls) if (!call.bodiless) imports.push({ symbol: call.resultType, from: resultPath(call) });
+  if (client.calls.some((call) => call.bodiless && reportsOutcome(call))) imports.push(outcomeImport);
   const methods = client.calls.map(
-    (call) => `${tsdoc(call.contract, '  ')}  abstract ${call.name}(${callParams(call).join(', ')}): Promise<${call.bodiless ? 'void' : call.resultType}>;`
+    (call) => `${tsdoc(call.contract, '  ')}  abstract ${call.name}(${callParams(call).join(', ')}): Promise<${returnsOf(call)}>;`
   );
   const body = `${tsdoc([client.purpose, `Puerto de salida del dominio; el adaptador HTTP (${client.adapterClass}) vive en infrastructure/clients.`])}export abstract class ${client.clientClass} {
 ${methods.join('\n\n')}
@@ -175,6 +185,35 @@ ${methods.join('\n\n')}
 
 function resultTs(model, client, call) {
   const file = resultPath(call);
+  if (reportsOutcome(call)) {
+    const fields = call.responseFields;
+    const members = [`    readonly outcome: ${CALL_OUTCOME_TYPE}`, ...fields.map((field) => `    readonly ${field.name}: ${resultDecl(field)}`)];
+    const nulls = fields.map((field) => (field.list ? '[]' : 'null'));
+    const body = `${tsdoc([
+      `Resultado de ${client.id}.${call.name} en términos del dominio, con su DESENLACE (G50): la activación que sale por esta llamada`,
+      'declara onFailure: degrade, así que el handler distingue la respuesta del proveedor de su ausencia.'
+    ])}export class ${call.resultType} {
+  constructor(
+${members.join(',\n')}
+  ) {}
+
+  /** El proveedor contestó: sus campos. */
+  static applied(${fields.map((field) => `${field.name}: ${resultDecl(field)}`).join(', ')}): ${call.resultType} {
+    return new ${call.resultType}(${[`${CALL_OUTCOME_TYPE}.APPLIED`, ...fields.map((field) => field.name)].join(', ')});
+  }
+
+  /** El proveedor no respondió (timeout, 5xx, conexión, circuito abierto): sin campos. */
+  static unavailable(): ${call.resultType} {
+    return new ${call.resultType}(${[`${CALL_OUTCOME_TYPE}.UNAVAILABLE`, ...nulls].join(', ')});
+  }
+
+  /** El proveedor nos rechazó (4xx): sin campos. */
+  static rejected(): ${call.resultType} {
+    return new ${call.resultType}(${[`${CALL_OUTCOME_TYPE}.REJECTED`, ...nulls].join(', ')});
+  }
+}`;
+    return tsModule(file, [...importsOf(model, fields), outcomeImport], body);
+  }
   const todo = call.responseFields.length === 0 ? [`TODO (agente): declara los campos según el contract "${call.contract}".`] : [];
   // Con `lastKnown`, el valor rescatado se marca: se sirve, pero quien lo exponga no lo cachea (keel-core/gen/last-known.js).
   const stale = call.responseFields.length > 0 && servesLastKnown(model, client.id, call.name);
@@ -284,13 +323,13 @@ function mapperTs(model, client) {
         const args = call.responseFields.map((field) => `response.${field.name}`);
         methods.push(`  /** Traduce la respuesta wire de ${call.name} al resultado del dominio. */
   to${call.pascal}Result(response: ${call.responseType}): ${call.resultType} {
-    return new ${call.resultType}(${args.join(', ')});
+    return ${reportsOutcome(call) ? `${call.resultType}.applied` : `new ${call.resultType}`}(${args.join(', ')});
   }`);
       } else {
         methods.push(`  /** Traduce la respuesta wire de ${call.name} al resultado del dominio. */
   to${call.pascal}Result(_response: ${call.responseType}): ${call.resultType} {
     // TODO (agente): mapea la respuesta del contract "${call.contract}" al resultado del dominio.
-    return new ${call.resultType}();
+    return ${reportsOutcome(call) ? `${call.resultType}.applied` : `new ${call.resultType}`}();
   }`);
       }
     }
@@ -376,8 +415,9 @@ function callMethod(model, client, call, imports, constants, fields) {
   const subject = `${client.id}.${call.name}`;
   const params = callParams(call);
   const args = callArgs(call).join(', ');
-  const returns = call.bodiless ? 'void' : call.resultType;
+  const returns = returnsOf(call);
   if (!call.bodiless) imports.push({ symbol: call.resultType, from: resultPath(call) });
+  if (call.bodiless && reportsOutcome(call)) imports.push(outcomeImport);
 
   if (!call.method) {
     return `${tsdoc(call.contract, '  ')}  async ${call.name}(${params.join(', ')}): Promise<${returns}> {
@@ -407,7 +447,7 @@ const ${policyConst(call)}: OutboundPolicy = ${policyLiteral(call)};`);
   }
   const circuit = call.circuitBreaker ? `this.${call.name}Circuit` : 'null';
   const guarded = `withResilience(${policyConst(call)}, ${circuit}, () => this.${call.name}Once(${args}))`;
-  const ret = call.bodiless ? '' : 'return ';
+  const ret = call.bodiless && !reportsOutcome(call) ? '' : 'return ';
 
   if (!hasCallFallback(call)) {
     return `${tsdoc(call.contract, '  ')}  async ${call.name}(${params.join(', ')}): Promise<${returns}> {
@@ -434,7 +474,9 @@ ${once}`;
       if (failure.kind === 'client-error') {
         // Si el rechazo tiene significado de negocio —un 404 es "no existe", un 409 un conflicto suyo—, la
         // traducción va en ${call.name}Once, mirando failure.status antes de que llegue aquí.
-        this.logger.warn(\`${subject} rechazada por el proveedor (\${failure.status ?? '?'})\`);
+        this.logger.warn(\`${subject} rechazada por el proveedor (\${failure.status ?? '?'})\`);${reportsOutcome(call) ? `
+        // G50: con desenlace, el rechazo no es «no disponible»: es REJECTED.
+        return ${outcomeValue(call, 'rejected')};` : ''}
       }
       ${ret}this.${call.name}Unavailable(${[args, 'failure'].filter(Boolean).join(', ')});
     }
@@ -489,8 +531,9 @@ function onceMethod(model, client, call, imports) {
   const todo = call.typed ? '' : `    // TODO (agente): ajusta ${call.responseType ?? 'la llamada'} y el request al contract\n    //   ${call.contract}\n`;
   const params = callParams(call).join(', ');
   if (call.bodiless) {
-    return `  private async ${call.name}Once(${params}): Promise<void> {
-${todo}${lines.join('\n')}${lines.length > 0 ? '\n' : ''}    ${send};
+    return `  private async ${call.name}Once(${params}): Promise<${returnsOf(call)}> {
+${todo}${lines.join('\n')}${lines.length > 0 ? '\n' : ''}    ${send};${reportsOutcome(call) ? `
+    return ${CALL_OUTCOME_TYPE}.APPLIED;` : ''}
   }`;
   }
   imports.push({ symbol: call.responseType, from: infraPath(call.responseType) });
@@ -500,7 +543,7 @@ ${todo}${lines.join('\n')}${lines.length > 0 ? '\n' : ''}    ${send};
     ? `
     if (response.body === null) {
       this.logger.warn(${tsString(`${subject} respondió sin cuerpo; el contrato declara ${call.responseFields.length} campo(s)`)});
-      return ${neutralResult(call)};
+      return ${reportsOutcome(call) ? `${call.resultType}.unavailable()` : neutralResult(call)};
     }`
     : '';
   // Con `onUnavailable: lastKnown`, el resultado se recuerda ANTES de devolverlo: lo que sirve cuando el proveedor cae
@@ -567,6 +610,10 @@ function unavailableBody(model, client, call, imports) {
     return `${trace}\n${prose}${origin}    // TODO (agente): el diseño declara onFailure.error = ${onFailure.error}, pero ninguna operación de
     // use-cases lo declara todavía, así que su clase no existe.
 ${todoThrow}`;
+  }
+  if (onFailure?.action === 'degrade' && reportsOutcome(call)) {
+    return `${trace}\n${prose}${origin}    // El desenlace lo distingue: qué hacer con él lo decide el handler (onFailure.degradedTo).
+    return ${outcomeValue(call, 'unavailable')};`;
   }
   if (onFailure?.action === 'degrade') {
     return `${trace}\n${prose}${origin}    // TODO (agente): el resultado degradado es lógica de negocio y debe ser distinguible por el cliente de
@@ -1370,5 +1417,21 @@ export const OutboundIdempotency = {
     ${correlated ? 'const correlationId = CorrelationContext.get();\n    return correlationId === null ? OutboundIdempotency.fromPayload(call, payload) : CommandSignature.of([call, correlationId, payload]);' : '// Este servicio no abre correlación (ni API ni mensajería): solo queda la firma del contenido.\n    return OutboundIdempotency.fromPayload(call, payload);'}
   }
 };`
+  );
+}
+
+/** `CallOutcome`: el desenlace de una llamada saliente cuya activación declara onFailure: degrade (G50). */
+function callOutcomeTs() {
+  const members = CALL_OUTCOMES.map((outcome) => `  ${outcome.toUpperCase()} = ${tsString(outcome.toUpperCase())}`).join(',\n');
+  return tsModule(
+    CALL_OUTCOME_TS,
+    [],
+    `${tsdoc([
+      'El desenlace de una llamada saliente cuya activación declara onFailure: degrade (keel-core, call-outcome.js): APPLIED, el',
+      'proveedor contestó; UNAVAILABLE, no respondió (timeout, 5xx, conexión o circuito abierto); REJECTED, nos rechazó con un 4xx.',
+      'El fallback lo resuelve; lo que el diseño pide con cada uno lo hace el handler.'
+    ])}export enum ${CALL_OUTCOME_TYPE} {
+${members}
+}`
   );
 }

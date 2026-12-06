@@ -14,6 +14,7 @@
 // proveedor de la tabla neutral; lo demás —un bug del adaptador, un cuerpo que viola el contrato— se propaga con su
 // traza sin que nadie lo capture.
 
+import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
 import { fallbackFailures, hasCallFallback, recordedFailures, resiliencePolicy, retryWaitMs, circuitScript, PROVIDER_FAILURES } from '@keel-system/keel-core/gen/outbound-resilience';
 import { httpClientsYaml } from '@keel-system/keel-core/gen/http-clients-config';
 import { LAST_KNOWN_MAX_ENTRIES, lastKnownNeeds, servesLastKnown } from '@keel-system/keel-core/gen/last-known';
@@ -83,6 +84,7 @@ export function generate(model) {
   if (usesOutboundIdempotency(model)) files.push(outboundIdempotency(model));
   if (usesLastKnown(model)) files.push(lastKnownValues(model));
   if (usesOAuth2(model)) files.push(clientCredentials(model));
+  if (model.httpClients.some((client) => client.calls.some(reportsOutcome))) files.push(callOutcome(model));
   for (const client of model.httpClients) {
     files.push(port(model, client), mapper(model, client), adapter(model, client));
     for (const call of client.calls) {
@@ -175,7 +177,7 @@ function port(model, client) {
   const { namespace, path } = located(model, 'clients', clientPort(client));
   const usings = usingsOf(model, client.calls.flatMap(callFields));
   const methods = client.calls.map((call) => {
-    const returns = call.bodiless ? 'Task' : `Task<${call.resultType}>`;
+    const returns = taskOf(call);
     return `${xmlDoc(call.contract, '    ')}    ${returns} ${callMethod(call)}(${[...callParams(call), 'CancellationToken cancellationToken = default'].join(', ')});`;
   });
   const body = `${xmlDoc([client.purpose, `Puerto de salida del dominio; el adaptador HTTP (${client.adapterClass}) vive en Infrastructure/Clients.`])}public interface ${clientPort(client)}
@@ -187,6 +189,26 @@ ${methods.join('\n\n')}
 
 function result(model, client, call) {
   const { namespace, path } = located(model, 'clients', call.resultType);
+  if (reportsOutcome(call)) {
+    const fields = call.responseFields;
+    const members = [`${CALL_OUTCOME_TYPE} Outcome`, ...fields.map((field) => `${resultDecl(field)} ${csMember(field.name)}`)];
+    const nulls = fields.map((field) => (field.list ? '[]' : 'null'));
+    const body = `${xmlDoc([
+      `Resultado de ${client.id}.${call.name} en términos del dominio, con su DESENLACE (G50): la activación que sale por esta llamada`,
+      'declara onFailure: degrade, así que el handler distingue la respuesta del proveedor de su ausencia.'
+    ])}public sealed record ${call.resultType}(${members.join(', ')})
+{
+    /// <summary>El proveedor contestó: sus campos.</summary>
+    public static ${call.resultType} Applied(${fields.map((field) => `${resultDecl(field)} ${field.name}`).join(', ')}) => new(${[`${CALL_OUTCOME_TYPE}.Applied`, ...fields.map((field) => field.name)].join(', ')});
+
+    /// <summary>El proveedor no respondió (timeout, 5xx, conexión, circuito abierto): sin campos.</summary>
+    public static ${call.resultType} Unavailable() => new(${[`${CALL_OUTCOME_TYPE}.Unavailable`, ...nulls].join(', ')});
+
+    /// <summary>El proveedor nos rechazó (4xx): sin campos.</summary>
+    public static ${call.resultType} Rejected() => new(${[`${CALL_OUTCOME_TYPE}.Rejected`, ...nulls].join(', ')});
+}`;
+    return { path, content: csFile({ namespace, usings: usingsOf(model, fields), body }) };
+  }
   const todo = call.responseFields.length === 0 ? [`TODO (agente): declara los campos según el contract "${call.contract}".`] : [];
   // Con `lastKnown`, el valor rescatado se marca: se sirve, pero quien lo exponga no lo cachea (keel-core/gen/last-known.js).
   const stale = call.responseFields.length > 0 && servesLastKnown(model, client.id, call.name);
@@ -303,7 +325,7 @@ function mapper(model, client) {
     public ${call.resultType} To${call.pascal}Result(${call.responseType} response)
     {
         ArgumentNullException.ThrowIfNull(response);
-        return new ${call.resultType}(${call.responseFields.map((field) => `response.${csMember(field.name)}`).join(', ')});
+        return ${reportsOutcome(call) ? `${call.resultType}.Applied` : `new ${call.resultType}`}(${call.responseFields.map((field) => `response.${csMember(field.name)}`).join(', ')});
     }`);
       } else {
         methods.push(`    /// <summary>Traduce la respuesta del cable de ${call.name} al resultado del dominio.</summary>
@@ -311,7 +333,7 @@ function mapper(model, client) {
     {
         // TODO (agente): mapea la respuesta del contract "${call.contract}" al resultado del dominio.
         ArgumentNullException.ThrowIfNull(response);
-        return new ${call.resultType}();
+        return ${reportsOutcome(call) ? `${call.resultType}.Applied` : `new ${call.resultType}`}();
     }`);
       }
     }
@@ -494,7 +516,7 @@ function adapterMethod(model, client, call, usings, members) {
   const method = callMethod(call);
   const params = [...callParams(call), 'CancellationToken cancellationToken = default'];
   const args = [...callArgs(call), 'cancellationToken'].join(', ');
-  const returns = call.bodiless ? 'Task' : `Task<${call.resultType}>`;
+  const returns = taskOf(call);
   const doc = xmlDoc(call.contract, '    ');
 
   if (!call.method) {
@@ -522,7 +544,7 @@ ${once}`;
   }
   const circuit = call.circuitBreaker ? circuitField(call) : 'null';
   const guarded = `OutboundResilience.Run(${policyField(call)}, ${circuit}, () => ${method}Once(${args}), cancellationToken)`;
-  const ret = call.bodiless ? '' : 'return ';
+  const ret = call.bodiless && !reportsOutcome(call) ? '' : 'return ';
 
   if (!hasCallFallback(call)) {
     return `${doc}    public ${returns} ${method}(${params.join(', ')}) => ${guarded};
@@ -549,7 +571,9 @@ ${once}`;
             {
                 // Si el rechazo tiene significado de negocio —un 404 es "no existe", un 409 un conflicto suyo—, la
                 // traducción va en ${method}Once, mirando failure.Status antes de que llegue aquí.
-                logger.LogWarning("{Call} rechazada por el proveedor ({Status})", ${csString(subject)}, failure.Status);
+                logger.LogWarning("{Call} rechazada por el proveedor ({Status})", ${csString(subject)}, failure.Status);${reportsOutcome(call) ? `
+                // G50: con desenlace, el rechazo no es «no disponible»: es Rejected.
+                return ${outcomeValue(call, 'rejected')};` : ''}
             }
             ${ret}${method}Unavailable(${[...callArgs(call), 'failure'].join(', ')});
         }
@@ -565,7 +589,7 @@ ${once}
     /// este adaptador no tiene rama que lo enrute y se propaga con su traza. No lo ensanches a cualquier error para "que no
     /// se escape nada": lo que se escapa es el bug.
     /// </remarks>
-    private ${call.bodiless ? 'void' : call.resultType} ${method}Unavailable(${unavailableParams.join(', ')})
+    private ${returnsOf(call)} ${method}Unavailable(${unavailableParams.join(', ')})
     {
 ${unavailable}
     }`;
@@ -603,9 +627,10 @@ function onceMethod(model, client, call, usings) {
   const todo = call.typed ? '' : `        // TODO (agente): ajusta ${call.responseType ?? 'la llamada'} y el request al contract\n        //   ${call.contract}\n`;
   const prelude = `${todo}${lines.join('\n')}${lines.length > 0 ? '\n' : ''}`;
   if (call.bodiless) {
-    return `    private async Task ${method}Once(${params.join(', ')})
+    return `    private async ${taskOf(call)} ${method}Once(${params.join(', ')})
     {
-${prelude}        await http.Send(client, ${outbound}, cancellationToken);
+${prelude}        await http.Send(client, ${outbound}, cancellationToken);${reportsOutcome(call) ? `
+        return ${CALL_OUTCOME_TYPE}.Applied;` : ''}
     }`;
   }
   // Cuerpo ausente (un 204): el mismo criterio que keel-spring y keel-nest — valores AUSENTES, no un fallo. Con
@@ -623,7 +648,7 @@ ${prelude}        await http.Send(client, ${outbound}, cancellationToken);
       ? `        if (response.Body is not { } body)
         {
             logger.LogWarning("{Call} respondió sin cuerpo; el contrato declara {Fields} campo(s)", ${csString(subject)}, ${call.responseFields.length});
-            return ${neutralResult(call)};
+            return ${reportsOutcome(call) ? `${call.resultType}.Unavailable()` : neutralResult(call)};
         }
 ${read('body')}`
       : read('response.Body ?? default');
@@ -708,6 +733,10 @@ function unavailableBody(model, client, call, usings) {
     return `${trace}\n${prose}${origin}        // TODO (agente): el diseño declara el error ${decl.error}, pero ninguna operación de use-cases lo declara
         // todavía, así que su clase no existe.
 ${todoThrow}`;
+  }
+  if (!policy && decl?.action === 'degrade' && reportsOutcome(call)) {
+    return `${trace}\n${prose}${origin}        // El desenlace lo distingue: qué hacer con él lo decide el handler (onFailure.degradedTo).
+        return ${outcomeValue(call, 'unavailable')};`;
   }
   if (decl?.action === 'degrade') {
     return `${trace}\n${prose}${origin}        // TODO (agente): el resultado degradado es lógica de negocio y debe ser distinguible por el cliente de una
@@ -2431,4 +2460,38 @@ function declaredFailureProbe(model, call, name, client, invoke) {
         var error = await Assert.ThrowsAsync<${namespaceOf(model, 'errors')}.${failure.exceptionClass}>(() => ${invoke});
         Assert.Equal(${csString(failure.error)}, error.Code);
     }`;
+}
+
+// ─── El desenlace de una llamada degradada (G50) ─────────────────────────────────────────────────
+
+/** Lo que devuelve la llamada: con desenlace y sin cuerpo, el desenlace a secas. */
+function returnsOf(call) {
+  return call.bodiless ? (reportsOutcome(call) ? CALL_OUTCOME_TYPE : 'void') : call.resultType;
+}
+
+/** La tarea de la llamada. */
+function taskOf(call) {
+  const returns = returnsOf(call);
+  return returns === 'void' ? 'Task' : `Task<${returns}>`;
+}
+
+/** El valor de un desenlace: el miembro del enum sin cuerpo, la fábrica del resultado con él. */
+function outcomeValue(call, outcome) {
+  const member = `${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`;
+  return call.bodiless ? `${CALL_OUTCOME_TYPE}.${member}` : `${call.resultType}.${member}()`;
+}
+
+/** `CallOutcome`, junto a los puertos de los clientes: lo que devuelve una llamada degradada. */
+function callOutcome(model) {
+  const { namespace, path } = located(model, 'clients', CALL_OUTCOME_TYPE);
+  const members = CALL_OUTCOMES.map((outcome) => `    ${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`).join(',\n');
+  const body = `${xmlDoc([
+    'El desenlace de una llamada saliente cuya activación declara onFailure: degrade (keel-core, call-outcome.js): Applied, el',
+    'proveedor contestó; Unavailable, no respondió (timeout, 5xx, conexión o circuito abierto); Rejected, nos rechazó con un 4xx.',
+    'El fallback lo resuelve; lo que el diseño pide con cada uno lo hace el handler.'
+  ])}public enum ${CALL_OUTCOME_TYPE}
+{
+${members}
+}`;
+  return { path, content: csFile({ namespace, usings: [], body }) };
 }
