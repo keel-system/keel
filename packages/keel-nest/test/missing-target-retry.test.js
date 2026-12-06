@@ -24,6 +24,12 @@ function springSet(broker) {
   const { manifest, layers } = loadService(path.join(FIXTURES_DIR, SUBJECT));
   const files = planSpring({ manifest, layers, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker } }).files;
   const config = files.find((f) => /\/(DeadLetterConfig|RabbitTopologyConfig)\.java$/.test(f.path));
+  // Con RabbitMQ, las colas con su nombre del perfil activo (G41): named("<cola por defecto>", "queue", …).
+  if (broker === 'rabbitmq') {
+    const declared = /Set<String> retriesNotFound = Set\.of\((.*)\);/.exec(config.content);
+    assert.ok(declared, `keel-spring declara las colas que reintentan el «no existe» con ${broker}`);
+    return [...declared[1].matchAll(/named\("([^"]+)", "queue"/g)].map((m) => m[1]).sort();
+  }
   const declared = /RETRIES_NOT_FOUND = Set\.of\(([^)]*)\)/.exec(config.content);
   assert.ok(declared, `keel-spring declara RETRIES_NOT_FOUND con ${broker}`);
   return declared[1].split(',').map((s) => s.trim().replace(/"/g, '')).filter(Boolean).sort();

@@ -51,7 +51,7 @@ export function generate(model) {
   return [
     ...PROFILES.map((profile) => ({ path: `config/parameters/${profile}/rabbitmq.yaml`, content: rabbitYaml(profile) })),
     file('doc', [], ''),
-    file('topology', ['errors', 'fmt', 'math', 'slices', 'time', AMQP, 'internal/domain', MESSAGING_IMPORT], topologyBody(model)),
+    file('topology', ['cmp', 'errors', 'fmt', 'math', 'slices', 'time', AMQP, 'internal/domain', MESSAGING_IMPORT], topologyBody(model)),
     file('settings', ['fmt', 'strconv', 'strings', 'time', 'internal/platform/config'], settingsBody()),
     file('connection', ['context', 'errors', 'fmt', 'log/slog', 'net', 'strconv', 'sync', 'time', AMQP, 'github.com/google/uuid', MESSAGING_IMPORT], connectionBody(model)),
     file('rabbitmq', ['errors', 'fmt', 'strings', 'testing', 'testing/fstest', 'time', 'internal/domain', 'internal/platform/config', MESSAGING_IMPORT, RABBITMQ_IMPORT], emittedTest(model), {
@@ -189,14 +189,50 @@ func IsRetryable(err error, retriesNotFound bool) bool {
 }
 
 // RetriesNotFoundOn dice si queue reintenta el «no existe», por el nombre con el que se consume, como la política de
-// keel-spring.
+// keel-spring. Con los nombres por defecto; la conexión pregunta a la topología resuelta (Resolve).
 func RetriesNotFoundOn(queue string) bool {
-	return slices.ContainsFunc(queues, func(entry QueueTopology) bool { return entry.Queue == queue && entry.RetriesNotFound })
+	return retriesNotFoundIn(queues, queue)
+}
+
+func retriesNotFoundIn(topology []QueueTopology, queue string) bool {
+	return slices.ContainsFunc(topology, func(entry QueueTopology) bool { return entry.Queue == queue && entry.RetriesNotFound })
+}
+
+// Resolve devuelve la topología con los nombres del PERFIL ACTIVO: el exchange de origen y la cola salen de la
+// configuración de la suscripción (MESSAGING_SUBSCRIPTIONS_<SUSCRIPCIÓN>_TOPIC/QUEUE), que es también de donde consume el
+// listener, y el descarte es <cola>-dlq. Con los literales, cambiar la variable dejaba al listener escuchando una cola que
+// nadie declaraba y sin su regla de reintento (G41, corrida de control notifications, 2026-12-05). Las suscripciones que
+// comparten cola tienen que seguir compartiéndola: si la configuración las separa, es un error del arranque.
+func Resolve(subscriptions map[string]messaging.SubscriptionSettings) ([]QueueTopology, error) {
+	resolved := make([]QueueTopology, 0, len(queues))
+	for _, entry := range queues {
+		named := entry
+		for i, name := range entry.Subscriptions {
+			settings := subscriptions[name]
+			source, queue := cmp.Or(settings.Topic, entry.Source), cmp.Or(settings.Queue, entry.Queue)
+			if i == 0 {
+				named.Source, named.Queue = source, queue
+				continue
+			}
+			if source != named.Source || queue != named.Queue {
+				return nil, fmt.Errorf("%s y %s comparten la cola %s y la configuración las separa (%s/%s frente a %s/%s)", entry.Subscriptions[0], name, entry.Queue, named.Source, named.Queue, source, queue)
+			}
+		}
+		if entry.DeadLetter != "" {
+			named.DeadLetter = named.Queue + "-dlq"
+		}
+		resolved = append(resolved, named)
+	}
+	return resolved, nil
 }
 
 // declare declara la topología: la de publicación (con el destino y las routing keys del perfil) y la de consumo.
 // Idempotente: se repite en cada conexión.
 func declare(ch *amqp.Channel, publishing messaging.Settings) error {
+	topology, err := Resolve(publishing.Subscriptions)
+	if err != nil {
+		return err
+	}
 	if len(published) > 0 {
 		if err := ch.ExchangeDeclare(publishing.Destination, amqp.ExchangeTopic, true, false, false, false, nil); err != nil {
 			return fmt.Errorf("declarar el exchange %s: %w", publishing.Destination, err)
@@ -216,7 +252,7 @@ func declare(ch *amqp.Channel, publishing messaging.Settings) error {
 			}
 		}
 	}
-	for _, entry := range queues {
+	for _, entry := range topology {
 		if err := ch.ExchangeDeclare(entry.Source, amqp.ExchangeTopic, true, false, false, false, nil); err != nil {
 			return fmt.Errorf("declarar el exchange %s: %w", entry.Source, err)
 		}
@@ -572,7 +608,11 @@ func (c *Connection) confirmChannel() (*amqp.Channel, error) {
 // Consume consume queue (una cola de la topología) con handle hasta que ctx se cancela, y vuelve a consumir sobre cada
 // conexión nueva. Es un listener del arranque: va en su goroutine. Las entregas de la cola se procesan de una en una.
 func (c *Connection) Consume(ctx context.Context, queue string, handle Handler) error {
-	retriesNotFound := RetriesNotFoundOn(queue)
+	topology, err := Resolve(c.messaging.Subscriptions)
+	if err != nil {
+		return err
+	}
+	retriesNotFound := retriesNotFoundIn(topology, queue)
 	for {
 		s, err := c.await(ctx)
 		if err != nil {
@@ -745,6 +785,39 @@ ${retriesNotFound
 `
     : ''}	if rabbitmq.RetriesNotFoundOn("no-es-una-cola") {
 		t.Error("una cola que no es de la topología no reintenta nada")
+	}
+}
+
+// G41: la topología se declara con los nombres de la configuración, y su descarte y su reintento los siguen.
+func TestResolveFollowsConfiguration(t *testing.T) {
+	queues := rabbitmq.Queues()
+	same, err := rabbitmq.Resolve(nil)
+	if err != nil || len(same) != len(queues) {
+		t.Fatalf("sin configuración: %v (%v)", same, err)
+	}
+	for i := range queues {
+		if same[i].Queue != queues[i].Queue || same[i].Source != queues[i].Source || same[i].DeadLetter != queues[i].DeadLetter {
+			t.Errorf("sin configuración la topología cambia: %+v frente a %+v", same[i], queues[i])
+		}
+	}
+	renamed := map[string]messaging.SubscriptionSettings{}
+	for i, entry := range queues {
+		for _, name := range entry.Subscriptions {
+			renamed[name] = messaging.SubscriptionSettings{Topic: fmt.Sprintf("otro-%d.events", i), Queue: fmt.Sprintf("otra-cola-%d", i)}
+		}
+	}
+	resolved, err := rabbitmq.Resolve(renamed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, entry := range resolved {
+		queue := fmt.Sprintf("otra-cola-%d", i)
+		if entry.Queue != queue || entry.Source != fmt.Sprintf("otro-%d.events", i) || entry.RetriesNotFound != queues[i].RetriesNotFound {
+			t.Errorf("la cola %d no sigue a la configuración: %+v", i, entry)
+		}
+		if queues[i].DeadLetter != "" && entry.DeadLetter != queue+"-dlq" {
+			t.Errorf("el descarte de %s es %q", queue, entry.DeadLetter)
+		}
 	}
 }
 

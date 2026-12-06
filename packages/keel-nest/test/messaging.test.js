@@ -183,9 +183,9 @@ function springTopology(files) {
     .slice(1)
     .filter((block) => block.includes('new TopicExchange('))
     .map((block) => ({
-      source: /new TopicExchange\("([^"]+)"/.exec(block)[1],
-      queue: /QueueBuilder\.durable\("([^"]+)"\)/.exec(block)[1],
-      deadLetter: /"x-dead-letter-routing-key", "([^"]+)"/.exec(block)?.[1] ?? null
+      source: /named\("([^"]+)", "topic"/.exec(block)[1],
+      queue: /named\("([^"]+)", "queue"/.exec(block)[1],
+      deadLetter: block.includes('"x-dead-letter-routing-key", queueName + "-dlq"') ? `${/named\("([^"]+)", "queue"/.exec(block)[1]}-dlq` : null
     }));
 }
 
@@ -211,6 +211,51 @@ for (const name of ['metering-digest', 'notification-mailer', 'stock-reservation
     }
   });
 }
+
+// G41 (corrida de control notifications, 2026-12-05): la topología se declaraba con los nombres por defecto mientras el
+// listener consumía la cola de la configuración; cambiar MESSAGING_SUBSCRIPTIONS_<X>_QUEUE dejaba al listener sobre una
+// cola que nadie declaraba y sin su regla de reintento.
+for (const name of ['notification-mailer', 'stock-reservation']) {
+  test(`${name}: la topología se declara con los nombres de la configuración, y el reintento del «no existe» los sigue (G41)`, async () => {
+    const { tree } = emitted(name);
+    const { RABBIT_TOPOLOGY, assertTopology, resolveTopology, retriesNotFoundOn } = await tree.load(RABBIT_TOPOLOGY_TS);
+    // Sin nada en la configuración, la de siempre.
+    assert.deepEqual(resolveTopology({}), RABBIT_TOPOLOGY);
+    const renamed = Object.fromEntries(
+      RABBIT_TOPOLOGY.flatMap((entry, index) => entry.subscriptions.map((sub) => [sub, { topic: `otro-${index}.events`, queue: `otra-cola-${index}` }]))
+    );
+    const resolved = resolveTopology(renamed);
+    const calls = [];
+    const channel = {
+      assertExchange: async (...args) => calls.push(['exchange', ...args]),
+      assertQueue: async (...args) => calls.push(['queue', ...args]),
+      bindQueue: async (...args) => calls.push(['bind', ...args])
+    };
+    await assertTopology(channel, null, resolved);
+    RABBIT_TOPOLOGY.forEach((entry, index) => {
+      const queue = `otra-cola-${index}`;
+      const source = `otro-${index}.events`;
+      assert.ok(calls.some((call) => call[0] === 'exchange' && call[1] === source), `${name}: no declara el exchange de la configuración`);
+      const declared = calls.find((call) => call[0] === 'queue' && call[1] === queue);
+      assert.ok(declared, `${name}: no declara la cola de la configuración`);
+      assert.ok(calls.some((call) => call[0] === 'bind' && call[1] === queue && call[2] === source && call[3] === '#'));
+      if (entry.deadLetter) {
+        assert.deepEqual(declared[2].arguments, { 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': `${queue}-dlq` });
+        assert.ok(calls.some((call) => call[0] === 'queue' && call[1] === `${queue}-dlq`), 'la DLQ de la cola renombrada');
+      }
+      assert.equal(retriesNotFoundOn(queue, resolved), entry.retriesNotFound, `${name}: el reintento del «no existe» no sigue a la cola renombrada`);
+      assert.ok(!calls.some((call) => call[0] === 'queue' && call[1] === entry.queue), `${name}: sigue declarando el literal ${entry.queue}`);
+    });
+  });
+}
+
+test('dos suscripciones que comparten cola y la configuración separa: el arranque falla (G41)', async () => {
+  const { tree } = emitted('notification-mailer');
+  const { resolveTopology } = await tree.load(RABBIT_TOPOLOGY_TS);
+  const shared = [{ source: 'a.events', queue: 'svc.a', deadLetter: null, retriesNotFound: false, subscriptions: ['One', 'Two'] }];
+  assert.equal(resolveTopology({ One: { queue: 'x' }, Two: { queue: 'x' } }, shared)[0].queue, 'x');
+  assert.throws(() => resolveTopology({ One: { queue: 'x' }, Two: { queue: 'y' } }, shared), /One y Two comparten la cola svc\.a/);
+});
 
 test('la topología de publicación: el exchange del servicio y una cola por canal, enlazada con la routing key de cada evento', async () => {
   const { tree, model } = emitted('stock-reservation');

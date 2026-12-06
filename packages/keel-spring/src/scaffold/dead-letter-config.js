@@ -18,7 +18,8 @@ import {
   retryMaxAttempts,
   retryInitialDelayMs,
   retryMaxDelayMs,
-  missingTargetRetryDestinations
+  missingTargetRetryDestinations,
+  subscriptionKey
 } from '@keel-system/keel-core/gen';
 
 const MESSAGING_PKG = 'infrastructure.messaging';
@@ -28,11 +29,12 @@ const MESSAGING_PKG = 'infrastructure.messaging';
  * de causas. Lo comparten las ramas de Kafka y RabbitMQ; qué destinos son lo decide keel-core
  * (`missingTargetRetryDestinations`), igual que para keel-nest.
  */
-function missingTargetMembers(model, broker, imports) {
+function missingTargetMembers(model, broker, imports, { constant = true } = {}) {
   imports.add(`${subPackage(model, 'domain.errors')}.NotFoundException`);
   imports.add('java.util.Set');
   const destinations = missingTargetRetryDestinations(model, broker).map((d) => `"${d}"`).join(', ');
-  return `
+  const declared = constant
+    ? `
     /**
      * Destinos en los que el «no existe» SÍ se reintenta. Es la excepción a no reintentar un rechazo de
      * negocio: en consumo asíncrono suele ser la carrera de orden —la compensación que llega antes que el
@@ -41,7 +43,9 @@ function missingTargetMembers(model, broker, imports) {
      * tryRecord el primer intento ya marcó el evento, y reintentar lo confirmaría sin efecto.
      */
     private static final Set<String> RETRIES_NOT_FOUND = Set.of(${destinations});
-
+`
+    : '';
+  return `${declared}
     /** ¿Hay un «no existe» del dominio en la cadena de causas? El contenedor lo entrega envuelto. */
     static boolean isMissingTarget(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
@@ -287,7 +291,8 @@ function rabbitConfig(model, subs) {
     'org.springframework.amqp.core.QueueBuilder',
     'org.springframework.amqp.core.TopicExchange',
     'org.springframework.context.annotation.Bean',
-    'org.springframework.context.annotation.Configuration'
+    'org.springframework.context.annotation.Configuration',
+    'org.springframework.core.env.Environment'
   ]);
 
   // Un bean por COLA, no por suscripción: con RabbitMQ las suscripciones que comparten
@@ -304,14 +309,16 @@ function rabbitConfig(model, subs) {
       // que la comparten lo declare: no hay forma de dar DLQ a un evento y no a otro si los
       // dos llegan por la misma cola.
       const withDeadLetter = sharing.some((sub) => deadLettered.has(sub.name));
-      const dlq = deadLetterName('rabbitmq', destination);
+      // El descarte sigue a la cola del perfil activo: el sufijo es el de deadLetterName (keel-core).
+      const dlqSuffix = deadLetterName('rabbitmq', destination).slice(destination.length);
+      const keys = sharing.map((sub) => `"${subscriptionKey(sub)}"`).join(', ');
       const args = withDeadLetter
         ? `
                 .withArgument("x-dead-letter-exchange", "")
-                .withArgument("x-dead-letter-routing-key", "${dlq}")`
+                .withArgument("x-dead-letter-routing-key", queueName + "${dlqSuffix}")`
         : '';
       const dlqDecl = withDeadLetter ? `
-        Queue deadLetter = QueueBuilder.durable("${dlq}").build();` : '';
+        Queue deadLetter = QueueBuilder.durable(queueName + "${dlqSuffix}").build();` : '';
       const declarables = withDeadLetter
         ? 'source, queue, deadLetter, BindingBuilder.bind(queue).to(source).with("#")'
         : 'source, queue, BindingBuilder.bind(queue).to(source).with("#")';
@@ -324,8 +331,10 @@ function rabbitConfig(model, subs) {
      */
     @Bean
     public Declarables ${bean}Topology() {
-        TopicExchange source = new TopicExchange("${source}", true, false);
-        Queue queue = QueueBuilder.durable("${destination}")${args}
+        String sourceName = named("${source}", "topic", ${keys});
+        String queueName = named("${destination}", "queue", ${keys});
+        TopicExchange source = new TopicExchange(sourceName, true, false);
+        Queue queue = QueueBuilder.durable(queueName)${args}
                 .build();${dlqDecl}
         return new Declarables(${declarables});
     }`;
@@ -347,6 +356,13 @@ function rabbitConfig(model, subs) {
       imports.add(name);
     }
   }
+  // Las colas donde el «no existe» SÍ se reintenta, con su nombre del PERFIL ACTIVO (G41): el consumo dice la cola
+  // por la que llegó el mensaje, y con la variable cambiada el literal de build ya no casaría.
+  const missingTarget = missingTargetRetryDestinations(model, 'rabbitmq');
+  const retriedQueues = byDestination(model, 'rabbitmq', model.subscriptions ?? [])
+    .filter(({ destination }) => missingTarget.includes(destination))
+    .map(({ destination, subs: sharing }) => `named("${destination}", "queue", ${sharing.map((sub) => `"${subscriptionKey(sub)}"`).join(', ')})`)
+    .join(', ');
   const retryBean = retry
     ? `
 
@@ -365,9 +381,10 @@ function rabbitConfig(model, subs) {
      * {@code ListenerExecutionFailedException}. Agotado (o no reintentable), el recuperador de Boot
      * rechaza sin reencolar y la cola lo lleva a su DLQ si la declara.
      *
-     * <p>La excepción es el «no existe» ({@code NotFoundException}) en las colas de
-     * {@code RETRIES_NOT_FOUND}: allí suele ser la carrera de orden de un consumo asíncrono, y
-     * el reintento la resuelve. Fuera de ellas, se trata como cualquier otro rechazo.
+     * <p>La excepción es el «no existe» ({@code NotFoundException}) en las colas donde el diseño
+     * lo reintenta (con su nombre del perfil activo): allí suele ser la carrera de orden de un
+     * consumo asíncrono, y el reintento la resuelve. Fuera de ellas, se trata como cualquier otro
+     * rechazo.
      *
      * <p>Solo decide QUÉ se reintenta: cuántas veces ({@code max-retries}) y con qué espera siguen
      * saliendo de las propiedades. Solo toca el reintento del LISTENER, no el del
@@ -377,18 +394,19 @@ function rabbitConfig(model, subs) {
      */
     @Bean
     public RabbitListenerRetrySettingsCustomizer businessRejectionIsNotRetried() {
-        return settings -> settings.setExceptionPredicate(RabbitTopologyConfig::isRetryable);
+        Set<String> retriesNotFound = Set.of(${retriedQueues});
+        return settings -> settings.setExceptionPredicate(failure -> isRetryable(failure, retriesNotFound));
     }
 
     /**
      * ¿Se reintenta este fallo? El «no existe» se decide antes que el rechazo de negocio, y por
-     * COLA: se reintenta solo en RETRIES_NOT_FOUND, vaya o no envuelto en el
+     * COLA: se reintenta solo en {@code retriesNotFound}, vaya o no envuelto en el
      * AmqpRejectAndDontRequeueException.
      */
-    static boolean isRetryable(Throwable failure) {
+    static boolean isRetryable(Throwable failure, Set<String> retriesNotFound) {
         if (isMissingTarget(failure)) {
             String queue = consumerQueue(failure);
-            return queue != null && RETRIES_NOT_FOUND.contains(queue);
+            return queue != null && retriesNotFound.contains(queue);
         }
         for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
             if (cause instanceof DomainException
@@ -409,7 +427,7 @@ function rabbitConfig(model, subs) {
         }
         return null;
     }
-${missingTargetMembers(model, 'rabbitmq', imports)}`
+${missingTargetMembers(model, 'rabbitmq', imports, { constant: false })}`
     : '';
 
   const body = `/**
@@ -427,6 +445,37 @@ ${missingTargetMembers(model, 'rabbitmq', imports)}`
  */
 @Configuration
 public class RabbitTopologyConfig {
+
+    private final Environment environment;
+
+    RabbitTopologyConfig(Environment environment) {
+        this.environment = environment;
+    }
+
+    /**
+     * El nombre de un exchange de origen ({@code topic}) o de una cola ({@code queue}) en el PERFIL
+     * ACTIVO: el de {@code messaging.subscriptions.<suscripción>.<propiedad>}, que es también de donde
+     * consume el listener. Con el literal, cambiar la variable dejaba al listener escuchando una cola
+     * que nadie declaraba (G41, corrida de control notifications, 2026-12-05). Las suscripciones que
+     * comparten cola tienen que seguir compartiéndola: si la configuración las separa, el contexto no
+     * arranca.
+     */
+    String named(String fallback, String property, String... subscriptions) {
+        String name = null;
+        for (String subscription : subscriptions) {
+            String own = environment.getProperty("messaging.subscriptions." + subscription + "." + property, fallback);
+            if (own.isBlank()) {
+                own = fallback;
+            }
+            if (name == null) {
+                name = own;
+            } else if (!name.equals(own)) {
+                throw new IllegalStateException(subscriptions[0] + " y " + subscription + " comparten " + fallback
+                        + " y la configuración las separa (" + name + " frente a " + own + ")");
+            }
+        }
+        return name == null ? fallback : name;
+    }
 
 ${beans}${retryBean}
 }`;

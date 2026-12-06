@@ -5,9 +5,9 @@
     "date": "2026-12-04"
   },
   "keel-go:go-check --fixtures": {
-    "commit": "b8dab94fbf024cb4fc62b266b54f2e3988692ed9",
+    "commit": "bb89938e20807c2fd8c3dfc1cfa1339403af2758",
     "dirty": true,
-    "date": "2026-12-04"
+    "date": "2026-12-06"
   },
   "keel-nest:ts-check": {
     "commit": "b8dab94fbf024cb4fc62b266b54f2e3988692ed9",

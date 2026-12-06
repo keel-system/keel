@@ -146,8 +146,48 @@ ${channels.join(',\n')}
         return error is not DomainException and not MessageContractViolation;
     }
 
-    /// <summary>¿Reintenta <paramref name="queue"/> el «no existe»? Por el nombre con el que se consume, como la política de keel-spring.</summary>
-    public static bool RetriesNotFoundOn(string queue) => Queues.Any(entry => entry.Queue == queue && entry.RetriesNotFound);
+    /// <summary>
+    /// ¿Reintenta <paramref name="queue"/> el «no existe»? Por el nombre con el que se consume, como la política de
+    /// keel-spring, sobre la topología resuelta (sin ella, con los nombres por defecto).
+    /// </summary>
+    public static bool RetriesNotFoundOn(string queue, IReadOnlyList<QueueTopology>? topology = null) =>
+        (topology ?? Queues).Any(entry => entry.Queue == queue && entry.RetriesNotFound);
+
+    /// <summary>
+    /// La topología con los nombres del PERFIL ACTIVO: el exchange de origen y la cola salen de la configuración de la
+    /// suscripción (MESSAGING_SUBSCRIPTIONS_&lt;SUSCRIPCIÓN&gt;_TOPIC/QUEUE), que es también de donde consume el listener, y
+    /// el descarte es <c>&lt;cola&gt;-dlq</c>. Con los literales, cambiar la variable dejaba al listener escuchando una cola
+    /// que nadie declaraba y sin su regla de reintento (G41, corrida de control notifications, 2026-12-05). Las
+    /// suscripciones que comparten cola tienen que seguir compartiéndola: si la configuración las separa, el arranque falla.
+    /// </summary>
+    public static IReadOnlyList<QueueTopology> Resolve(IReadOnlyDictionary<string, SubscriptionSettings>? subscriptions)
+    {
+        var resolved = new List<QueueTopology>(Queues.Count);
+        foreach (var entry in Queues)
+        {
+            string? source = null;
+            string? queue = null;
+            foreach (var name in entry.Subscriptions)
+            {
+                SubscriptionSettings? settings = null;
+                subscriptions?.TryGetValue(name, out settings);
+                var ownSource = settings is { Topic.Length: > 0 } ? settings.Topic : entry.Source;
+                var ownQueue = settings is { Queue: { Length: > 0 } configured } ? configured : entry.Queue;
+                if (source is null)
+                {
+                    (source, queue) = (ownSource, ownQueue);
+                }
+                else if (ownSource != source || ownQueue != queue)
+                {
+                    throw new InvalidOperationException(
+                        $"{entry.Subscriptions[0]} y {name} comparten la cola {entry.Queue} y la configuración las separa ({source}/{queue} frente a {ownSource}/{ownQueue})");
+                }
+            }
+            var named = queue ?? entry.Queue;
+            resolved.Add(entry with { Source = source ?? entry.Source, Queue = named, DeadLetter = entry.DeadLetter is null ? null : $"{named}-dlq" });
+        }
+        return resolved;
+    }
 
     /// <summary>
     /// Declara la topología: la de consumo y, con <paramref name="publishing"/>, la de publicación. Idempotente: se repite
@@ -171,7 +211,7 @@ ${channels.join(',\n')}
                 }
             }
         }
-        foreach (var entry in Queues)
+        foreach (var entry in Resolve(publishing?.Subscriptions))
         {
             await channel.ExchangeDeclareAsync(entry.Source, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: cancellationToken);
             if (entry.DeadLetter is not null)
@@ -517,7 +557,7 @@ public sealed partial class RabbitConnection(RabbitMqSettings settings, Messagin
     {
         var channel = await live.CreateChannelAsync(cancellationToken: stopping.Token);
         await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: ${RABBIT_PREFETCH}, global: false, cancellationToken: stopping.Token);
-        var retriesNotFound = RabbitTopology.RetriesNotFoundOn(queue);
+        var retriesNotFound = RabbitTopology.RetriesNotFoundOn(queue, RabbitTopology.Resolve(messaging.Subscriptions));
         var consumer = new AsyncEventingBasicConsumer(channel);
         consumer.ReceivedAsync += (_, delivery) => Deliver(channel, queue, delivery, handler, retriesNotFound);
         await channel.BasicConsumeAsync(queue, autoAck: false, consumer: consumer, cancellationToken: stopping.Token);

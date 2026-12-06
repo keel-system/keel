@@ -189,8 +189,37 @@ export function isRetryable(error: unknown, retriesNotFound = false): boolean {
 }
 
 /** ¿Reintenta \`queue\` el «no existe»? Por el nombre con el que se consume, como la política de keel-spring. */
-export function retriesNotFoundOn(queue: string): boolean {
-  return RABBIT_TOPOLOGY.some((entry) => entry.queue === queue && entry.retriesNotFound);
+export function retriesNotFoundOn(queue: string, topology: readonly QueueTopology[] = RABBIT_TOPOLOGY): boolean {
+  return topology.some((entry) => entry.queue === queue && entry.retriesNotFound);
+}
+
+/** El origen y la cola de una suscripción en el perfil activo (messaging.subscriptions.<suscripción>). */
+export interface SubscriptionNames {
+  readonly topic?: string | null;
+  readonly queue?: string | null;
+}
+
+/**
+ * La topología con los nombres del PERFIL ACTIVO: el exchange de origen y la cola salen de la configuración
+ * de la suscripción (MESSAGING_SUBSCRIPTIONS_<SUSCRIPCIÓN>_TOPIC/QUEUE), que es también de donde consume el
+ * listener, y el descarte es \`<cola>-dlq\`. Con los literales de RABBIT_TOPOLOGY, cambiar la variable dejaba
+ * al listener escuchando una cola que nadie declaraba y sin su regla de reintento (G41, corrida de control
+ * notifications, 2026-12-05). Las suscripciones que comparten cola tienen que seguir compartiéndola: si la
+ * configuración las separa, el arranque falla aquí en vez de declarar media topología.
+ */
+export function resolveTopology(
+  subscriptions: Readonly<Record<string, SubscriptionNames | undefined>>,
+  topology: readonly QueueTopology[] = RABBIT_TOPOLOGY
+): QueueTopology[] {
+  return topology.map((entry) => {
+    const names = entry.subscriptions.map((name) => ({ name, source: subscriptions[name]?.topic || entry.source, queue: subscriptions[name]?.queue || entry.queue }));
+    const [first] = names;
+    const apart = names.find((other) => other.queue !== first!.queue || other.source !== first!.source);
+    if (apart != null) {
+      throw new Error(\`\${first!.name} y \${apart.name} comparten la cola \${entry.queue} y la configuración las separa (\${first!.source}/\${first!.queue} frente a \${apart.source}/\${apart.queue})\`);
+    }
+    return { ...entry, source: first!.source, queue: first!.queue, deadLetter: entry.deadLetter == null ? null : \`\${first!.queue}-dlq\` };
+  });
 }`;
   return tsModule(
     RABBIT_TOPOLOGY_TS,
@@ -282,10 +311,15 @@ export class RabbitConnection implements OnApplicationBootstrap, BeforeApplicati
   private confirm: ConfirmChannel | null = null;
   private stopping = false;
 
+  /** La topología de consumo con los nombres del perfil activo: la que se declara y de la que se consume. */
+  private readonly topology: readonly QueueTopology[];
+
   constructor(
     @Inject(RABBITMQ_SETTINGS) private readonly settings: RabbitMqSettings,
     @Inject(MESSAGING_SETTINGS) private readonly messaging: MessagingSettings
-  ) {}
+  ) {
+    this.topology = resolveTopology(messaging.subscriptions);
+  }
 
   /** ¿Hay conexión ahora mismo? */
   get connected(): boolean {
@@ -405,7 +439,7 @@ export class RabbitConnection implements OnApplicationBootstrap, BeforeApplicati
     const channel = await model.createChannel();
     channel.on('error', () => undefined);
     try {
-      await assertTopology(channel, { destination: this.messaging.destination, routingKeys: this.messaging.routingKeys });
+      await assertTopology(channel, { destination: this.messaging.destination, routingKeys: this.messaging.routingKeys }, this.topology);
     } finally {
       await channel.close().catch(() => undefined);
     }
@@ -426,7 +460,7 @@ export class RabbitConnection implements OnApplicationBootstrap, BeforeApplicati
     await channel.prefetch(${RABBIT_PREFETCH});
     await channel.consume(queue, (message) => {
       if (message == null) return;
-      this.deliver(channel, message, handler, retriesNotFoundOn(queue)).catch((error: unknown) =>
+      this.deliver(channel, message, handler, retriesNotFoundOn(queue, this.topology)).catch((error: unknown) =>
         this.logger.error(\`RabbitMQ: la entrega de \${queue} falló sin desenlace: \${describe(error)}\`)
       );
     });
@@ -482,6 +516,8 @@ export class RabbitConnection implements OnApplicationBootstrap, BeforeApplicati
       { symbol: 'randomUUID', from: 'node:crypto' },
       { symbol: 'Configuration', from: CONFIG_TS, type: true },
       { symbol: 'assertTopology', from: RABBIT_TOPOLOGY_TS },
+      { symbol: 'resolveTopology', from: RABBIT_TOPOLOGY_TS },
+      { symbol: 'QueueTopology', from: RABBIT_TOPOLOGY_TS, type: true },
       { symbol: 'MESSAGING_SETTINGS', from: MESSAGING_SETTINGS_TS },
       { symbol: 'MessagingSettings', from: MESSAGING_SETTINGS_TS, type: true },
       { symbol: 'isRetryable', from: RABBIT_TOPOLOGY_TS },

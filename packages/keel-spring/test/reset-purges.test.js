@@ -106,7 +106,7 @@ test('se purga exactamente la cola que declara la topología generada', () => {
   walk(javaRoot);
   assert.ok(topology, 'build no generó RabbitTopologyConfig.java: no hay contra qué cruzar');
 
-  const queues = new Set([...topology.matchAll(/QueueBuilder\.durable\("([^"]+)"\)/g)].map((m) => m[1]));
+  const queues = new Set([...topology.matchAll(/String queueName = named\("([^"]+)", "queue", /g)].map((m) => m[1]));
   assert.ok(queues.size > 0, 'RabbitTopologyConfig no declara ninguna cola');
 
   const purged = purgedDestinations('rabbitmq');

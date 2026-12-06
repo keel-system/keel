@@ -2485,10 +2485,12 @@ test('Kafka: el NOT_FOUND se reintenta solo en el topic de la suscripción con g
 
 test('RabbitMQ: la política decide el NOT_FOUND por cola antes que la tabla, vaya envuelto o no', () => {
   const config = scaffoldCatalogWith('rabbitmq')(`${JAVA}/infrastructure/messaging/RabbitTopologyConfig.java`);
-  assert.ok(config.includes('private static final Set<String> RETRIES_NOT_FOUND = Set.of("catalog.compliance");'), config);
+  // La cola con su nombre del perfil activo (G41): con la variable cambiada, el literal ya no casaría.
+  assert.ok(/Set<String> retriesNotFound = Set\.of\(named\("catalog\.compliance", "queue", "[^"]+"\)\);/.test(config), config);
+  assert.ok(!config.includes('RETRIES_NOT_FOUND'), config);
   // El «no existe» se decide ANTES que la tabla de rechazos de negocio.
-  assert.ok(/static boolean isRetryable\(Throwable failure\) \{\s+if \(isMissingTarget\(failure\)\) \{\s+String queue = consumerQueue\(failure\);/.test(config), config);
-  assert.ok(config.includes('queue != null && RETRIES_NOT_FOUND.contains(queue)'), config);
+  assert.ok(/static boolean isRetryable\(Throwable failure, Set<String> retriesNotFound\) \{\s+if \(isMissingTarget\(failure\)\) \{\s+String queue = consumerQueue\(failure\);/.test(config), config);
+  assert.ok(config.includes('queue != null && retriesNotFound.contains(queue)'), config);
   assert.ok(config.includes('getMessageProperties().getConsumerQueue()'), config);
 });
 

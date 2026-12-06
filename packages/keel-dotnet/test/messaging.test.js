@@ -60,9 +60,9 @@ function springTopology(files) {
     .slice(1)
     .filter((block) => block.includes('new TopicExchange('))
     .map((block) => ({
-      source: /new TopicExchange\("([^"]+)"/.exec(block)[1],
-      queue: /QueueBuilder\.durable\("([^"]+)"\)/.exec(block)[1],
-      deadLetter: /"x-dead-letter-routing-key", "([^"]+)"/.exec(block)?.[1] ?? null
+      source: /named\("([^"]+)", "topic"/.exec(block)[1],
+      queue: /named\("([^"]+)", "queue"/.exec(block)[1],
+      deadLetter: block.includes('"x-dead-letter-routing-key", queueName + "-dlq"') ? `${/named\("([^"]+)", "queue"/.exec(block)[1]}-dlq` : null
     }));
 }
 

@@ -25,7 +25,7 @@ export function generate(model) {
   }
   if (usesRabbitMq(model)) {
     usings.push(namespaceOf(model, 'rabbitmq'));
-    members.push(listenerRetryTests(model));
+    members.push(listenerRetryTests(model), topologyResolveTests());
   }
   if (usesKafka(model)) {
     usings.push(namespaceOf(model, 'kafka'));
@@ -190,6 +190,27 @@ ${rows.join('\n')}
     {
         Assert.False(RabbitTopology.IsRetryable(new MessageContractViolation("x"), retriesNotFound: true));
         Assert.True(RabbitTopology.IsRetryable(new TimeoutException(), retriesNotFound: false));
+    }`;
+}
+
+// G41 (corrida de control notifications, 2026-12-05): la topología se declara con los nombres de la configuración.
+function topologyResolveTests() {
+  return `    [Fact]
+    public void LaTopologíaSigueALaConfiguración()
+    {
+        var defaults = RabbitTopology.Resolve(null);
+        Assert.Equal(RabbitTopology.Queues.Select(entry => (entry.Source, entry.Queue, entry.DeadLetter)), defaults.Select(entry => (entry.Source, entry.Queue, entry.DeadLetter)));
+        var renamed = RabbitTopology.Queues
+            .SelectMany((entry, index) => entry.Subscriptions.Select(name => (Name: name, Index: index)))
+            .ToDictionary(pair => pair.Name, pair => new SubscriptionSettings($"otro-{pair.Index}.events", $"otra-cola-{pair.Index}", null));
+        var resolved = RabbitTopology.Resolve(renamed);
+        for (var i = 0; i < resolved.Count; i++)
+        {
+            Assert.Equal($"otra-cola-{i}", resolved[i].Queue);
+            Assert.Equal($"otro-{i}.events", resolved[i].Source);
+            Assert.Equal(RabbitTopology.Queues[i].DeadLetter is null ? null : $"otra-cola-{i}-dlq", resolved[i].DeadLetter);
+            Assert.Equal(RabbitTopology.Queues[i].RetriesNotFound, RabbitTopology.RetriesNotFoundOn($"otra-cola-{i}", resolved));
+        }
     }`;
 }
 

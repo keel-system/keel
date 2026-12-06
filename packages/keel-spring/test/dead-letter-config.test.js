@@ -78,13 +78,14 @@ test('rabbitmq: una sola cola por canal de origen, aunque dos suscripciones lo c
   // La cola es NUESTRA y cuelga del exchange del emisor: lleva delante el nombre del
   // servicio, porque otro consumidor del mismo canal tiene la suya. El exchange se declara
   // pero no se consume de él — declararlo es lo que da al binding a qué engancharse.
-  const declared = [...config.matchAll(/QueueBuilder\.durable\("([^"]+)"\)/g)].map((m) => m[1]);
+  const declared = [...config.matchAll(/String queueName = named\("([^"]+)", "queue", /g)].map((m) => m[1]);
   assert.deepEqual([...new Set(declared)].length, declared.length, `cola declarada dos veces: ${declared.join(', ')}`);
   assert.ok(declared.includes('catalog.compliance'), declared.join(', '));
-  assert.ok(declared.includes('catalog.compliance-dlq'), declared.join(', '));
+  // Su descarte sigue a la cola del perfil activo (G41).
+  assert.ok(config.includes('QueueBuilder.durable(queueName + "-dlq")'), config);
   // Y el canal del emisor NO es una cola: es el exchange del que cuelga la nuestra.
   assert.ok(!declared.includes('compliance.events'), `declara el exchange como cola: ${declared.join(', ')}`);
-  assert.match(config, /new TopicExchange\("compliance\.events", true, false\)/);
+  assert.match(config, /named\("compliance\.events", "topic", /);
   assert.match(config, /BindingBuilder\.bind\(queue\)\.to\(source\)\.with\("#"\)/);
 
   // Y los nombres de bean son identificadores Java válidos: el destino trae un punto.
@@ -106,8 +107,8 @@ test('rabbitmq: la topología se declara aunque NINGUNA suscripción pida descar
   const config = configFor('rabbitmq', design);
 
   assert.match(config, /class RabbitTopologyConfig/);
-  assert.match(config, /QueueBuilder\.durable\("catalog\.compliance"\)/);
-  assert.match(config, /new TopicExchange\("compliance\.events", true, false\)/);
+  assert.match(config, /named\("catalog\.compliance", "queue", /);
+  assert.match(config, /named\("compliance\.events", "topic", /);
   // Sin descarte declarado no se inventa ninguno: ni cola de descarte ni argumentos.
   assert.ok(!config.includes('catalog.compliance-dlq'), config);
   assert.ok(!config.includes('x-dead-letter-exchange'), config);

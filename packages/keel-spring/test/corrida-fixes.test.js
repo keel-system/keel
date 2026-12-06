@@ -1349,8 +1349,8 @@ test('la topología de la suscripción la declara build aunque no haya descarte'
   assert.match(topology, /class RabbitTopologyConfig/);
   // El canal del emisor es el EXCHANGE, y la cola es nuestra: lleva delante el nombre del
   // servicio, porque otro consumidor del mismo canal tiene la suya.
-  assert.match(topology, /new TopicExchange\("staffing\.events", true, false\)/);
-  assert.match(topology, /QueueBuilder\.durable\("inspection-reports\.staffing"\)/);
+  assert.match(topology, /named\("staffing\.events", "topic", /);
+  assert.match(topology, /named\("inspection-reports\.staffing", "queue", /);
   assert.match(topology, /BindingBuilder\.bind\(queue\)\.to\(source\)\.with\("#"\)/);
   // Sin descarte declarado no se inventa ninguno.
   assert.ok(!topology.includes('x-dead-letter-exchange'), topology);
@@ -1585,7 +1585,7 @@ test('RabbitMQ: onFailure.retry llega al listener, y el rechazo de negocio no se
 
   const topology = generado.file('RabbitTopologyConfig.java');
   assert.match(topology, /RabbitListenerRetrySettingsCustomizer businessRejectionIsNotRetried\(\)/);
-  assert.match(topology, /settings\.setExceptionPredicate\(RabbitTopologyConfig::isRetryable\)/);
+  assert.match(topology, /settings\.setExceptionPredicate\(failure -> isRetryable\(failure, retriesNotFound\)\)/);
   // Las dos mitades: la excepción de dominio y la envoltura con la que el listener la rechaza.
   assert.match(topology, /cause instanceof DomainException/);
   assert.match(topology, /cause instanceof AmqpRejectAndDontRequeueException/);
