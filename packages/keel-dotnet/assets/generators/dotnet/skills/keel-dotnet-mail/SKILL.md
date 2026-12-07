@@ -27,7 +27,7 @@ keel-nest del diseño: mismas variables de entorno, mismo escapado, misma guarda
 | El fallo de entrega | `src/<Raíz>.Domain/Mail/MailDeliveryException.cs` — con `Accepted`, `Rejected`, `Detail` y `Partial()` |
 | El puerto de salida | `src/<Raíz>.Application/Ports/IMailSender.cs` — `Send(message, cancellationToken)` |
 | **El adaptador SMTP completo** | `src/<Raíz>.Infrastructure/Mail/SmtpMailSender.cs` (MailKit: remitente de respaldo, Reply-To, plazos, envío parcial) |
-| El puerto y el adaptador de renderizado | `src/<Raíz>.Application/Ports/ITemplateRenderer.cs` (`ITemplateRenderer`, `TemplatePart`) y `src/<Raíz>.Infrastructure/Mail/HandlebarsTemplateRenderer.cs` |
+| El puerto y el adaptador de renderizado | `src/<Raíz>.Application/Ports/ITemplateRenderer.cs` (`ITemplateRenderer`, `TemplatePart`) y `src/<Raíz>.Infrastructure/Mail/HandlebarsTemplateRenderer.cs`; con `templating.syntax: markers`, `MarkerTemplateRenderer` en el mismo directorio (la gramática cerrada de marcadores, entera, y `Markers(source)` en el puerto) |
 | Configuración | `config/parameters/<perfil>/mail.yaml` y `Infrastructure/Mail/MailSettings.cs` (las variables `MAIL_*` de keel-spring) |
 | Registro | `Infrastructure/Mail/MailRegistration.cs` (`AddMail`, llamado desde `Program.cs`) |
 | La guarda del doble envío | `ClaimFor<Operación>(id)` en el puerto `I<Raíz del agregado>Repository` y su adaptador, cuando el diseño declara el estado en vuelo |

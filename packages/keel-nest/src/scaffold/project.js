@@ -123,7 +123,7 @@ function packageJson(model) {
       ...(usesCache(model) ? { '@redis/client': REDIS_CLIENT_VERSION } : {}),
       // La telemetría (incremento 14c): el SDK de OpenTelemetry y el cliente de Prometheus.
       ...(usesTelemetry(model) ? TELEMETRY_DEPENDENCIES : {}),
-      ...(usesMail(model) && model.mail.templating ? { handlebars: HANDLEBARS_VERSION } : {})
+      ...(usesMail(model) && model.mail.templating && model.mail.templating.syntax !== 'markers' ? { handlebars: HANDLEBARS_VERSION } : {})
     },
     devDependencies: {
       '@nestjs/cli': NEST_CLI_VERSION,

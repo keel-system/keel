@@ -60,7 +60,7 @@ export function infrastructurePackages(model) {
     ...(usesScheduling(model) || usesTimer(model) ? ['Cronos'] : []),
     // El correo saliente: el SMTP y, con plantillas, su motor.
     // (con la transitiva de MimeKit fijada en su versión corregida: ver dotnet-stack.js)
-    ...(usesMail(model) ? ['MailKit', 'System.Security.Cryptography.Pkcs', ...(model.mail.templating ? ['Handlebars.Net'] : [])] : []),
+    ...(usesMail(model) ? ['MailKit', 'System.Security.Cryptography.Pkcs', ...(model.mail.templating && model.mail.templating.syntax !== 'markers' ? ['Handlebars.Net'] : [])] : []),
     // La caché de lectura: el cliente de Redis (y de Valkey, el mismo protocolo).
     ...(usesCache(model) ? ['StackExchange.Redis'] : []),
     // El almacenamiento de binarios: el SDK oficial de AWS para S3 (también habla con MinIO). Lo usa el adaptador del agente.

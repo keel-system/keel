@@ -16,6 +16,7 @@
 
 import { observedMailFile } from './telemetry.js';
 import { MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS, MAIL_HEADER_NAME_CLASS, HTML_ESCAPES, COMPILED_TEMPLATES_LIMIT, MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
+import { MARKER_PATTERN, TM_CASES, TM_VARIABLES } from '@keel-system/keel-core/gen/template-markers';
 import { envFor } from '@keel-system/keel-core/gen/runtime-env';
 import { sendsMail, usesDocument, usesMail } from '@keel-system/keel-core/gen/features';
 import { goExported } from '../lib/go-projection.js';
@@ -72,11 +73,158 @@ export function generate(model) {
       })
     }
   ];
-  if (usesTemplating(model)) {
+  if (usesTemplating(model) && usesMarkerSyntax(model)) {
+    files.push({ path: `${mail.dir}/renderer.go`, content: packageFile(model, mail, { imports: ['fmt', 'regexp', 'slices', 'strings', 'internal/domain'], body: markerRendererBody() }) });
+    files.push({ path: `${mail.dir}/renderer_test.go`, content: packageFile(model, mail, { test: true, imports: ['slices', 'testing', mail.dir, 'internal/domain'], body: markerRendererTest(mail) }) });
+  } else if (usesTemplating(model)) {
     files.push({ path: `${mail.dir}/renderer.go`, content: packageFile(model, mail, { imports: ['container/list', 'fmt', 'regexp', 'strings', 'sync', 'github.com/mailgun/raymond/v2', 'internal/domain'], body: rendererBody() }) });
     files.push({ path: `${mail.dir}/renderer_test.go`, content: packageFile(model, mail, { test: true, imports: ['testing', mail.dir, 'internal/domain'], body: rendererTest(mail) }) });
   }
   return files;
+}
+
+/** Si la plantilla usa la gramática cerrada de marcadores (`templating.syntax: markers`, DSL 2.33). */
+export function usesMarkerSyntax(model) {
+  return model.mail?.templating?.syntax === 'markers';
+}
+
+// La gramática cerrada de marcadores (keel-core/gen/template-markers.js): build escribe el motor entero, porque la gramática
+// es del diseño y Handlebars implementa otra (designGap templating-marker-grammar, corridas notifications). Sin raymond.
+function markerRendererBody() {
+  const escapes = HTML_ESCAPES.map(([from, to]) => `${goString(from)}, ${goString(to)}`).join(', ');
+  return `
+// htmlEscapes es el escapado HTML del valor, con la tabla CERRADA del contrato (keel-core/gen/mail-message.js).
+var htmlEscapes = strings.NewReplacer(${escapes})
+
+// marker es el marcador bien formado de la gramática cerrada, anclado donde empiezan las llaves de apertura: un nombre con
+// espacios U+0020 alrededor dentro de las llaves (un tabulador o un salto de línea no cuentan).
+var marker = regexp.MustCompile(\`^${MARKER_PATTERN}\`)
+
+// Renderer interpola las plantillas con la gramática CERRADA de marcadores del diseño (mail.templating.syntax: markers):
+// solo el marcador de un nombre, en una sola pasada y sin bloques ni expresiones. Unas llaves de apertura que no abren un
+// marcador bien formado las rechaza Compile (la publicación de la plantilla) y, al renderizar una plantilla antigua, van
+// como texto; unas de cierre sueltas son texto. El valor insertado no se vuelve a leer, y en la parte HTML se escapa con la
+// tabla cerrada; el texto de la plantilla no se toca. No hay caché: no hay nada que compilar.
+type Renderer struct{}
+
+var _ domain.TemplateRenderer = (*Renderer)(nil)
+
+// NewRenderer construye el renderizador.
+func NewRenderer() *Renderer {
+	return &Renderer{}
+}
+
+// markerAt es el nombre del marcador que empieza en at y dónde termina, o false si esas llaves no abren uno bien formado.
+func markerAt(source string, at int) (string, int, bool) {
+	m := marker.FindStringSubmatchIndex(source[at:])
+	if m == nil {
+		return "", 0, false
+	}
+	return source[at+m[2] : at+m[3]], at + m[1], true
+}
+
+// Render implementa domain.TemplateRenderer.
+func (r *Renderer) Render(part domain.TemplatePart, cacheKey, source string, variables map[string]any) (string, error) {
+	var out strings.Builder
+	for i := 0; i < len(source); {
+		if !strings.HasPrefix(source[i:], "{{") {
+			out.WriteByte(source[i])
+			i++
+			continue
+		}
+		name, end, ok := markerAt(source, i)
+		if !ok {
+			out.WriteString("{{")
+			i += 2
+			continue
+		}
+		text := ""
+		if value, found := variables[name]; found && value != nil {
+			text = fmt.Sprint(value)
+		}
+		if part == domain.TemplateHTML {
+			text = htmlEscapes.Replace(text)
+		}
+		out.WriteString(text)
+		i = end
+	}
+	return out.String(), nil
+}
+
+// Compile implementa domain.TemplateRenderer: un error con la posición de las primeras llaves mal formadas.
+func (r *Renderer) Compile(source string) error {
+	for i := strings.Index(source, "{{"); i >= 0; {
+		_, end, ok := markerAt(source, i)
+		if !ok {
+			return fmt.Errorf("marcador mal formado en la posición %d", i)
+		}
+		next := strings.Index(source[end:], "{{")
+		if next < 0 {
+			break
+		}
+		i = end + next
+	}
+	return nil
+}
+
+// Markers implementa domain.TemplateRenderer.
+func (r *Renderer) Markers(source string) []string {
+	var names []string
+	for i := strings.Index(source, "{{"); i >= 0; {
+		from := i + 2
+		if name, end, ok := markerAt(source, i); ok {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+			from = end
+		}
+		next := strings.Index(source[from:], "{{")
+		if next < 0 {
+			break
+		}
+		i = from + next
+	}
+	return names
+}
+`;
+}
+
+/** renderer_test.go con la gramática cerrada: los casos TM-* de keel-core. */
+function markerRendererTest(mail) {
+  const cases = TM_CASES.map(
+    (tm) => `\t\t{${[tm.id, tm.source].map(goString).join(', ')}, ${tm.compiles}, []string{${tm.names.map(goString).join(', ')}}, ${goString(tm.text)}, ${goString(tm.html)}},`
+  ).join('\n');
+  return `
+// TestRendererFollowsTheClosedMarkerGrammar: los casos TM-* de keel-core/gen/template-markers.js, la gramática cerrada de
+// marcadores del diseño (mail.templating.syntax: markers).
+func TestRendererFollowsTheClosedMarkerGrammar(t *testing.T) {
+	r := ${mail.name}.NewRenderer()
+	variables := map[string]any{${Object.entries(TM_VARIABLES).map(([name, value]) => `${goString(name)}: ${goString(value)}`).join(', ')}}
+	for _, tm := range []struct {
+		id, source string
+		compiles   bool
+		names      []string
+		text, html string
+	}{
+${cases}
+	} {
+		if err := r.Compile(tm.source); (err == nil) != tm.compiles {
+			t.Errorf("%s: Compile = %v; quiero compila=%v", tm.id, err, tm.compiles)
+		}
+		if names := r.Markers(tm.source); !slices.Equal(names, tm.names) {
+			t.Errorf("%s: Markers = %q; quiero %q", tm.id, names, tm.names)
+		}
+		for _, check := range []struct {
+			part domain.TemplatePart
+			want string
+		}{{domain.TemplateText, tm.text}, {domain.TemplateSubject, tm.text}, {domain.TemplateHTML, tm.html}} {
+			if out, err := r.Render(check.part, tm.id, tm.source, variables); err != nil || out != check.want {
+				t.Errorf("%s (%d): %q, %v; quiero %q", tm.id, check.part, out, err, check.want)
+			}
+		}
+	}
+}
+`;
 }
 
 // ─── El dominio ──────────────────────────────────────────────────────────────────────────────────
@@ -255,7 +403,14 @@ type TemplateRenderer interface {
 	Render(part TemplatePart, cacheKey, source string, variables map[string]any) (string, error)
 	// Compile comprueba que source compila, SIN cachearla: lo que usa la operación que da de alta una plantilla para
 	// rechazarla antes de guardarla.
-	Compile(source string) error
+	Compile(source string) error${
+          usesMarkerSyntax(model)
+            ? `
+	// Markers son los nombres de los marcadores de source, sin repetir y en orden de aparición: lo que se compara con las
+	// variables declaradas. Unas llaves mal formadas no aportan ninguno (las rechaza Compile).
+	Markers(source string) []string`
+            : ''
+        }
 }`
       : ''
   }

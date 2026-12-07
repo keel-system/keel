@@ -28,6 +28,9 @@ const fixturesDir = path.join(FIXTURES_DIR);
 // Motivos admisibles. Una fila sin motivo de esta tabla no es una excepción: es un hueco sin
 // anotar, y la diferencia entre las dos cosas es todo lo que este test aporta.
 const MOTIVOS = {
+  // Ninguna fixture la declara, pero sí un sujeto compartido (keel-core/test/helpers/subjects.js), que las redes de tipos de
+  // los cuatro generan y compilan como una fixture más.
+  sujeto: 'sujeto',
   // El generador NO la lee, o solo la vuelca en un javadoc. Declararla no cambia ninguna
   // rama del Java emitido, así que no hay nada que compilar.
   informativo: 'informativo',
@@ -50,6 +53,13 @@ const MOTIVOS = {
  * muertas, para que la tabla no se convierta en la lista de lo que hubo alguna vez.
  */
 const EXCEPCIONES = new Map([
+  [
+    'mail.templating.syntax',
+    {
+      motivo: MOTIVOS.sujeto,
+      porque: 'DSL 2.33: la declaran los sujetos mailer-markers[-mongo] (keel-core/test/helpers/marker-designs.js), con el renderizador de marcadores que ejecutan los mail-check de keel-spring y keel-dotnet, keel-nest/test/template-markers.test.js y la prueba emitida renderer_test.go de go-check.'
+    }
+  ],
   [
     'messaging.subscriptions.*.identity.resolvesTo',
     {

@@ -63,6 +63,12 @@
           "enum": ["data", "bundled"],
           "description": "data: el cuerpo es un DATO de este servicio (una entidad del domain que alguien da de alta por API o back-office) — la base de datos es la fuente de verdad y dar de alta un correo nuevo no es un despliegue. bundled: el cuerpo son recursos del propio repositorio, versionados con el código y desplegados con él. La diferencia no es de mecanismo: 'data' significa que el contenido lo posee negocio y cambia sin tocar código, y que quien lo escribe puede ser ajeno al equipo — de donde sale la exigencia de que el motor de renderizado no evalúe expresiones arbitrarias."
         },
+        "syntax": {
+          "type": "string",
+          "enum": ["handlebars", "markers"],
+          "default": "handlebars",
+          "description": "La gramática de la plantilla. handlebars: marcadores, bloques ({{#if}}, {{#each}}) y su escape (una barra invertida delante de {{), con el motor que elige el generador. markers: solo el marcador {{nombre}} (espacios U+0020 dentro de las llaves, un nombre [A-Za-z][A-Za-z0-9_]*), en una sola pasada, sin bloques ni expresiones y sin forma de escribir {{ como texto: cualquier otro {{ está mal formado, la validación de la plantilla lo rechaza y al renderizar va como texto. Con markers build genera el motor entero, con la gramática cerrada de keel-core (gen/template-markers.js). DSL 2.33."
+        },
         "declaredVariables": {
           "type": "boolean",
           "default": false,

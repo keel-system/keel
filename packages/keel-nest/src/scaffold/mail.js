@@ -16,6 +16,7 @@
 // Las claves de config/parameters/<perfil>/mail.yaml son de Nest, pero las VARIABLES de entorno son las de
 // keel-spring (MAIL_HOST, MAIL_PORT…): el mismo .env sirve para los dos servidores del diseño.
 
+import { MARKER_PATTERN } from '@keel-system/keel-core/gen/template-markers';
 import { DIRS, classPath, tsModule, tsString } from './render.js';
 import { TELEMETRY_TS, instrumentationFor } from './telemetry.js';
 import { envFor } from '@keel-system/keel-core/gen/runtime-env';
@@ -35,6 +36,12 @@ export const MAIL_SENDER_TS = classPath(DIRS.portOut, 'MailSender');
 export const TEMPLATE_RENDERER_TS = classPath(DIRS.portOut, 'TemplateRenderer');
 export const SMTP_MAIL_SENDER_TS = `src/${INFRA_DIR}/smtp-mail-sender.ts`;
 export const HANDLEBARS_RENDERER_TS = `src/${INFRA_DIR}/handlebars-template-renderer.ts`;
+export const MARKER_RENDERER_TS = `src/${INFRA_DIR}/marker-template-renderer.ts`;
+
+/** Si la plantilla usa la gramática cerrada de marcadores (`templating.syntax: markers`, DSL 2.33). */
+export function usesMarkerSyntax(model) {
+  return model.mail?.templating?.syntax === 'markers';
+}
 export const MAIL_SETTINGS_TS = `src/${INFRA_DIR}/mail-settings.ts`;
 export const MAIL_MODULE_TS = `src/${INFRA_DIR}/mail-module.ts`;
 
@@ -53,7 +60,7 @@ export function generate(model) {
     files.push(
       { path: TEMPLATE_RENDER_EXCEPTION_TS, content: templateRenderExceptionTs() },
       { path: TEMPLATE_RENDERER_TS, content: templateRendererTs(model) },
-      { path: HANDLEBARS_RENDERER_TS, content: handlebarsRendererTs() }
+      usesMarkerSyntax(model) ? { path: MARKER_RENDERER_TS, content: markerRendererTs() } : { path: HANDLEBARS_RENDERER_TS, content: handlebarsRendererTs() }
     );
   }
   return files;
@@ -290,7 +297,17 @@ export abstract class TemplateRenderer {
    * para rechazarla antes de guardarla (el error que declare el diseño): validar con render() y una clave
    * nueva cada vez haría crecer la caché sin límite. Lanza TemplateRenderException si no compila.
    */
-  abstract compile(source: string): void;
+  abstract compile(source: string): void;${
+    usesMarkerSyntax(model)
+      ? `
+
+  /**
+   * Los nombres de los marcadores de la fuente, sin repetir y en orden de aparición: lo que se compara con las variables
+   * declaradas. Unas llaves mal formadas no aportan ninguno (las rechaza compile).
+   */
+  abstract markers(source: string): string[];`
+      : ''
+  }
 }`;
   return tsModule(TEMPLATE_RENDERER_TS, [], body);
 }
@@ -435,6 +452,98 @@ function hasText(value: string | null | undefined): boolean {
 }
 
 // ─── El renderizador ─────────────────────────────────────────────────────────
+
+// La gramática cerrada de marcadores (keel-core/gen/template-markers.js): build escribe el motor entero, porque la gramática
+// es del diseño y Handlebars implementa otra (designGap templating-marker-grammar, corridas notifications).
+function markerRendererTs() {
+  const escapes = HTML_ESCAPES.map(([from, to]) => `  [${JSON.stringify(from)}, ${JSON.stringify(to)}]`).join(',\n');
+  const body = `/** El marcador bien formado, anclado en la posición de las llaves de apertura. */
+const MARKER = new RegExp(${JSON.stringify(MARKER_PATTERN)}, 'y');
+
+/** La tabla CERRADA del escapado HTML del valor, en orden: el ampersand primero. */
+const HTML_ESCAPES: ReadonlyArray<readonly [string, string]> = [
+${escapes}
+];
+
+function escapeHtml(value: string): string {
+  return HTML_ESCAPES.reduce((text, [from, to]) => text.split(from).join(to), value);
+}
+
+/** El marcador que empieza en \`at\`, o null si esas llaves no abren uno bien formado. */
+function markerAt(source: string, at: number): { name: string; end: number } | null {
+  MARKER.lastIndex = at;
+  const match = MARKER.exec(source);
+  return match ? { name: match[1], end: MARKER.lastIndex } : null;
+}
+
+/**
+ * Renderizado con la gramática CERRADA de marcadores del diseño (mail.templating.syntax: markers): solo el marcador de un
+ * nombre, con espacios U+0020 dentro de las llaves, en una sola pasada y sin bloques ni expresiones. Lo escribe build entero,
+ * desde la referencia de keel-core: unas llaves de apertura que no abren un marcador bien formado las rechaza compile (la
+ * publicación de la plantilla) y, al renderizar una plantilla antigua, van como texto; unas de cierre sueltas son texto. El
+ * valor insertado no se vuelve a leer, y en la parte HTML se escapa con la tabla cerrada; el texto de la plantilla no se toca.
+ */
+@Injectable()
+export class MarkerTemplateRenderer extends TemplateRenderer {
+  render(part: TemplatePart, cacheKey: string, source: string, variables: Readonly<Record<string, unknown>> | null): string {
+    const values = variables ?? {};
+    let out = '';
+    let i = 0;
+    while (i < source.length) {
+      if (source.startsWith('{{', i)) {
+        const marker = markerAt(source, i);
+        if (marker) {
+          const value = values[marker.name];
+          const text = value === undefined || value === null ? '' : String(value);
+          out += part === TemplatePart.HTML ? escapeHtml(text) : text;
+          i = marker.end;
+        } else {
+          out += '{{';
+          i += 2;
+        }
+      } else {
+        out += source[i];
+        i += 1;
+      }
+    }
+    return out;
+  }
+
+  compile(source: string): void {
+    let i = source.indexOf('{{');
+    while (i >= 0) {
+      const marker = markerAt(source, i);
+      if (!marker) throw new TemplateRenderException(\`Marcador mal formado en la posición \${i}\`);
+      i = source.indexOf('{{', marker.end);
+    }
+  }
+
+  markers(source: string): string[] {
+    const names = new Set<string>();
+    let i = source.indexOf('{{');
+    while (i >= 0) {
+      const marker = markerAt(source, i);
+      if (marker) {
+        names.add(marker.name);
+        i = source.indexOf('{{', marker.end);
+      } else {
+        i = source.indexOf('{{', i + 2);
+      }
+    }
+    return [...names];
+  }
+}`;
+  return tsModule(
+    MARKER_RENDERER_TS,
+    [
+      { symbol: 'Injectable', from: '@nestjs/common' },
+      { symbol: 'TemplateRenderer', from: TEMPLATE_RENDERER_TS },
+      { symbol: 'TemplatePart', from: TEMPLATE_RENDERER_TS },
+      { symbol: 'TemplateRenderException', from: TEMPLATE_RENDER_EXCEPTION_TS }
+    ],
+    body
+  );
+}
 
 function handlebarsRendererTs() {
   const body = `/**
@@ -650,8 +759,9 @@ function mailModuleTs(model) {
   const providers = ['{ provide: MAIL_SETTINGS, useValue: mailSettings(configuration) }', sender];
   const exports = ['MailSender'];
   if (templating) {
-    imports.push({ symbol: 'TemplateRenderer', from: TEMPLATE_RENDERER_TS }, { symbol: 'HandlebarsTemplateRenderer', from: HANDLEBARS_RENDERER_TS });
-    providers.push('{ provide: TemplateRenderer, useClass: HandlebarsTemplateRenderer }');
+    const renderer = usesMarkerSyntax(model) ? { symbol: 'MarkerTemplateRenderer', from: MARKER_RENDERER_TS } : { symbol: 'HandlebarsTemplateRenderer', from: HANDLEBARS_RENDERER_TS };
+    imports.push({ symbol: 'TemplateRenderer', from: TEMPLATE_RENDERER_TS }, renderer);
+    providers.push(`{ provide: TemplateRenderer, useClass: ${renderer.symbol} }`);
     exports.push('TemplateRenderer');
   }
   const body = `/**

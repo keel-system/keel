@@ -20,6 +20,7 @@
 
 import { envFor } from '@keel-system/keel-core/gen/runtime-env';
 import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
+import { MARKER_PATTERN } from '@keel-system/keel-core/gen/template-markers';
 import { csFile, csString, csVerbatim, located, namespaceOf } from './render.js';
 import { configNamespace } from './config.js';
 import { observedMailFile, observedRegistration, telemetryNamespace, usesTelemetry } from './telemetry.js';
@@ -66,10 +67,115 @@ export function generate(model) {
     files.push(
       file('mail', 'TemplateRenderException', [], templateRenderExceptionBody()),
       file('ports', TEMPLATE_RENDERER_PORT, [], templateRendererBody(model)),
-      file('mailInfra', 'HandlebarsTemplateRenderer', ['System.Text', 'System.Text.RegularExpressions', 'HandlebarsDotNet', mailNamespace(model), namespaceOf(model, 'ports')], handlebarsRendererBody())
+      usesMarkerSyntax(model)
+        ? file('mailInfra', 'MarkerTemplateRenderer', ['System.Text', 'System.Text.RegularExpressions', mailNamespace(model), namespaceOf(model, 'ports')], markerRendererBody())
+        : file('mailInfra', 'HandlebarsTemplateRenderer', ['System.Text', 'System.Text.RegularExpressions', 'HandlebarsDotNet', mailNamespace(model), namespaceOf(model, 'ports')], handlebarsRendererBody())
     );
   }
   return files;
+}
+
+/** Si la plantilla usa la gramática cerrada de marcadores (`templating.syntax: markers`, DSL 2.33). */
+export function usesMarkerSyntax(model) {
+  return model.mail?.templating?.syntax === 'markers';
+}
+
+// La gramática cerrada de marcadores (keel-core/gen/template-markers.js): build escribe el motor entero, porque la gramática
+// es del diseño y Handlebars implementa otra (designGap templating-marker-grammar, corridas notifications).
+function markerRendererBody() {
+  const escapes = HTML_ESCAPES.map(([from, to]) => `            case '${from === "'" ? "\\'" : from}': out_.Append(${csString(to)}); break;`).join('\n');
+  return `/// <summary>
+/// Renderizado con la gramática CERRADA de marcadores del diseño (mail.templating.syntax: markers): solo el marcador de un
+/// nombre, con espacios U+0020 dentro de las llaves, en una sola pasada y sin bloques ni expresiones.
+/// </summary>
+/// <remarks>
+/// Lo escribe build entero, desde la referencia de keel-core: unas llaves de apertura que no abren un marcador bien formado
+/// las rechaza Compile (la publicación de la plantilla) y, al renderizar una plantilla antigua, van como texto; unas de cierre
+/// sueltas son texto. El valor insertado no se vuelve a leer, y en la parte HTML se escapa con la tabla cerrada de cinco
+/// caracteres; el texto de la plantilla no se toca.
+/// </remarks>
+public sealed partial class MarkerTemplateRenderer : ${TEMPLATE_RENDERER_PORT}
+{
+    /// <summary>El marcador bien formado, anclado en la posición donde se busca.</summary>
+    [GeneratedRegex(${csString(`\\G${MARKER_PATTERN}`)}, RegexOptions.CultureInvariant)]
+    private static partial Regex Marker();
+
+    public string Render(TemplatePart part, string cacheKey, string source, IReadOnlyDictionary<string, object?>? variables)
+    {
+        var out_ = new StringBuilder(source.Length);
+        var i = 0;
+        while (i < source.Length)
+        {
+            if (string.CompareOrdinal(source, i, "{{", 0, 2) == 0)
+            {
+                var marker = Marker().Match(source, i);
+                if (marker.Success)
+                {
+                    object? value = null;
+                    variables?.TryGetValue(marker.Groups[1].Value, out value);
+                    var text = value?.ToString() ?? "";
+                    if (part == TemplatePart.Html) EscapeHtml(text, out_);
+                    else out_.Append(text);
+                    i = marker.Index + marker.Length;
+                }
+                else
+                {
+                    out_.Append("{{");
+                    i += 2;
+                }
+            }
+            else
+            {
+                out_.Append(source[i]);
+                i++;
+            }
+        }
+        return out_.ToString();
+    }
+
+    public void Compile(string source)
+    {
+        var i = source.IndexOf("{{", StringComparison.Ordinal);
+        while (i >= 0)
+        {
+            var marker = Marker().Match(source, i);
+            if (!marker.Success) throw new TemplateRenderException($"Marcador mal formado en la posición {i}");
+            i = source.IndexOf("{{", marker.Index + marker.Length, StringComparison.Ordinal);
+        }
+    }
+
+    public IReadOnlyList<string> Markers(string source)
+    {
+        var names = new List<string>();
+        var i = source.IndexOf("{{", StringComparison.Ordinal);
+        while (i >= 0)
+        {
+            var marker = Marker().Match(source, i);
+            if (marker.Success)
+            {
+                if (!names.Contains(marker.Groups[1].Value)) names.Add(marker.Groups[1].Value);
+                i = source.IndexOf("{{", marker.Index + marker.Length, StringComparison.Ordinal);
+            }
+            else
+            {
+                i = source.IndexOf("{{", i + 2, StringComparison.Ordinal);
+            }
+        }
+        return names;
+    }
+
+    private static void EscapeHtml(string text, StringBuilder out_)
+    {
+        foreach (var c in text)
+        {
+            switch (c)
+            {
+${escapes}
+            default: out_.Append(c); break;
+            }
+        }
+    }
+}`;
 }
 
 // ─── El mensaje (dominio) ────────────────────────────────────────────────────────────────────────
@@ -307,7 +413,17 @@ public interface ${TEMPLATE_RENDERER_PORT}
     /// rechazarla antes de guardarla (el error que declare el diseño): validar con Render y una clave nueva cada vez haría
     /// crecer la caché sin límite. Lanza TemplateRenderException si no compila.
     /// </summary>
-    void Compile(string source);
+    void Compile(string source);${
+      usesMarkerSyntax(model)
+        ? `
+
+    /// <summary>
+    /// Los nombres de los marcadores de la fuente, sin repetir y en orden de aparición: lo que se compara con las variables
+    /// declaradas. Unas llaves mal formadas no aportan ninguno (las rechaza Compile).
+    /// </summary>
+    IReadOnlyList<string> Markers(string source);`
+        : ''
+    }
 }`;
 }
 
@@ -695,7 +811,7 @@ public static class MailRegistration
         ArgumentNullException.ThrowIfNull(settings);
         services.AddSingleton(settings);
         ${observed ? `services.AddSingleton<SmtpMailSender>();
-        ${observed}` : `services.AddSingleton<${MAIL_SENDER_PORT}, SmtpMailSender>();`}${templating ? `\n        services.AddSingleton<${TEMPLATE_RENDERER_PORT}, HandlebarsTemplateRenderer>();` : ''}
+        ${observed}` : `services.AddSingleton<${MAIL_SENDER_PORT}, SmtpMailSender>();`}${templating ? `\n        services.AddSingleton<${TEMPLATE_RENDERER_PORT}, ${usesMarkerSyntax(model) ? 'MarkerTemplateRenderer' : 'HandlebarsTemplateRenderer'}>();` : ''}
         return services;
     }
 }`;

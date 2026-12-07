@@ -25,7 +25,7 @@ esperar, y lo que te queda es más pequeño y más de negocio.
 | El value object del mensaje | `domain/mail/MailMessage` |
 | El puerto de salida | `application/port/out/MailSender` |
 | **El adaptador SMTP completo** | `infrastructure/mail/SmtpMailSender` |
-| El puerto y el adaptador de renderizado | `TemplateRenderer`, `infrastructure/mail/HandlebarsTemplateRenderer` |
+| El puerto y el adaptador de renderizado | `TemplateRenderer`, `infrastructure/mail/HandlebarsTemplateRenderer`; con `templating.syntax: markers`, `infrastructure/mail/MarkerTemplateRenderer` (la gramática cerrada de marcadores, entera, y `markers(source)` en el puerto) |
 
 > **No escribas otro adaptador de correo, no toques el que hay, y no cambies el
 > motor de plantillas.** No es una regla de estilo: las dos cosas que ese código

@@ -37,6 +37,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadService } from '@keel-system/keel-core';
 import { MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
+import { TM_CASES, TM_SABOTAGES, TM_VARIABLES } from '@keel-system/keel-core/gen/template-markers';
+import { MARKER_DESIGNS } from '../../keel-core/test/helpers/marker-designs.js';
 import { scaffoldService } from '../src/scaffold/index.js';
 import { tmpDir } from '../test/helpers/tmp.js';
 import {
@@ -57,7 +59,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturesDir = path.join(here, '..', '..', '..', 'fixtures', 'designs');
 
 const args = process.argv.slice(2);
-const fixture = args.find((arg) => !arg.startsWith('--')) ?? 'notification-mailer';
+// Un sujeto de la gramática cerrada de marcadores (DSL 2.33, `mailer-markers`) se genera desde su fixture con el parche: el
+// renderizador es MarkerTemplateRenderer y los casos del renderizador son los TM-* de keel-core.
+const requested = args.find((arg) => !arg.startsWith('--')) ?? 'notification-mailer';
+const markerDesign = MARKER_DESIGNS.find((design) => design.name === requested) ?? null;
+const fixture = markerDesign?.from ?? requested;
 const keep = args.includes('--keep');
 
 // [archivo, texto, sustituto, casos que tienen que caer]. Conservan la forma: el proyecto sigue compilando.
@@ -65,7 +71,18 @@ const SABOTAGES = {
   'marker-brace': ['HandlebarsTemplateRenderer.java', '"]~}} }"', '"]}}}"', ['MK-1', 'MK-2', 'MK-3']],
   // El renderizador vuelve a reescribir un marcador escapado (\{{x}}): el correo dice {{[x]}}.
   'marker-escape': ['HandlebarsTemplateRenderer.java', String.raw`"(?<![{\\\\])`, String.raw`"(?<!\\{)`, ['MK-5', 'MK-6']],
-  'message-id': ['SmtpMailSender.java', 'if (message.messageId() != null) {', 'if ("nadie".equals(message.messageId())) {', ['MID-1', 'MID-2']]
+  'message-id': ['SmtpMailSender.java', 'if (message.messageId() != null) {', 'if ("nadie".equals(message.messageId())) {', ['MID-1', 'MID-2']],
+  // La gramática cerrada de marcadores (TM_SABOTAGES de keel-core), sobre el sujeto mailer-markers.
+  // El patrón tal como lo escribe el Java emitido (JSON.stringify duplica las barras).
+  'markers-tab': ['MarkerTemplateRenderer.java', String.raw`"\\{\\{ *(`, String.raw`"\\{\\{[ \t]*(`, TM_SABOTAGES['markers-tab'].breaks],
+  // El valor insertado se vuelve a leer: el render se llama otra vez sobre su propio resultado.
+  'markers-two-pass': [
+    'MarkerTemplateRenderer.java',
+    '        return out.toString();\n    }\n\n    @Override\n    public void compile',
+    '        String once = out.toString();\n        return cacheKey == null ? once : render(part, null, once, variables);\n    }\n\n    @Override\n    public void compile',
+    TM_SABOTAGES['markers-two-pass'].breaks
+  ],
+  'markers-no-escape': ['MarkerTemplateRenderer.java', 'if (part == Part.HTML) escapeHtml(text, out);', 'if (false) escapeHtml(text, out);', TM_SABOTAGES['markers-no-escape'].breaks]
 };
 const sabotage = args.find((arg) => arg.startsWith('--sabotage='))?.split('=')[1] ?? null;
 if (sabotage && !SABOTAGES[sabotage]) {
@@ -470,6 +487,7 @@ async function scenarios() {
 // ─── Lo emitido, EJECUTADO ───────────────────────────────────────────────────
 
 const ADAPTER_TEST = 'MailAdapterCheckTest';
+const RENDERER = markerDesign ? 'MarkerTemplateRenderer' : 'HandlebarsTemplateRenderer';
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]));
 
 /** La prueba JUnit: los marcadores se afirman en Java; los correos del Message-ID se mandan y los lee el runner del buzón. */
@@ -486,6 +504,17 @@ function adapterTest(sources) {
   const attachments = /List<Attachment> attachments/.test(of('MailMessage')) ? 'List.of(), ' : '';
   const message = (to, id) => `new MailMessage("app@remitente.test", null, List.of(${to}), List.of(), "x", "<p>x</p>", "x", ${attachments}Map.of(), ${id})`;
   const text = (value) => JSON.stringify(value);
+  const tm = (entry) => `
+    @Test
+    void ${entry.id.replace('-', '')}() {
+        ${entry.compiles ? `renderer.compile(${text(entry.source)});` : `assertThrows(TemplateRenderException.class, () -> renderer.compile(${text(entry.source)}));`}
+        assertEquals(List.of(${entry.names.map(text).join(', ')}), renderer.markers(${text(entry.source)}));
+        Map<String, Object> values = Map.of(${Object.entries(TM_VARIABLES).flat().map(text).join(', ')});
+        assertEquals(${text(entry.text)}, renderer.render(TemplateRenderer.Part.TEXT, ${text(entry.id)}, ${text(entry.source)}, values));
+        assertEquals(${text(entry.text)}, renderer.render(TemplateRenderer.Part.SUBJECT, ${text(entry.id)}, ${text(entry.source)}, values));
+        assertEquals(${text(entry.html)}, renderer.render(TemplateRenderer.Part.HTML, ${text(entry.id)}, ${text(entry.source)}, values));
+    }
+`;
   const marker = (entry) => `
     @Test
     void ${entry.id.replace('-', '')}() {
@@ -500,7 +529,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ${qualified('MailMessage')};
 import ${qualified('TemplateRenderer')};
-import ${qualified('HandlebarsTemplateRenderer')};
+import ${qualified(RENDERER)};${markerDesign ? `
+import ${qualified('TemplateRenderException')};` : ''}
 import ${qualified('SmtpMailSender')};
 import java.util.List;
 import java.util.Map;
@@ -509,7 +539,7 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
 
 class ${ADAPTER_TEST} {
 
-    private final TemplateRenderer renderer = new HandlebarsTemplateRenderer();
+    private final TemplateRenderer renderer = new ${RENDERER}();
 
     private static SmtpMailSender sender(String domain) {
         JavaMailSenderImpl javaMailSender = new JavaMailSenderImpl();
@@ -517,7 +547,7 @@ class ${ADAPTER_TEST} {
         javaMailSender.setPort(${SMTP_PORT});
         return new SmtpMailSender(${['javaMailSender', ...ctorArgs].join(', ')});
     }
-${MARKER_CASES.map(marker).join('')}
+${markerDesign ? TM_CASES.map(tm).join('') : MARKER_CASES.map(marker).join('')}
     @Test
     void envia() {
         sender("").send(${message('"mid1@ejemplo.com"', '"id-0001"')});
@@ -562,7 +592,7 @@ async function adapterScenarios(projectDir) {
     found.push({ id, title, ok: !detail, detail: detail ?? '' });
     console.log(`  ${detail ? 'KO  ' : 'OK  '} ${id} ${title}${detail ? ` — ${detail}` : ''}`);
   };
-  for (const { id, source } of MARKER_CASES) add(id, `el renderizador compila y escribe ${source}`, failure(id.replace('-', '')));
+  for (const { id, source } of markerDesign ? TM_CASES : MARKER_CASES) add(id, `el renderizador compila y escribe ${source}`, failure(id.replace('-', '')));
   const sent = failure('envia');
   for (const [id, title, address, expected] of [
     ['MID-1', 'el Message-ID propio lleva el dominio del remitente', 'mid1@ejemplo.com', 'id-0001@remitente.test'],
@@ -606,7 +636,9 @@ let results = [];
 let fatal = null;
 
 try {
-  scaffoldService({ manifest: service.manifest, layers: service.layers, workspace, force: true });
+  const layers = structuredClone(service.layers);
+  if (markerDesign) markerDesign.mutate(layers);
+  scaffoldService({ manifest: service.manifest, layers, workspace, force: true });
   const projectName = fs
     .readdirSync(path.join(workspace, 'services'), { withFileTypes: true })
     .find((entry) => entry.isDirectory()).name;

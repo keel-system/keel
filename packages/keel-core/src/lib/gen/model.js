@@ -2325,7 +2325,9 @@ function collectMail(layers) {
           // capacidad que nada comprueba— sino la consecuencia de source: data,
           // y aquí es donde el scaffolding la lee.
           externalContent: mail.templating.source === 'data',
-          declaredVariables: mail.templating.declaredVariables === true
+          declaredVariables: mail.templating.declaredVariables === true,
+          // La gramática de la plantilla (DSL 2.33): `markers` es la cerrada de gen/template-markers.js.
+          syntax: mail.templating.syntax ?? 'handlebars'
         }
       : null,
     description: mail.description ?? null

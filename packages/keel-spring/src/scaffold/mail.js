@@ -25,6 +25,7 @@
 
 import { javaFile, javaPath } from './render.js';
 import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
+import { MARKER_PATTERN } from '@keel-system/keel-core/gen/template-markers';
 
 const DOMAIN_PKG = 'domain.mail';
 const PORT_PKG = 'application.port.out';
@@ -34,9 +35,14 @@ export function generate(model) {
   if (!model.layersPresent.mail) return [];
   const files = [renderMailMessage(model), ...renderMailSenderPort(model), renderSmtpMailSender(model)];
   if (model.mail?.templating) {
-    files.push(...renderTemplateRendererPort(model), renderHandlebarsRenderer(model));
+    files.push(...renderTemplateRendererPort(model), usesMarkerSyntax(model) ? renderMarkerRenderer(model) : renderHandlebarsRenderer(model));
   }
   return files;
+}
+
+/** Si la plantilla usa la gramática cerrada de marcadores (`templating.syntax: markers`, DSL 2.33). */
+export function usesMarkerSyntax(model) {
+  return model.mail?.templating?.syntax === 'markers';
 }
 
 /** Si el diseño declara plantillas de origen externo (modelo A): el caso que exige motor sin lógica. */
@@ -546,7 +552,17 @@ public interface TemplateRenderer {
      *
      * @throws TemplateRenderException si no compila
      */
-    void compile(String source);
+    void compile(String source);${
+      usesMarkerSyntax(model)
+        ? `
+
+    /**
+     * Los nombres de los marcadores de la fuente, sin repetir y en orden de aparición: lo que se compara con las
+     * variables declaradas. Un {{ mal formado no aporta ninguno (lo rechaza {@link #compile}).
+     */
+    List<String> markers(String source);`
+        : ''
+    }
 }`;
 
   const exception = `/**
@@ -566,7 +582,7 @@ public class TemplateRenderException extends RuntimeException {
       path: javaPath(model, PORT_PKG, 'TemplateRenderer'),
       content: javaFile(
         `${model.service.basePackage}.${PORT_PKG}`,
-        ['java.util.Map', `${model.service.basePackage}.${DOMAIN_PKG}.TemplateRenderException`],
+        [...(usesMarkerSyntax(model) ? ['java.util.List'] : []), 'java.util.Map', `${model.service.basePackage}.${DOMAIN_PKG}.TemplateRenderException`],
         body
       )
     },
@@ -575,6 +591,110 @@ public class TemplateRenderException extends RuntimeException {
       content: javaFile(`${model.service.basePackage}.${DOMAIN_PKG}`, [], exception)
     }
   ];
+}
+
+// La gramática cerrada de marcadores (keel-core/gen/template-markers.js): build escribe el motor entero, porque la
+// gramática es del diseño y Handlebars implementa otra (designGap templating-marker-grammar, corridas notifications).
+function renderMarkerRenderer(model) {
+  const pkg = `${model.service.basePackage}.${INFRA_PKG}`;
+  const escapes = HTML_ESCAPES.map(([from, to]) => `                case '${from === "'" ? "\\'" : from}' -> out.append("${to}");`).join('\n');
+  const body = `/**
+ * Renderizado con la gramática CERRADA de marcadores del diseño (mail.templating.syntax: markers): solo {@code {{nombre}}},
+ * con espacios U+0020 dentro de las llaves, en una sola pasada y sin bloques ni expresiones. No hay motor que pueda evaluar
+ * nada: el cuerpo lo escribe alguien ajeno al equipo.
+ *
+ * <p>Lo escribe build entero, desde la referencia de keel-core: unas llaves dobles de apertura que no abren un marcador
+ * bien formado las rechaza {@link #compile} (la publicación de la plantilla) y, al renderizar una plantilla antigua, van
+ * como texto. Unas de cierre fuera de un marcador son texto. El valor insertado no se vuelve a leer, y en la parte HTML se
+ * escapa con la tabla cerrada de cinco caracteres; el texto de la plantilla no se toca.
+ */
+@Component
+public class MarkerTemplateRenderer implements TemplateRenderer {
+
+    private static final Pattern MARKER = Pattern.compile(${JSON.stringify(MARKER_PATTERN)});
+
+    @Override
+    public String render(Part part, String cacheKey, String source, Map<String, Object> variables) {
+        Map<String, Object> values = variables == null ? Map.of() : variables;
+        StringBuilder out = new StringBuilder(source.length());
+        Matcher marker = MARKER.matcher(source);
+        int i = 0;
+        while (i < source.length()) {
+            if (source.startsWith("{{", i)) {
+                if (marker.region(i, source.length()).lookingAt()) {
+                    Object value = values.get(marker.group(1));
+                    String text = value == null ? "" : value.toString();
+                    if (part == Part.HTML) escapeHtml(text, out);
+                    else out.append(text);
+                    i = marker.end();
+                } else {
+                    out.append("{{");
+                    i += 2;
+                }
+            } else {
+                out.append(source.charAt(i));
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    @Override
+    public void compile(String source) {
+        Matcher marker = MARKER.matcher(source);
+        int i = source.indexOf("{{");
+        while (i >= 0) {
+            if (!marker.region(i, source.length()).lookingAt()) {
+                throw new TemplateRenderException("Marcador mal formado en la posición " + i, null);
+            }
+            i = source.indexOf("{{", marker.end());
+        }
+    }
+
+    @Override
+    public List<String> markers(String source) {
+        Set<String> names = new LinkedHashSet<>();
+        Matcher marker = MARKER.matcher(source);
+        int i = source.indexOf("{{");
+        while (i >= 0) {
+            if (marker.region(i, source.length()).lookingAt()) {
+                names.add(marker.group(1));
+                i = source.indexOf("{{", marker.end());
+            } else {
+                i = source.indexOf("{{", i + 2);
+            }
+        }
+        return List.copyOf(names);
+    }
+
+    private static void escapeHtml(String text, StringBuilder out) {
+        for (int k = 0; k < text.length(); k++) {
+            char c = text.charAt(k);
+            switch (c) {
+${escapes}
+                default -> out.append(c);
+            }
+        }
+    }
+}`;
+  return {
+    path: javaPath(model, INFRA_PKG, 'MarkerTemplateRenderer'),
+    content: javaFile(
+      pkg,
+      [
+        'java.util.LinkedHashSet',
+        'java.util.List',
+        'java.util.Map',
+        'java.util.Set',
+        'java.util.regex.Matcher',
+        'java.util.regex.Pattern',
+        'org.springframework.stereotype.Component',
+        `${model.service.basePackage}.${DOMAIN_PKG}.TemplateRenderException`,
+        `${model.service.basePackage}.${PORT_PKG}.TemplateRenderer`
+      ],
+      body
+    )
+  };
 }
 
 function renderHandlebarsRenderer(model) {

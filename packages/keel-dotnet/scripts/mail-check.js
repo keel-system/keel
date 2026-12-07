@@ -26,9 +26,14 @@ import { MAIL_SINK } from '@keel-system/keel-core/gen/infra-catalog';
 import { HTTP_PORT, SMTP_PORT, ROUTES } from '@keel-system/keel-core/gen/mail-probes';
 import { run, resolveRuntime, freePort } from '../../keel-nest/scripts/lib/database-container.js';
 import { MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
+import { TM_CASES, TM_SABOTAGES, TM_VARIABLES } from '@keel-system/keel-core/gen/template-markers';
+import { MARKER_DESIGNS } from '../../keel-core/test/helpers/marker-designs.js';
 import { planFixture, makeWorkspace } from '../test/helpers/workspace.js';
 
 const keep = process.argv.includes('--keep');
+// --markers: el sujeto mailer-markers (mail.templating.syntax: markers, DSL 2.33). El renderizador es MarkerTemplateRenderer y
+// las sondas son los casos TM-* de keel-core, una por caso; las del buzón son del renderizador de Handlebars y no van.
+const markers = process.argv.includes('--markers');
 const sabotage = process.argv.find((arg) => arg.startsWith('--sabotage='))?.split('=')[1] ?? null;
 const MAIL = 'src/NotificationMailer.Infrastructure/Mail';
 const SABOTAGES = {
@@ -40,7 +45,12 @@ const SABOTAGES = {
   // El renderizador vuelve a reescribir un marcador escapado (\{{x}}): el correo dice {{this.[x]}}. Caen MK-5 y MK-6.
   'marker-escape': [`${MAIL}/HandlebarsTemplateRenderer.cs`, String.raw`(?<!(?:^|[^\\])\\)`, ''],
   'message-id': [`${MAIL}/SmtpMailSender.cs`, 'if (message.MessageId is not null)', 'if (message.MessageId is "nadie")'],
-  fallback: [`${MAIL}/SmtpMailSender.cs`, 'var from = HasText(message.From) ? message.From : settings.SenderFallback;', 'var from = message.From;']
+  fallback: [`${MAIL}/SmtpMailSender.cs`, 'var from = HasText(message.From) ? message.From : settings.SenderFallback;', 'var from = message.From;'],
+  // La gramática cerrada de marcadores (TM_SABOTAGES de keel-core), con --markers.
+  // El patrón tal como lo escribe el C# emitido (csString duplica las barras).
+  'markers-tab': [`${MAIL}/MarkerTemplateRenderer.cs`, String.raw`"\\G\\{\\{ *(`, String.raw`"\\G\\{\\{[ \t]*(`],
+  'markers-two-pass': [`${MAIL}/MarkerTemplateRenderer.cs`, '        return out_.ToString();', '        return cacheKey is null ? out_.ToString() : Render(part, null!, out_.ToString(), variables);'],
+  'markers-no-escape': [`${MAIL}/MarkerTemplateRenderer.cs`, 'if (part == TemplatePart.Html) EscapeHtml(text, out_);', 'if (part == (TemplatePart)99) EscapeHtml(text, out_);']
 };
 if (sabotage && !SABOTAGES[sabotage]) {
   console.error(`Sabotaje desconocido: ${sabotage}. Los hay: ${Object.keys(SABOTAGES).join(', ')}.`);
@@ -86,7 +96,8 @@ try {
   if (!step('la API del buzón responde', ready)) throw new Error('Mailpit no respondió');
 
   // El proyecto de notification-mailer y las sondas, en una solución.
-  const { files } = await planFixture('notification-mailer');
+  const markerDesign = MARKER_DESIGNS.find((design) => design.name === 'mailer-markers');
+  const { files } = await planFixture('notification-mailer', markers ? { mutate: (manifest, layers) => markerDesign.mutate(layers) } : {});
   for (const file of files) {
     const target = path.join(root, 'notification-mailer', file.path);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -97,9 +108,41 @@ try {
   }
   const probes = path.join(path.dirname(fileURLToPath(import.meta.url)), 'probes', 'MailProbes');
   fs.cpSync(probes, path.join(root, 'MailProbes'), { recursive: true });
+  if (markers) {
+    // Las sondas del buzón son del renderizador de Handlebars: con markers solo van los casos TM-*.
+    fs.rmSync(path.join(root, 'MailProbes', 'MailProbes.cs'));
+    const lit = (text) => JSON.stringify(text);
+    const values = Object.entries(TM_VARIABLES).map(([name, value]) => `[${lit(name)}] = ${lit(value)}`).join(', ');
+    fs.writeFileSync(
+      path.join(root, 'MailProbes', 'MarkerProbes.cs'),
+      `using NotificationMailer.Application.Ports;
+using NotificationMailer.Domain.Mail;
+using NotificationMailer.Infrastructure.Mail;
+using Xunit;
+
+namespace MailProbes;
+
+public sealed class TemplateMarkerProbes
+{
+    private static readonly Dictionary<string, object?> Values = new() { ${values} };
+${TM_CASES.map((tm) => `
+    [Fact]
+    public void ${tm.id.replace('-', '')}()
+    {
+        var renderer = new MarkerTemplateRenderer();
+        ${tm.compiles ? `renderer.Compile(${lit(tm.source)});` : `Assert.Throws<TemplateRenderException>(() => renderer.Compile(${lit(tm.source)}));`}
+        ${tm.names.length === 0 ? `Assert.Empty(renderer.Markers(${lit(tm.source)}));` : `Assert.Equal(new string[] { ${tm.names.map(lit).join(', ')} }, renderer.Markers(${lit(tm.source)}));`}
+        Assert.Equal(${lit(tm.text)}, renderer.Render(TemplatePart.Text, ${lit(tm.id)}, ${lit(tm.source)}, Values));
+        Assert.Equal(${lit(tm.text)}, renderer.Render(TemplatePart.Subject, ${lit(tm.id)}, ${lit(tm.source)}, Values));
+        Assert.Equal(${lit(tm.html)}, renderer.Render(TemplatePart.Html, ${lit(tm.id)}, ${lit(tm.source)}, Values));
+    }`).join('\n')}
+}
+`
+    );
+  }
   // Los casos de los marcadores son DATOS de keel-core: la sonda se escribe de ellos.
   const literal = (text) => JSON.stringify(text);
-  fs.writeFileSync(
+  if (!markers) fs.writeFileSync(
     path.join(root, 'MailProbes', 'MarkerProbes.cs'),
     `using NotificationMailer.Application.Ports;
 using NotificationMailer.Infrastructure.Mail;
@@ -144,7 +187,14 @@ ${MARKER_CASES.map((entry) => `    [InlineData(${[entry.id, entry.source, entry.
   });
   const total = Number(/total: (\d+)/.exec(tested.output)?.[1] ?? 0);
   const failures = tested.output.split('\n').filter((line) => /^\s*(con errores|failed)\s/i.test(line)).map((line) => line.trim().replace(/^.*MailProbes\./, ''));
-  step('las sondas pasan contra el Mailpit real', tested.ok && total > 0, tested.ok ? `${total} sondas` : failures.join('; ') || 'sin resumen');
+  if (markers && sabotage) {
+    // Un [Fact] por caso: TM1, TM2… (la frontera de palabra separa TM1 de TM10).
+    const expected = TM_SABOTAGES[sabotage]?.breaks ?? [];
+    const red = TM_CASES.map((tm) => tm.id).filter((id) => failures.some((line) => new RegExp(`\\b${id.replace('-', '')}\\b`).test(line)));
+    step(`sabotaje ${sabotage}: cae en exactamente ${expected.join(', ')}`, JSON.stringify(red) === JSON.stringify(expected), `cayeron: ${red.join(', ') || 'ninguno'}`);
+  } else {
+    step('las sondas pasan contra el Mailpit real', tested.ok && total > 0, tested.ok ? `${total} sondas` : failures.join('; ') || 'sin resumen');
+  }
   if (!tested.ok) {
     const log = path.join(os.tmpdir(), `keel-dotnet-mail-check-${Date.now()}.log`);
     fs.writeFileSync(log, tested.output);

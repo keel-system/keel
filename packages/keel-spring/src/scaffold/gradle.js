@@ -104,7 +104,8 @@ export function generate(model) {
     // simples; no hay forma de llamar a nada. Se paga en expresividad, y es más
     // una virtud que un defecto: formatear un importe tiene reglas de locale y se
     // prueba mucho mejor en el llamante que dentro de una cadena guardada en una fila.
-    if (model.mail?.templating) {
+    // Con la gramática cerrada de marcadores (DSL 2.33) build escribe el motor: no hay Handlebars.
+    if (model.mail?.templating && model.mail.templating.syntax !== 'markers') {
       dependencies.push(`implementation 'com.github.jknack:handlebars:${HANDLEBARS_VERSION}'`);
     }
   }

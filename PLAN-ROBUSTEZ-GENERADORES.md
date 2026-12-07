@@ -592,4 +592,12 @@ Con el refresh (v0.3.1) la corrida terminó **28/28**, huella 19, 0 sellados cam
   `gen/subscription-publishers.js` (los clientes con los scopes de la regla de la operación, o de `access.default`) y la
   nota del listener de los cuatro los nombra. `CHK-MSG-IDENTITY-SERVICE-CLIENT-UNDECLARED` y `-NONE`; paridad en
   `keel-go/test/subscription-publishers-parity.test.js`, falsada. notifications (keel-registry, 0.4.1) lo declara.
-- `templating-marker-grammar`: pendiente.
+- **`templating-marker-grammar`** (hecho, 2026-12-07): la gramática de las plantillas de notifications (solo `{{nombre}}`,
+  espacios U+0020, una pasada, sin bloques, lo mal formado como texto al renderizar) solo estaba en prosa, y el
+  renderizador de build era Handlebars, que lee otra; los dos agentes escribieron su motor. Ahora `mail.templating.syntax:
+  markers` (DSL 2.33, aditivo): la gramática cerrada y su referencia en `gen/template-markers.js` (casos `TM-*`), y build
+  genera `MarkerTemplateRenderer` entero en los cuatro, sin Handlebars ni raymond, con `markers(source)` en el puerto.
+  Medido con `mail-check` de keel-spring y keel-dotnet, `test/template-markers.test.js` de keel-nest y `renderer_test.go`
+  en `go-check`, y falsado con tres sabotajes en los cuatro. notifications (keel-registry, 0.4.1) lo declara.
+
+Con esto los tres designGaps repetidos del DSL están cerrados.

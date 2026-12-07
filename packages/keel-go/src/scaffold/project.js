@@ -31,7 +31,7 @@ export function requiresFor(model = null) {
     ...(model && usesRelational(model) ? RELATIONAL_REQUIRES[relationalEngine(model)] : []),
     ...(model && usesDocument(model) ? DOCUMENT_REQUIRES : []),
     ...(model && usesGoMail(model) ? MAIL_REQUIRES : []),
-    ...(model && usesTemplating(model) ? TEMPLATING_REQUIRES : []),
+    ...(model && usesTemplating(model) && model.mail.templating.syntax !== 'markers' ? TEMPLATING_REQUIRES : []),
     ...(model && usesCache(model) ? CACHE_REQUIRES : []),
     ...(model && foldKinds(model).has('accents') ? TEXT_FOLD_REQUIRES : []),
     ...(model && usesJwt(model) ? JWT_REQUIRES : []),
@@ -47,7 +47,7 @@ export function requiresFor(model = null) {
 
 /** Los transitivos fijados que el proyecto arrastra (kind 'pin' en go-stack.js): van como `// indirect`. */
 export function pinsFor(model = null) {
-  return [...(model && usesTemplating(model) ? TEMPLATING_PINS : []), ...(model && usesDocument(model) ? DOCUMENT_PINS : [])].sort();
+  return [...(model && usesTemplating(model) && model.mail.templating.syntax !== 'markers' ? TEMPLATING_PINS : []), ...(model && usesDocument(model) ? DOCUMENT_PINS : [])].sort();
 }
 
 /** Las herramientas (`go tool <nombre>`): todas, siempre. */

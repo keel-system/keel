@@ -25,7 +25,7 @@ del diseño: mismas variables de entorno, mismo escapado, misma guarda.
 | El fallo de entrega | `src/domain/mail/mail-delivery-exception.ts` — `MailDeliveryException` con `accepted`, `rejected`, `detail` y `partial()` |
 | El puerto de salida | `src/application/port/out/mail-sender.ts` — `MailSender.send(message)` |
 | **El adaptador SMTP completo** | `src/infrastructure/mail/smtp-mail-sender.ts` (nodemailer: remitente de respaldo, Reply-To, timeouts, envío parcial) |
-| El puerto y el adaptador de renderizado | `src/application/port/out/template-renderer.ts` (`TemplateRenderer`, `TemplatePart`) y `src/infrastructure/mail/handlebars-template-renderer.ts` |
+| El puerto y el adaptador de renderizado | `src/application/port/out/template-renderer.ts` (`TemplateRenderer`, `TemplatePart`) y `src/infrastructure/mail/handlebars-template-renderer.ts`; con `templating.syntax: markers`, `MarkerTemplateRenderer` en el mismo directorio (la gramática cerrada de marcadores, entera, y `markers(source)` en el puerto) |
 | Configuración | `config/parameters/<perfil>/mail.yaml` y `src/infrastructure/mail/mail-settings.ts` (las variables `MAIL_*` de keel-spring) |
 | Módulo | `src/infrastructure/mail/mail-module.ts` — global: los handlers inyectan los puertos sin importarlo |
 | La guarda del doble envío | `claimFor<Operación>(id)` en el puerto `<Raíz>Repository` y su adaptador, cuando el diseño declara el estado en vuelo |

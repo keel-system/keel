@@ -19,6 +19,9 @@ import { checkSupportedFeatures } from '../src/lib/supported-features.js';
 import { CS_VARIANTS, FIXTURES_DIR, UNCOVERED_BRANCHES, fixtureNames } from './helpers/workspace.js';
 
 const MOTIVOS = {
+  // Ninguna fixture la declara, pero sí un sujeto compartido (keel-core/test/helpers/subjects.js), que las redes de tipos de
+  // los cuatro generan y compilan como una fixture más.
+  sujeto: 'sujeto',
   // keel-dotnet no la lee, o solo la vuelca en un comentario: declararla no cambia ninguna rama de lo emitido.
   informativo: 'informativo',
   // Tiene default y se aplica: declararla cambia un número, no un camino.
@@ -32,6 +35,13 @@ const MOTIVOS = {
 };
 
 const EXCEPCIONES = new Map([
+  [
+    'mail.templating.syntax',
+    {
+      motivo: MOTIVOS.sujeto,
+      porque: 'DSL 2.33: la declaran los sujetos mailer-markers[-mongo] (keel-core/test/helpers/marker-designs.js), con el renderizador de marcadores que ejecutan los mail-check de keel-spring y keel-dotnet, keel-nest/test/template-markers.test.js y la prueba emitida renderer_test.go de go-check.'
+    }
+  ],
   [
     'messaging.subscriptions.*.identity.resolvesTo',
     {
