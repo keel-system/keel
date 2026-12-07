@@ -481,9 +481,11 @@ Arreglos del inc. 7:
 
 - **G48** (hecho): el DTO de una hija lleva `<raíz>Id` (`parentId`, por parámetro del mapper) también sin la relación de
   vuelta, y un `exclude` con su nombre lo quita de una salida suelta (`relationPayloadFields`, `gen/model.js`). Cambian
-  los DTOs de `TemplateVariable` (par del MVP), `SectionItem` (inspection-reports) y `Comment` (conduit). **Pendiente:**
-  conduit es un diseño recuperado y su contrato legacy no trae `articleId`: la paridad lo verá; se cierra con
-  `exclude: [articleId]` en sus salidas o declarando la diferencia.
+  los DTOs de `TemplateVariable` (par del MVP), `SectionItem` (inspection-reports) y `Comment` (conduit). conduit es un
+  diseño recuperado y su contrato legacy no trae `articleId`: lleva `exclude: [articleId]` en `listComments` y
+  `addComment` (2026-12-07). La validación no lo admitía (`<raíz>Id` no es un campo declarado de la hija): `crossrefs.js`
+  lo acepta ahora en un `exclude` plano de una SALIDA cuya entidad es hija (`ownerRootIdOf`), y lo sigue rechazando en
+  una entrada o sobre la raíz; en `test/child-parent-id.test.js`, falsado, y en `docs/dsl/use-cases.md` § exclude.
 - **G49** (hecho): `derivePatchNotNull` busca el homónimo obligatorio en la HIJA cuyo `<hija>Id` va en la ruta del PATCH.
 - Los dos, con `test/child-parent-id.test.js` (falsado) y dos operaciones nuevas en el sujeto `inbox-child-deadline`
   (`getVerificationCode`, la hija suelta; `changeCodeEmail`, el PATCH de la hija). Compilados en los cuatro sobre el par,

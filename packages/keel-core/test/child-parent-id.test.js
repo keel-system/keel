@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadService } from '../src/index.js';
+import { loadService, checkCrossRefs } from '../src/index.js';
 import { buildModel } from '../src/lib/gen/model.js';
 import { PROBE } from './helpers/probe-projection.js';
 import { CHILD_DEADLINE_DESIGNS } from './helpers/child-deadline-designs.js';
@@ -39,6 +39,48 @@ test('un exclude con su nombre lo quita de una salida suelta, como con la relaci
     layers['use-cases'].operations.getVerificationCode.output = { entity: 'VerificationCode', exclude: ['inboxId'] };
   });
   assert.equal(parentIdOf(operation(built, 'getVerificationCode').responseDto), undefined);
+});
+
+// Y la validación lo admite: `<raíz>Id` no es un campo declarado de la hija, pero en una SALIDA es el que el generador añade.
+// En una entrada, o sobre la raíz, sigue siendo un campo que no existe. Lo pidió conduit, cuyo legacy no devuelve `articleId`.
+const excludeErrors = (mutate) => {
+  const [subject] = CHILD_DEADLINE_DESIGNS;
+  const { layers } = loadService(path.join(FIXTURES_DIR, subject.from));
+  subject.mutate(layers);
+  mutate(layers);
+  return checkCrossRefs({ layers }).errors.filter((error) => /exclude/.test(error));
+};
+
+test('keel validate admite el exclude de <raíz>Id en la salida de una hija y lo rechaza donde no existe', () => {
+  assert.deepEqual(
+    excludeErrors((layers) => {
+      layers['use-cases'].operations.getVerificationCode.output = { entity: 'VerificationCode', exclude: ['inboxId'] };
+    }),
+    []
+  );
+  assert.equal(
+    excludeErrors((layers) => {
+      layers['use-cases'].operations.getVerificationCode.output = { entity: 'VerificationCode', exclude: ['mailboxId'] };
+    }).length,
+    1
+  );
+  assert.equal(
+    excludeErrors((layers) => {
+      const inboxOutput = Object.values(layers['use-cases'].operations).find((op) => op.output?.entity === 'Inbox');
+      inboxOutput.output = { ...inboxOutput.output, exclude: ['inboxId'] };
+    }).length,
+    1
+  );
+});
+
+test('conduit: el Comment de sus salidas no lleva articleId, que su legacy no devuelve (G48)', () => {
+  const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'conduit'));
+  assert.deepEqual(checkCrossRefs({ layers }).errors, []);
+  const built = buildModel({ manifest, layers, stack: { database: 'postgresql' }, projection: PROBE });
+  for (const name of ['listComments', 'addComment']) {
+    const dto = operation(built, name).responseDto;
+    assert.equal(parentIdOf(dto), undefined, `${name}: ${dto?.name} lleva articleId`);
+  }
 });
 
 // G49 (mismas corridas): el `null` explícito de un PATCH sobre un campo obligatorio de la HIJA es un 400. derivePatchNotNull

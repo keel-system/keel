@@ -899,7 +899,15 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
   // no hay campos anidados que excluir. Ruta plana (un solo segmento) = comportamiento previo.
   // `embedded`: las relaciones que la salida resuelve con `embed`. Por ellas SÍ hay un agregado
   // anidado que recortar, y cruzar a otro agregado no es aviso (dsl/use-cases.md § exclude).
-  const checkExcludePath = (rootEntity, rawPath, where, embedded = new Set()) => {
+  // `output`: en una salida, el DTO de una entidad HIJA lleva siempre el id de su raíz (`<raíz>Id`, use-cases.md § exclude),
+  // y un `exclude` plano con ese nombre lo quita de la salida suelta (G48: conduit, cuyo legacy no lo devuelve).
+  const ownerRootIdOf = (entityName) => {
+    for (const agg of Object.values(domain.aggregates ?? {})) {
+      if (agg?.root && (agg.entities ?? []).includes(entityName)) return `${agg.root.charAt(0).toLowerCase()}${agg.root.slice(1)}Id`;
+    }
+    return null;
+  };
+  const checkExcludePath = (rootEntity, rawPath, where, embedded = new Set(), { output = false } = {}) => {
     const segments = rawPath.split('.');
     let ctx = { kind: 'entity', name: rootEntity };
     let crossedAggregate = false;
@@ -911,6 +919,7 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
       const relation = ctx.kind === 'entity' ? container?.relations?.[seg] : undefined;
 
       if (i === segments.length - 1) {
+        if (output && i === 0 && seg === ownerRootIdOf(ctx.name)) return;
         if (!field && !relation) {
           errors.push(`${where}.exclude '${rawPath}': el campo '${seg}' no existe en ${label}`);
         }
@@ -1125,7 +1134,7 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
     }
     if (payload.entity && entities.has(payload.entity)) {
       for (const path of payload.exclude ?? []) {
-        checkExcludePath(payload.entity, path, where, new Set(direction === 'output' ? payload.embed ?? [] : []));
+        checkExcludePath(payload.entity, path, where, new Set(direction === 'output' ? payload.embed ?? [] : []), { output: direction === 'output' });
       }
       for (const relName of payload.embed ?? []) {
         if (direction === 'input') {

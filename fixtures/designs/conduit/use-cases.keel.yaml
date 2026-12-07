@@ -241,7 +241,7 @@ operations:
       fields:
         callerSubject: { type: string, description: Claim sub del token si llega uno. }
         slug: { type: string, required: true }
-    output: { entity: Comment, list: true, sort: [createdAt:desc], embed: [author] }
+    output: { entity: Comment, list: true, sort: [createdAt:desc], embed: [author], exclude: [articleId] }
     rules:
       - "El author sin image devuelve la imagen por defecto https://static.productionready.io/images/smiley-cyrus.jpg (PARITY v0.1.0: salía null)."
       - "author.following se calcula para el titular del token si llega uno; sin token, o con el de alguien sin perfil, sale false (level: optional)."
@@ -256,7 +256,7 @@ operations:
         callerSubject: { type: string, required: true, description: Claim sub del token. }
         slug: { type: string, required: true }
         body: { type: text, required: true, constraints: { maxLength: 5000 } }
-    output: { entity: Comment, embed: [author] }
+    output: { entity: Comment, embed: [author], exclude: [articleId] }
     rules:
       - "El author sin image devuelve la imagen por defecto https://static.productionready.io/images/smiley-cyrus.jpg (PARITY v0.1.0: salía null)."
       - "author.following se calcula para el titular del token (PARITY v0.1.0: faltaba)."
