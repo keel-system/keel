@@ -21,6 +21,7 @@
 // cuando un escenario exige el mecanismo, y el suyo sale con otra tabla y otro algoritmo. La purga de las claves
 // caducadas llegó con el reloj (10b) y el gate check-idempotency.sh con el 10d (idempotency-check.js).
 
+import { missingKeyNote } from '@keel-system/keel-core/gen/idempotency-key';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { idempotencyOutcomeCodes, idempotencyOutcomeCode } from '@keel-system/keel-core/gen';
 import { usesApi, usesPersistence, usesRelational } from '@keel-system/keel-core/gen/features';
@@ -394,7 +395,7 @@ export function idempotencyNotes(model, operation) {
       ? 'La clave es la propia firma, cmd.IdempotencySignature(): NO hay cabecera, y por tanto tampoco caso «sin clave» — siempre se deduplica.'
       : idempotency.keySource === 'payload-field'
         ? `La clave es el campo ${goExported(idempotency.keyField)} del comando; la firma, cmd.IdempotencySignature(). No hay cabecera.`
-        : 'La clave es IdempotencyKeyFrom(ctx): false = el cliente no mandó la cabecera, y entonces se ejecuta SIN deduplicar (no se rechaza). La firma es cmd.IdempotencySignature().';
+        : `La clave es IdempotencyKeyFrom(ctx): false ${missingKeyNote(model, operation, (error) => `domain.Errorf(domain.${sentinelOf(error.code)}, …)`).replace(/^vacío /, '')}. La firma es cmd.IdempotencySignature().`;
   return [
     `Idempotencia: keySource=${idempotency.keySource}, ttlSeconds=${ttl}. El puerto domain.IdempotencyStore (h.idempotencyStore), su ` +
       `adaptador, la tabla ${IDEMPOTENCY_RECORD.table} y la firma del mensaje ya están generados: NO escribas otro registro, otra tabla ni otra ` +

@@ -22,6 +22,7 @@
 // transacción) y responde lo guardado (`batchStoredBody`), así que la primera petición, la repetición y la que reanuda
 // responden lo mismo.
 
+import { keyRequiredError } from '@keel-system/keel-core/gen/idempotency-key';
 import {
   asyncBatchOperations,
   batchJobStoreOperations,
@@ -1625,7 +1626,7 @@ export function controllerKeyedBatchCall(model, operation, { args, imports }) {
   const params = ['@RequestBody byte[] body', ...(clientKey ? [`@RequestHeader(value = "${IDEMPOTENCY_HEADER}", required = false) String idempotencyKey`] : [])];
   const key = `${javaText(batch.idempotency.keySource)}, ${clientKey ? 'idempotencyKey' : 'null'}, ${batch.idempotency.ttlSeconds ? `${batch.idempotency.ttlSeconds}L` : 'null'}`;
   const dispatch = batchDispatch(operation, args);
-  const read = `${batchRequestClass(operation)} request = keyedBatches.read(body, ${batchRequestClass(operation)}.class);`;
+  const read = `${missingKeyGuard(model, operation, (name) => imports.add(name))}${batchRequestClass(operation)} request = keyedBatches.read(body, ${batchRequestClass(operation)}.class);`;
   const op = javaText(operation.name);
   if (batch.atomicity === 'per-item') {
     imports.add('java.util.Set');
@@ -1689,7 +1690,7 @@ export function controllerBatchJobMethods(model, operation, { annotations, mappi
   const methods = `${annotations.join('\n')}
     public ResponseEntity<BatchJobView> ${operation.name}(${params.join(', ')}) {
         // Lote asíncrono (DSL 2.30): ${BATCH_ACCEPTED_STATUS} con el trabajo; lo procesa el cronómetro por partes.
-        return batchJobs.submit(${op}, TimerKinds.${batchKindConstant(operation.name)}, body, ${batchRequestClass(operation)}.class,
+        ${missingKeyGuard(model, operation, (name) => imports.push(name))}return batchJobs.submit(${op}, TimerKinds.${batchKindConstant(operation.name)}, body, ${batchRequestClass(operation)}.class,
                 ${batchRequestClass(operation)}::${batch.over}, ${keySource}, ${clientKey ? 'idempotencyKey' : 'null'}, ${ttl});
     }
 
@@ -1705,4 +1706,20 @@ export function controllerBatchJobMethods(model, operation, { annotations, mappi
         return batchJobs.results(${op}, ${BATCH_JOB_PARAM}, pageable);
     }`;
   return { imports, methods };
+}
+
+/**
+ * G52: con el error que exige la clave declarado (keel-core, idempotency-key.js), el lote sin la cabecera se rechaza en el
+ * BORDE, antes de leer nada: su handler ve un elemento, no el lote, y sin ella el lote se procesaba sin deduplicar.
+ */
+function missingKeyGuard(model, operation, addImport) {
+  const error = keyRequiredError(model, operation);
+  if (!error?.exceptionClass) return '';
+  addImport(`${subPackage(model, 'domain.errors')}.${error.exceptionClass}`);
+  const message = javaText(error.when ?? `Falta la cabecera ${IDEMPOTENCY_HEADER}.`);
+  const args = error.dynamicStatus ? `${message}, ${error.http}` : message;
+  return `if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new ${error.exceptionClass}(${args});
+        }
+        `;
 }

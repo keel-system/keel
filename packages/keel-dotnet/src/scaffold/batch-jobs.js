@@ -28,6 +28,7 @@
 // efecto, la valla y su resultado en UNA transacción) y responde lo guardado (`batchStoredBody`), así que la primera
 // petición, la repetición y la que reanuda responden lo mismo.
 
+import { keyRequiredError } from '@keel-system/keel-core/gen/idempotency-key';
 import {
   asyncBatchOperations,
   batchJobStoreOperations,
@@ -1851,7 +1852,7 @@ export function batchJobEndpoints(model, operation, { doc, usings }) {
   return `${doc}    public static async Task ${member}(HttpContext http)
     {
         // Lote asíncrono (DSL 2.30): ${BATCH_ACCEPTED_STATUS} con el trabajo; lo procesa el cronómetro por partes.
-        var body = await BatchJobRequests.Body(http.Request);
+${missingKeyGuard(model, operation, usings)}        var body = await BatchJobRequests.Body(http.Request);
         var job = await http.RequestServices.GetRequiredService<BatchJobs>().Submit<${batch.itemType}, ${operation.messageClass}>(
             ${op},
             TimerKinds.${batchKindConstant(operation.name)},
@@ -1889,4 +1890,21 @@ export function batchJobRouteRows(model, operation) {
     { operation: `${operation.name}Job`, method: 'GET', path: `${model.api.routeBase}${paths.status}`, status: 200, location: false, query: [], body: null, member: jobEndpoint(operation) },
     { operation: `${operation.name}JobResults`, method: 'GET', path: `${model.api.routeBase}${paths.results}`, status: 200, location: false, query: ['page', 'size'], body: null, member: jobResultsEndpoint(operation) }
   ];
+}
+
+/**
+ * G52: con el error que exige la clave declarado (keel-core, idempotency-key.js), el lote sin la cabecera se rechaza en el
+ * BORDE, antes de leer nada: su handler ve un elemento, no el lote, y sin ella el lote se procesaba sin deduplicar.
+ */
+export function missingKeyGuard(model, operation, usings) {
+  const error = keyRequiredError(model, operation);
+  if (!error?.exceptionClass) return '';
+  usings.push(namespaceOf(model, 'errors'));
+  const message = csString(error.when ?? `Falta la cabecera ${IDEMPOTENCY_HEADER}.`);
+  const args = error.dynamicStatus ? `${message}, ${error.http}` : message;
+  return `        if (BatchJobRequests.IdempotencyKey(http.Request) is null)
+        {
+            throw new ${error.exceptionClass}(${args});
+        }
+`;
 }

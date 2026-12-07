@@ -30,6 +30,7 @@
 // la que reanuda responden lo mismo. El umbral del lote muerto lo guarda el almacén (`batch.sync-stale-ms`), y el dueño sin
 // capa security es el anónimo de keel-core (`batchJobOwner`).
 
+import { keyRequiredError } from '@keel-system/keel-core/gen/idempotency-key';
 import {
   asyncBatchOperations,
   batchJobStoreOperations,
@@ -1934,7 +1935,7 @@ export function batchJobEndpoints(model, operation, plan) {
   return `// ${goUnexported(operation.name)} atiende ${operation.route.method} ${base}${operation.route.path} (${operation.name}), un lote asíncrono: ${BATCH_ACCEPTED_STATUS} con
 // el trabajo, sin procesar nada en la petición. Lo procesa el cronómetro por partes (BatchJobRunner).
 func (a *api) ${goUnexported(operation.name)}(w http.ResponseWriter, r *http.Request) error {
-	return a.submitBatchJob(w, r, batchJobSpec{${spec.join(', ')}}, func(r *http.Request) (int, error) {
+${missingKeyGuard(model, operation)}	return a.submitBatchJob(w, r, batchJobSpec{${spec.join(', ')}}, func(r *http.Request) (int, error) {
 		_, items, err := ${readerOf(operation)}(r)
 		return len(items), err
 	})
@@ -2004,3 +2005,20 @@ func (b *BatchJob) Handle(ctx context.Context, claimed Claimed, dbNow time.Time)
 	return Finished(), nil
 }
 `;
+
+/**
+ * G52: con el error que exige la clave declarado (keel-core, idempotency-key.js), el lote sin la cabecera se rechaza en el
+ * BORDE, antes de leer nada: su handler ve un elemento, no el lote, y sin ella el lote se procesaba sin deduplicar.
+ */
+export function missingKeyGuard(model, operation) {
+  const error = keyRequiredError(model, operation);
+  if (!error) return '';
+  const message = goString(error.when ?? `Falta la cabecera ${IDEMPOTENCY_HEADER}.`);
+  const value = error.dynamicStatus
+    ? `domain.StatusErrorf(domain.${sentinel(error.code)}, ${error.http}, ${message})`
+    : `domain.Errorf(domain.${sentinel(error.code)}, ${message})`;
+  return `	if strings.TrimSpace(r.Header.Get(${goString(IDEMPOTENCY_HEADER)})) == "" {
+		return ${value}
+	}
+`;
+}

@@ -30,7 +30,7 @@ import { callerResolution, securityNamespace } from './security.js';
 import { EXPECTED_VERSIONS, carriesExpectedVersions, readerLine, returnsVersioned } from './conditional-writes.js';
 import { READ_SCOPE_PROPERTY, readScopeStamp } from './read-scope.js';
 import { BATCH_ITEM_COMPONENT } from './batch.js';
-import { batchJobEndpoints, batchJobRouteRows, isAsyncBatch, isKeyedBatch } from './batch-jobs.js';
+import { batchJobEndpoints, batchJobRouteRows, isAsyncBatch, isKeyedBatch, missingKeyGuard } from './batch-jobs.js';
 import { batchSuccessStatus } from '@keel-system/keel-core/gen/batch';
 
 // Los tipos base que en C# son tipos de VALOR: un ausente se escribe `T?` (Nullable<T>), no una referencia nula.
@@ -335,7 +335,7 @@ function renderKeyedBatchEndpoint(model, operation, { doc, resolving, callerArg,
   const head = `${doc}    public static async Task ${csMember(operation.name)}(HttpContext http)
     {
         // Lote con clave (DSL 2.30, D15): la repetición responde lo guardado en su trabajo.
-        var body = await BatchJobRequests.Body(http.Request);
+${missingKeyGuard(model, operation, usings)}        var body = await BatchJobRequests.Body(http.Request);
         var envelope = ${resolving ? 'await ' : ''}Read${csMember(operation.name)}(http.Request, body${callerArg});
         var batches = http.RequestServices.GetRequiredService<KeyedBatches>();`;
   if (batch.atomicity === 'per-item') {

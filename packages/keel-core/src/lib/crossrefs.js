@@ -11,6 +11,7 @@ import { conditionalWritesOfLayers, undecidedConditionalWrites } from './gen/con
 import { undecidedClientSorts } from './gen/pagination.js';
 import { domainGuardKind } from './gen/domain-guard.js';
 import { declaredDeadlines } from './gen/deadlines.js';
+import { KEY_REQUIRED_CODE } from './gen/idempotency-key.js';
 import { declaredChecks, declaredComputed, checkPaths, checkCondition, resolveCheckPath, resolveFieldType, sameAggregate, operationsWriting } from './gen/entity-checks.js';
 import { readScopesOfLayers, optionalAuthRules } from './gen/read-scope.js';
 import { declaredLifecycles, restoringOperations, personalFieldsOfAggregate, incomingReferences, substituteProblem, aggregateIndex, FROM_DELETED } from './gen/data-lifecycle.js';
@@ -4595,7 +4596,7 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
       const clientKeyOps = Object.entries(useCases.operations ?? {})
         .filter(([, op]) => op?.idempotency?.keySource === 'client-key')
         .map(([name]) => name);
-      if (clientKeyOps.length > 0 && !declared.some((error) => /(^|_)(IDEMPOTENCY_KEY_REQUIRED|KEY_REQUIRED|MISSING_IDEMPOTENCY_KEY)$/.test(error.code ?? ''))) {
+      if (clientKeyOps.length > 0 && !declared.some((error) => KEY_REQUIRED_CODE.test(error.code ?? ''))) {
         obligation(
           'OBL-IDEM-KEY-REQUIRED',
           'use-cases',

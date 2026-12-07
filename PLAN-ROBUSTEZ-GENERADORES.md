@@ -496,9 +496,19 @@ Arreglos del inc. 7:
   nota del handler. Sujetos `stock-degrade` y `vault-degrade` (ninguna fixture tenía una activación degradada), paridad en
   `keel-go/test/call-outcome-parity.test.js` (falsada), compilados en los cuatro (y probados en Go).
 
-**Para retomar:** arreglar G51–G55 en el orden de la tabla, cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
-G51: el bean del `RestClient` recibe el `RestClient.Builder` de Boot (los conversores con el `JsonMapper` de la aplicación);
-`spring-boot-restclient` pasa de test a `main` con clientes HTTP.
-G47 y G53 piden decidir antes si el DSL tiene que poder declararlo (operación → llamada saliente, disparo manual asíncrono).
+- **G51** (hecho): el bean de cada `RestClient` saliente de keel-spring sale del `RestClient.Builder` de Boot (los
+  conversores con el `JsonMapper` de la aplicación, el mismo contrato del cable que la entrada) y `spring-boot-restclient`
+  va en `main` cuando hay clientes HTTP. Prueba en `keel-spring/test/dependencies.test.js`; compilado sobre
+  stock-reservation, catalog-extended, asset-vault y stock-degrade, y la app de asset-vault arrancada (`telemetry-check`).
+
+- **G52** (hecho): el error que exige la clave por cabecera (`IDEMPOTENCY_KEY_REQUIRED`, `KEY_REQUIRED` o
+  `MISSING_IDEMPOTENCY_KEY`, declarado en la operación; neutral en `gen/idempotency-key.js`, que comparte la expresión con
+  `OBL-IDEM-KEY-REQUIRED`) lo hace cumplir el BORDE del lote con clave, síncrono y asíncrono, antes de leer el cuerpo (su
+  handler ve un elemento), y la nota del handler de una operación normal manda rechazar con él en vez de «no rechaces».
+  Sin el error declarado nada cambia. Sujeto `catalog-key-required`, paridad en `keel-go/test/key-required-parity.test.js`
+  (falsada), `test/idempotency-key.test.js` en keel-core, y las cuatro redes de tipos en verde (go-check 284/284).
+
+**Para retomar:** arreglar G53–G55 en el orden de la tabla, cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
+G53 pide decidir antes si el DSL tiene que poder declarar el disparo manual asíncrono y su exclusión con el tick.
 Después, repetir la corrida de keel-go desde un `build` limpio como control (y las demás si algún arreglo toca lo que ya
 puntuó).

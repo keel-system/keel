@@ -43,6 +43,7 @@ import { OPERATION_CACHE_PORT, cacheCall, cachesOperation } from './cache.js';
 import { cacheNote } from '@keel-system/keel-core/gen/cache-plan';
 import { projectionNamespace, projectionNotes, projectionsFedBy, readerLocal, replicaBatchFinder } from './projections.js';
 import { refTargetsOf, listedIdsNote } from '@keel-system/keel-core/gen/ref-targets';
+import { missingKeyNote } from '@keel-system/keel-core/gen/idempotency-key';
 import { callOutcomeNote } from '@keel-system/keel-core/gen/call-outcome';
 import { outboundBoundaryNote } from '@keel-system/keel-core/gen/outbound-boundary';
 import { inverseCollectionsNote } from '@keel-system/keel-core/gen/inverse-collections';
@@ -900,7 +901,7 @@ function idempotencyNotes(model, operation) {
       ? 'La clave es CommandSignature.Of(command), que también es la firma: NO hay cabecera ni IdempotencyContext, y por tanto tampoco caso «sin clave» — siempre se deduplica.'
       : idempotency.keySource === 'payload-field'
         ? `La clave es el campo ${csMember(idempotency.keyField)} del comando; la firma, CommandSignature.Of(command). No hay cabecera.`
-        : 'La clave es IdempotencyContext.Get() (Application/Support): null = el cliente no mandó la cabecera, y entonces se ejecuta SIN deduplicar (no se rechaza). La firma es CommandSignature.Of(command).';
+        : `La clave es IdempotencyContext.Get() (Application/Support): null ${missingKeyNote(model, operation, (error) => `throw new ${error.exceptionClass}(...)`).replace(/^vacío /, '')}. La firma es CommandSignature.Of(command).`;
   return [
     `Idempotencia: keySource=${idempotency.keySource}, ttlSeconds=${ttl}. El puerto IIdempotencyStore (inyectado), su adaptador, ` +
       'la tabla idempotency_record y CommandSignature ya están generados: NO escribas otro registro, otra tabla ni otra firma, y ' +

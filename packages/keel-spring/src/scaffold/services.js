@@ -41,6 +41,7 @@ import { claimMechanism } from './claim.js';
 import { cacheNote } from '@keel-system/keel-core/gen/cache-plan';
 import { naturalKeyBatchFinder, naturalKeyFinder } from './repositories.js';
 import { outboundBoundaryNote } from '@keel-system/keel-core/gen/outbound-boundary';
+import { missingKeyNote } from '@keel-system/keel-core/gen/idempotency-key';
 import { callOutcomeNote } from '@keel-system/keel-core/gen/call-outcome';
 import { deletedRootOf, logicalDeletionNote, restoreNote } from '@keel-system/keel-core/gen/data-lifecycle';
 import * as history from './history.js';
@@ -814,7 +815,7 @@ function renderHandler(model, service, operation) {
         ? `La clave es CommandSignature.of(command) (application/support), que también es la firma: aquí NO hay cabecera ni IdempotencyContext, y por tanto tampoco caso "sin clave" — siempre se deduplica. `
         : operation.idempotency.keySource === 'payload-field'
           ? `La clave es el campo ${operation.idempotency.keyField} del command (keyField del diseño), así que NO hay cabecera ni IdempotencyContext; la firma es CommandSignature.of(command) (application/support) — no la calcules a mano. El campo es parte del contrato: si llega vacío lo rechaza la validación del input, no esta rama. `
-          : `La clave llega por IdempotencyContext.get() (vacío = el cliente no mandó la cabecera: ejecuta sin deduplicar, no rechaces) y la firma es CommandSignature.of(command) (application/support) — no la calcules a mano. Si hay clave: `;
+          : `La clave llega por IdempotencyContext.get() (${missingKeyNote(model, operation, (error) => `throw new ${error.exceptionClass}(...)`)}) y la firma es CommandSignature.of(command) (application/support) — no la calcules a mano. Si hay clave: `;
     notes.push(
       `Idempotencia: keySource=${operation.idempotency.keySource}, ttlSeconds=${ttl}. El puerto IdempotencyStore, su adaptador y CommandSignature ya están generados — NO escribas otro registro (ni tabla propia, ni SET NX en la caché) ni otra forma de firmar. ${source}${common}`
     );

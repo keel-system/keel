@@ -56,7 +56,8 @@ import { IDEMPOTENCY_HEADER } from '@keel-system/keel-core/gen/request-idempoten
 import { cronWithDefault, envWithDefault } from '@keel-system/keel-core/gen/profile-values';
 import { PAGEABLE_DEFAULT_SIZE, PAGEABLE_MAX_SIZE } from '@keel-system/keel-core/gen/pagination';
 import { WRITE_CONFLICT_ATTEMPTS } from '@keel-system/keel-core/gen/transactions';
-import { classPath, tsModule, tsString } from './render.js';
+import { DIRS, classPath, tsModule, tsString } from './render.js';
+import { keyRequiredError } from '@keel-system/keel-core/gen/idempotency-key';
 import { PERSISTENCE_ERRORS_TS } from './repositories.js';
 import { optionsLiteral, physicalColumn } from './persistence-entities.js';
 
@@ -1688,7 +1689,7 @@ export function controllerBatchJobMethods(model, operation, { decorator, readerN
   @HttpCode(${BATCH_ACCEPTED_STATUS})
   async ${operation.name}(@Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<BatchJobView> {
     // Lote asíncrono (DSL 2.30): ${BATCH_ACCEPTED_STATUS} con el trabajo; lo procesa el cronómetro por partes.
-    const job = await this.batchJobs.submit(
+${missingKeyGuard(model, operation, imports)}    const job = await this.batchJobs.submit(
       ${op},
       TimerKinds.${batchKindConstant(operation.name)},
       rawBodyOf(request),
@@ -1739,7 +1740,7 @@ export function controllerKeyedBatchMethod(model, operation, { decorator, reader
   const key = `${tsString(idempotency.keySource)}, ${clientKey ? 'idempotencyKeyOf(request)' : 'null'}, ${idempotency.ttlSeconds ?? 'null'}`;
   const op = tsString(operation.name);
   const read = `    // Lote con clave (DSL 2.30, D15): la repetición responde lo guardado en su trabajo.
-    const body = rawBodyOf(request);
+${missingKeyGuard(model, operation, imports)}    const body = rawBodyOf(request);
     const envelope = this.keyedBatches.read(body, (parsed) => ${readerName}(params, query, parsed));`;
   const params = '@Param() params: Record<string, string>, @Query() query: Record<string, unknown>, @Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply';
   if (batch.atomicity === 'per-item') {
@@ -1761,4 +1762,18 @@ ${read}
     void reply.status(outcome.error.status);
     return outcome.error;
   }`;
+}
+
+/**
+ * G52: con el error que exige la clave declarado (keel-core, idempotency-key.js), el lote sin la cabecera se rechaza en el
+ * BORDE, antes de leer nada: su handler ve un elemento, no el lote, y sin ella el lote se procesaba sin deduplicar.
+ */
+function missingKeyGuard(model, operation, imports) {
+  const error = keyRequiredError(model, operation);
+  if (!error?.exceptionClass) return '';
+  imports.push({ symbol: 'idempotencyKeyOf', from: BATCH_JOB_STEPS_TS }, { symbol: error.exceptionClass, from: classPath(DIRS.errors, error.exceptionClass) });
+  const message = tsString(error.when ?? `Falta la cabecera ${IDEMPOTENCY_HEADER}.`);
+  const args = error.dynamicStatus ? `${message}, ${error.http}` : message;
+  return `    if (idempotencyKeyOf(request) === null) throw new ${error.exceptionClass}(${args});
+`;
 }

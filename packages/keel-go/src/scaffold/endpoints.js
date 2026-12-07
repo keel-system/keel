@@ -37,7 +37,7 @@ import { callerResolution } from './use-cases.js';
 import { EXPECTED_VERSIONS, carriesExpectedVersions, endpointPrelude, returnsVersioned } from './conditional-writes.js';
 import { readScopeEndpointLines } from './read-scope.js';
 import { BATCH_ITEM_COMPONENT } from './batch.js';
-import { batchJobEndpoints, batchJobRouteRows, isKeyedBatch, keyedBatchSpecLiteral } from './batch-jobs.js';
+import { batchJobEndpoints, batchJobRouteRows, isKeyedBatch, keyedBatchSpecLiteral, missingKeyGuard } from './batch-jobs.js';
 import { batchSuccessStatus } from '@keel-system/keel-core/gen/batch';
 
 /** ¿Resuelve esta operación la identidad del llamante contra las credenciales del recurso (resolvedBy)? */
@@ -251,8 +251,10 @@ function renderKeyedBatchEndpoint(model, operation, plan) {
     `		return ${returning ? call : `nil, ${call}`}`,
     '	}'
   ].join('\n');
+  const guard = missingKeyGuard(model, operation);
   const lines = [
     '	// Lote con clave (DSL 2.30, D15): la repetición responde lo guardado en su trabajo.',
+    ...(guard ? [guard.replace(/\n$/, '')] : []),
     '	body, envelope, err := readBatchBody(r)',
     '	if err != nil {',
     '		return err',

@@ -26,6 +26,7 @@ import { finderCall } from './finders.js';
 import { usesLikePattern, LIKE_PATTERN_TS } from './persistence-entities.js';
 import { refTargetsOf, listedIdsNote } from '@keel-system/keel-core/gen/ref-targets';
 import { outboundBoundaryNote } from '@keel-system/keel-core/gen/outbound-boundary';
+import { missingKeyNote } from '@keel-system/keel-core/gen/idempotency-key';
 import { callOutcomeNote } from '@keel-system/keel-core/gen/call-outcome';
 import { inverseCollectionsNote } from '@keel-system/keel-core/gen/inverse-collections';
 import { resolverPath } from './ref-resolvers.js';
@@ -944,7 +945,7 @@ function idempotencyNotes(model, operation) {
       ? 'La clave es CommandSignature.of(command), que también es la firma: NO hay cabecera ni IdempotencyContext, y por tanto tampoco caso «sin clave» — siempre se deduplica.'
       : idempotency.keySource === 'payload-field'
         ? `La clave es el campo ${idempotency.keyField} del comando; la firma, CommandSignature.of(command). No hay cabecera.`
-        : 'La clave es IdempotencyContext.get() (application/support): null = el cliente no mandó la cabecera, y entonces se ejecuta SIN deduplicar (no se rechaza). La firma es CommandSignature.of(command).';
+        : `La clave es IdempotencyContext.get() (application/support): null ${missingKeyNote(model, operation, (error) => `throw new ${error.exceptionClass}(...)`).replace(/^vacío /, '')}. La firma es CommandSignature.of(command).`;
   return [
     `Idempotencia: keySource=${idempotency.keySource}, ttlSeconds=${ttl}. El puerto IdempotencyStore (inyectado), su adaptador, ` +
       'la tabla idempotency_record y CommandSignature ya están generados: NO escribas otro registro, otra tabla ni otra firma, y ' +
