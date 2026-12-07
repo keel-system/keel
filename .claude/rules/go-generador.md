@@ -206,3 +206,16 @@ almacén (las filas sembradas una vez por el adaptador emitido) y los SO-* en `i
 segundo binario sin base, porque `pageableParam` no se exporta. El sujeto solo ejecuta `^TestSearch_`, y en doc-check no lleva
 las sondas de los lotes de product-catalog (van por el `http.Handler` sin token). La sonda de finders de 2.22 se salta los
 criterios de 2.32.
+
+## El reloj y el refresco (G58 y G59, corrida de control room-bookings-go, 2026-12-07)
+
+**El reloj llega a TODOS los handlers** cuando el proyecto lo tiene (`usesDeadlines`), como los parámetros de despliegue
+(`src/scaffold/use-cases.js`). En los otros tres el agente se inyecta `Clock`/`TimeProvider` por su contenedor; en Go no
+puede, porque el cableado de `use_cases.go` es de build, y escribía `time.Now()` en las reglas que comparan con «el instante de
+la petición». Lo mide `test/handler-clock.test.js`. Sin plazos no hay reloj en ninguno de los cuatro.
+
+**`build/keel-refresh/` lleva su propio `go.mod`** (`REFRESH_FENCE` de `src/scaffold/index.js`, por el `refreshFence` neutral
+de `materializeProject`): la versión nueva de un handler en conflicto es un `.go` dentro del módulo, y `go build ./...` la
+compilaba como un paquete más. Con el `go.mod` es otro módulo y `./...` lo salta (medido con Go). Lo mide
+`test/generated-propagation.test.js`.
+

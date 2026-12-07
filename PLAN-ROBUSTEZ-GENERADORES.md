@@ -558,16 +558,19 @@ arrancó desde un `build` limpio. El agente de código paró en la fase 1 con tr
   413 el lote que exige la clave en su borde, que responde el error de la clave antes de leer el cuerpo: `go test` en
   rojo. `api-cases.js` lo excluye (`edgeRequiresKey`); el sujeto `catalog-key-required` pone el lote primero, como
   room-bookings, y lo mide `keel-core/test/key-required-api-cases.test.js`, falsado.
-- **G58** (pendiente, no bloquea): el reloj inyectable solo llega a las operaciones que salen de un estado con plazo.
+- **G58** (hecho, 2026-12-07): el reloj inyectable solo llegaba a las operaciones que salen de un estado con plazo.
   `createBooking`/`changeBooking` comparan con «el instante de la petición» (`BOOKING_IN_PAST`, `BOOKING_TOO_FAR_AHEAD`)
-  y `retireRoom` también lo usa, así que el agente escribe `time.Now()`. Se deja para después de la corrida: cambiar
-  la firma de esos handlers chocaría con el código que el agente ya escribió.
+  y `retireRoom` y el barrido también lo usan, así que el agente escribía `time.Now()`. Es solo de keel-go: los agentes
+  de los otros tres se inyectaron el reloj por su contenedor, y en Go el cableado de `use_cases.go` es de build. Ahora,
+  con reloj en el proyecto, lo reciben todos los handlers, como los parámetros; `test/handler-clock.test.js`, falsado.
 
-- **G59** (pendiente): `build --refresh` deja las versiones nuevas de los conflictos (`.go`) en `build/keel-refresh/`,
-  DENTRO del módulo de Go: `go build ./...` y `score-scenarios.sh` fallaban mientras existían, y el orquestador las sacó
-  del módulo a mano. El directorio es neutral (`gen/evolution.js`); solo Go compila todo directorio del módulo.
+- **G59** (hecho, 2026-12-07): `build --refresh` dejaba las versiones nuevas de los conflictos (`.go`) en
+  `build/keel-refresh/`, DENTRO del módulo de Go: `go build ./...` y `score-scenarios.sh` fallaban mientras existían, y el
+  orquestador las sacó del módulo a mano. Ahora el directorio lleva su propio `go.mod` (`refreshFence` neutral de
+  `materializeProject`, `REFRESH_FENCE` de keel-go) y es otro módulo; medido con Go real y en
+  `test/generated-propagation.test.js`, falsado.
 
 Con el refresh (v0.3.1) la corrida terminó **28/28**, huella 19, 0 sellados cambiados y `audit` 0 sin declarar
 (`docs/corridas/2026-12-07-room-bookings-go.md`). G47, G48, G53 y los demás arreglos del inc. 7 no volvieron a salir.
 
-**Para retomar:** G58 y G59; después, los designGaps del DSL.
+**Para retomar:** los huecos del inc. 7 (G45 a G59) están arreglados. Siguiente: los designGaps del DSL.

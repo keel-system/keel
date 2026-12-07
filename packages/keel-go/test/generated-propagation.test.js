@@ -153,6 +153,35 @@ test('un conflicto no se toca, y su versión nueva cae fuera de src/', async () 
   assert.notEqual(fs.readFileSync(copia, 'utf8'), 'lo que escribió el agente');
 });
 
+// G59 (corrida room-bookings-go, 2026-12-07): la versión nueva de un handler en conflicto es un `.go` DENTRO del módulo, y
+// `go build ./...` la compilaba como un paquete más. Con su propio go.mod, build/keel-refresh/ es otro módulo y `./...` lo salta.
+test('la versión nueva de un .go en conflicto queda fuera del módulo del proyecto (G59)', async () => {
+  const workspace = withFixture();
+  await runBuild(workspace);
+  const project = projectOf(workspace);
+  const handler = Object.keys(readManifest(workspace).files).find((relative) => relative.endsWith('_handler.go'));
+  assert.ok(handler, 'product-catalog no tiene ningún handler');
+  fs.writeFileSync(path.join(project, handler), 'package application // lo que escribió el agente\n');
+  const manifest = readManifest(workspace);
+  manifest.files[handler] = digestOf({ content: 'lo que build escribió ANTES' });
+  saveManifest(workspace, manifest);
+
+  await runBuild(workspace, { refresh: true });
+
+  const refresh = path.join(project, 'build', 'keel-refresh');
+  assert.ok(fs.existsSync(path.join(refresh, handler)), 'no se dejó la versión nueva del handler');
+  const fence = path.join(refresh, 'go.mod');
+  assert.ok(fs.existsSync(fence), 'build/keel-refresh/ sin go.mod: go build ./... compilaría la versión nueva');
+  assert.match(fs.readFileSync(fence, 'utf8'), /^module keelrefresh$/m);
+});
+
+test('sin conflictos, build/keel-refresh/ no gana un go.mod', async () => {
+  const workspace = withFixture();
+  await runBuild(workspace);
+  await runBuild(workspace, { refresh: true });
+  assert.ok(!fs.existsSync(path.join(projectOf(workspace), 'build', 'keel-refresh', 'go.mod')));
+});
+
 test('un proyecto anterior al mecanismo adopta solo lo que difiere, y no se refresca', async () => {
   const workspace = withFixture();
   await runBuild(workspace);

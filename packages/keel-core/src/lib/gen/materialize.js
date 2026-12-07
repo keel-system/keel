@@ -21,7 +21,8 @@ const posixOf = (entry) => entry.path.split(/[\\/]/).join('/');
  *   - `check`: no escribe nada.
  * `generator` es la firma que queda en el manifiesto (`keel-spring@0.1.6`). `views` son las
  * vistas por ruta del generador (`viewOf` de write.js): toda huella de esas rutas, la
- * registrada incluida, se calcula sobre su vista.
+ * registrada incluida, se calcula sobre su vista. `refreshFence` son los archivos que el generador deja en REFRESH_DIR
+ * junto a las versiones nuevas de los conflictos para que su herramienta no las compile (en keel-go, un `go.mod`: G59).
  */
 export function materializeProject({
   files,
@@ -32,7 +33,8 @@ export function materializeProject({
   prune = false,
   readiness = null,
   acceptedUnready = false,
-  views = null
+  views = null,
+  refreshFence = []
 }) {
   // Clasificar ANTES de escribir: es lo que separa «este archivo es mío y me he
   // quedado atrás» de «este lo escribió el agente». Con el booleano `force` a solas
@@ -79,7 +81,7 @@ export function materializeProject({
   const enConflicto = new Set([...buckets.conflictos, ...Object.keys(previous?.pendingMerge ?? {})]);
   if (mode === 'refresh' && enConflicto.size > 0) {
     writeProjectFiles(
-      files.filter((entry) => enConflicto.has(posixOf(entry))),
+      [...files.filter((entry) => enConflicto.has(posixOf(entry))), ...refreshFence],
       path.join(projectDir, REFRESH_DIR),
       { force: true }
     );

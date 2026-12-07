@@ -35,7 +35,7 @@ import { cacheDependencies, cacheDependencyRows, settlementWiring } from './cach
 import { storageDependencies, storageDependencyRows } from './storage.js';
 import { responseNeedsStorage } from './mappers.js';
 import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
-import { CLOCK, DEADLINES, deadlinesType, lateOperations, usesDeadlines } from './timer.js';
+import { CLOCK, DEADLINES, deadlinesType, usesDeadlines } from './timer.js';
 import { usesBatch } from './batch.js';
 import { BATCH_JOBS, BATCH_JOBS_ACCESSOR, batchJobDependencyRows, usesBatchJobs } from './batch-jobs.js';
 import { SCHEDULE_TRIGGER, usesManualTriggers } from './schedule-trigger.js';
@@ -135,9 +135,12 @@ export function handlerDependencies(model, operation) {
   // Los plazos de negocio (DSL 2.26): quien saca la entidad de un estado con plazo hacia otro destino le da al dominio la
   // hora del reloj inyectable y la duración vigente de los plazos, con las que transitionAt hace el rechazo tardío. Sin
   // ellos delante, el camino de menor resistencia es time.Now(), que no deja probar el segundo exacto.
-  if (usesDependencies(model) && lateOperations(model).includes(operation)) {
+  // G58 (corrida room-bookings-go, 2026-12-07): con reloj, lo reciben TODOS los handlers, como los parámetros. Una regla que
+  // compara con «el instante de la petición» (BOOKING_IN_PAST) solo la dice la prosa, y en Go el agente no puede añadir una
+  // dependencia: el cableado de use_cases.go es de build. Los otros tres generadores la inyectan por su contenedor.
+  if (usesDependencies(model) && usesDeadlines(model)) {
     deps.push(
-      { name: CLOCK.param, type: CLOCK.type, doc: `${CLOCK.param} es el reloj inyectable: la hora que se le da al dominio en una transición que sale de un estado con plazo.`, arg: CLOCK.param },
+      { name: CLOCK.param, type: CLOCK.type, doc: `${CLOCK.param} es el reloj inyectable: la hora de la petición, la que compara una regla con «ahora» y la que recibe una transición que sale de un estado con plazo. Nunca time.Now().`, arg: CLOCK.param },
       { name: DEADLINES.param, type: `domain.${deadlinesType(model)}`, doc: `${DEADLINES.param} es la duración vigente de cada plazo de negocio (lifecycle.deadlines).`, arg: `deps.${DEADLINES.field}` }
     );
   }
@@ -501,7 +504,7 @@ ${alignRows([
     : []),
   ...(usesDeadlines(model)
     ? [
-        { text: `	// ${CLOCK.field} es el reloj inyectable que reciben las transiciones que salen de un estado con plazo; nil, time.Now.` },
+        { text: `	// ${CLOCK.field} es el reloj inyectable que reciben todos los handlers: la hora de la petición; nil, time.Now.` },
         { indent: '	', cells: [CLOCK.field, CLOCK.type] },
         { text: `	// ${DEADLINES.field} es la duración vigente de cada plazo de negocio (lifecycle.deadlines).` },
         { indent: '	', cells: [DEADLINES.field, `domain.${deadlinesType(model)}`] }
@@ -517,7 +520,7 @@ ${alignRows([
 }
 `
     : '';
-  const clocked = persistent && lateOperations(model).length > 0;
+  const clocked = persistent && usesDeadlines(model);
   const prelude = persistent
     ? `	var tx Transactor = noTransaction{}
 	if deps.Transactor != nil {
