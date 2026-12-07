@@ -4,6 +4,8 @@
 // adaptador <E>RepositoryImpl con el mapeo domain↔JPA inline (toDomain/toJpa),
 // derivado campo a campo de los mismos miembros que usan dominio y Jpa.
 
+import { childPages } from '@keel-system/keel-core/gen/child-pages';
+const lowerFirst = (name) => name.charAt(0).toLowerCase() + name.slice(1);
 import { loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
 import { javaFile, javaPath, subPackage } from './render.js';
 import { domainMembers, domainSubPackage, domainTypeImport, capitalize } from './entities.js';
@@ -430,6 +432,16 @@ export function renderPort(model, entity, paginated, batchLookup) {
      */
     Optional<${entity.name}> ${unique.name}(${unique.signature});`);
   }
+  for (const page of childPages(model, entity.name)) {
+    imports.add('org.springframework.data.domain.Page');
+    imports.add('org.springframework.data.domain.Pageable');
+    imports.add(`${model.service.basePackage}.domain.entity.${page.owner.child.name}`);
+    methods.push(`    /**
+     * La página de los ${page.owner.child.name} de un ${entity.name} (${page.operations.join(', ')}): con el orden del Pageable
+     * —el del diseño si el cliente no pide otro— y el desempate por id, y el total de las suyas. G60.
+     */
+    Page<${page.owner.child.name}> ${page.method}(${entity.idField?.javaType ?? 'UUID'} ${lowerFirst(entity.name)}Id, Pageable pageable);`);
+  }
   for (const child of childDeadlineFinders(model, entity)) {
     imports.add('java.util.Optional');
     methods.push(`    /**
@@ -743,6 +755,36 @@ function renderAdapter(model, entity, paginated, batchLookup, listed = paginated
         return ${jpaField}.${lifecycle.liveFinder(entity, unique.store.name)}(${unique.store.args}).map(this::toDomain);
     }`);
   }
+  for (const page of childPages(model, entity.name)) {
+    const child = page.owner.child.name;
+    const rootId = `${lowerFirst(entity.name)}Id`;
+    for (const name of ['org.springframework.data.domain.Page', 'org.springframework.data.domain.PageImpl', 'org.springframework.data.domain.Pageable', 'org.springframework.data.domain.Sort', 'jakarta.persistence.criteria.CriteriaBuilder', 'jakarta.persistence.criteria.CriteriaQuery', 'jakarta.persistence.criteria.Join', 'jakarta.persistence.criteria.Root', 'java.util.List', `${model.service.basePackage}.domain.entity.${child}`, `${model.service.basePackage}.infrastructure.persistence.entities.${child}Jpa`]) imports.add(name);
+    methods.push(`    /**
+     * G60: la página de los ${child} de un ${entity.name}, con la Criteria API desde la raíz (la relación es unidireccional:
+     * la hija no sabe de su raíz). El orden se aplica sobre la HIJA, el del Pageable más el desempate por id, y el total es
+     * una consulta aparte que cuenta solo las suyas.
+     */
+    @Override
+    public Page<${child}> ${page.method}(${entity.idField?.javaType ?? 'UUID'} ${rootId}, Pageable pageable) {
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<${child}Jpa> query = cb.createQuery(${child}Jpa.class);
+        Root<${entity.name}Jpa> root = query.from(${entity.name}Jpa.class);
+        Join<${entity.name}Jpa, ${child}Jpa> child = root.join("${page.owner.relation.name}");
+        Sort sort = pageable.getSort().getOrderFor("id") == null ? pageable.getSort().and(Sort.by("id")) : pageable.getSort();
+        query.select(child)
+                .where(cb.equal(root.get("${entity.idField?.name ?? 'id'}"), ${rootId}))
+                .orderBy(sort.stream().map(order -> order.isAscending() ? cb.asc(child.get(order.getProperty())) : cb.desc(child.get(order.getProperty()))).toList());
+        List<${child}Jpa> rows = entityManager.createQuery(query)
+                .setFirstResult((int) pageable.getOffset())
+                .setMaxResults(pageable.getPageSize())
+                .getResultList();
+        CriteriaQuery<Long> count = cb.createQuery(Long.class);
+        Root<${entity.name}Jpa> countRoot = count.from(${entity.name}Jpa.class);
+        count.select(cb.count(countRoot.join("${page.owner.relation.name}")))
+                .where(cb.equal(countRoot.get("${entity.idField?.name ?? 'id'}"), ${rootId}));
+        return new PageImpl<>(rows.stream().map(this::toDomain).toList(), pageable, entityManager.createQuery(count).getSingleResult());
+    }`);
+  }
   for (const child of childDeadlineFinders(model, entity)) {
     imports.add('java.util.Optional');
     methods.push(`    @Override
@@ -1007,7 +1049,7 @@ ${history.historyRecordLine(model, entity, 'deleted', id.name, imports, '       
     ctorAssigns.push(...arming.assigns);
   }
   // El EntityManager: lo usan la versión forzada de la escritura condicional y el relevo de un índice condicionado de una hija.
-  if (versioned || childReliefs(model, entity).length > 0) {
+  if (versioned || childReliefs(model, entity).length > 0 || childPages(model, entity.name).length > 0) {
     imports.add('jakarta.persistence.EntityManager');
     fields.push('    private final EntityManager entityManager;');
     ctorParams.push('EntityManager entityManager');

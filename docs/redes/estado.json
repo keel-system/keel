@@ -5,7 +5,7 @@
     "date": "2026-12-07"
   },
   "keel-go:go-check --fixtures": {
-    "commit": "a8b7e9d091eba377f476ea43f61ac912a291172a",
+    "commit": "6f7e22ad0d9f08c4288446372595d83e3cf080f0",
     "dirty": true,
     "date": "2026-12-07"
   },
@@ -15,8 +15,8 @@
     "date": "2026-12-06"
   },
   "keel-spring:compile-check --subjects": {
-    "commit": "89209883f298946b3f2000715da18e8c33674317",
+    "commit": "6f7e22ad0d9f08c4288446372595d83e3cf080f0",
     "dirty": true,
-    "date": "2026-12-06"
+    "date": "2026-12-07"
   }
 }

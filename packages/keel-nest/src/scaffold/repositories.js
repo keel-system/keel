@@ -14,6 +14,7 @@
 //     guardar el grafo; cero filas es otra escritura que ganó (o un borrado), y sale como conflicto;
 //   · la AUDITORÍA: `created_*`/`updated_*` los estampa el adaptador, como el listener de Spring Data.
 
+import { childPages } from '@keel-system/keel-core/gen/child-pages';
 import { persistedMembers, collectInternalEntities, orderingFieldOf, orderingTieBreakerOf, partialUniqueIndexes, storedWhenValue, LOCK_VERSION, keyShadow, naturalKeyBatchReason, uniqueFields, internalUniqueKeys, childReliefs, childReliefNote, backReferenceTo } from '@keel-system/keel-core/gen';
 import { pluralize } from '@keel-system/keel-core/gen/naming';
 import { idBatchReason, listedIdQueries } from '@keel-system/keel-core/gen/ref-targets';
@@ -396,6 +397,17 @@ function renderPort(model, entity) {
 ` + `  abstract ${unique.name}(${unique.params.map((p) => `${p.name}: ${p.type}`).join(', ')}): Promise<${entity.name} | null>;`
     );
   }
+  for (const page of childPages(model, entity.name)) {
+    const child = page.owner.child.name;
+    imports.push({ symbol: 'Page', from: PAGE_TS, type: true }, { symbol: 'Pageable', from: PAGE_TS, type: true }, { symbol: child, from: classPath(DIRS.entities, child), type: true });
+    methods.push(
+      `  /**
+   * La página de los ${child} de un ${entity.name} (${page.operations.join(', ')}): con el orden del Pageable —el del diseño si
+   * el cliente no pide otro— y el desempate por id, y el total de las suyas. G60.
+   */
+` + `  abstract ${page.method}(${decapitalize(entity.name)}Id: string, pageable: Pageable): Promise<Page<${child}>>;`
+    );
+  }
   for (const child of childDeadlineFinders(model, entity)) {
     methods.push(
       `  /**
@@ -568,6 +580,35 @@ function renderAdapter(model, entity) {
     methods.push(`  async ${occupant.name}(${occupant.params.map((p) => `${p.name}: ${p.type}`).join(', ')}): Promise<${entity.name} | null> {
     const found = await this.manager.findOne(${ormClass(entity.name)}, ${liveOptions(`{ ${where.join(', ')} }`)});
     return found == null ? null : toDomain${entity.name}(found);
+  }`);
+  }
+
+  for (const page of childPages(model, entity.name)) {
+    const child = page.owner.child.name;
+    const childOrm = ormClass(child);
+    const fk = fkProperty(backReferenceTo(model, child, entity.name) ?? `${decapitalize(entity.name)}Owner`);
+    const rootId = `${decapitalize(entity.name)}Id`;
+    const idName = page.owner.child.idField?.name ?? 'id';
+    imports.push(
+      { symbol: childOrm, from: ormPath(child) },
+      { symbol: 'Page', from: PAGE_TS, type: true },
+      { symbol: 'Pageable', from: PAGE_TS, type: true },
+      { symbol: 'pageOf', from: PAGE_TS },
+      { symbol: 'FindOptionsOrder', from: 'typeorm', type: true },
+      { symbol: child, from: classPath(DIRS.entities, child), type: true }
+    );
+    // G60: la página de las hijas en SU tabla, por la clave foránea de su raíz; el orden del Pageable más el desempate por id.
+    methods.push(`  async ${page.method}(${rootId}: string, pageable: Pageable): Promise<Page<${child}>> {
+    const order: Record<string, 'ASC' | 'DESC'> = {};
+    for (const { property, direction } of pageable.sort) order[property] ??= direction === 'desc' ? 'DESC' : 'ASC';
+    order[${tsString(idName)}] ??= 'ASC';
+    const [rows, total] = await this.manager.findAndCount(${childOrm}, {
+      where: { ${fk}: ${rootId} },
+      order: order as FindOptionsOrder<${childOrm}>,
+      skip: pageable.page * pageable.size,
+      take: pageable.size
+    });
+    return pageOf(rows.map(toDomain${child}), pageable, total);
   }`);
   }
 

@@ -11,6 +11,7 @@
 // ninguna. Aquí el agregado ES el documento: se escribe entero de una vez, la
 // versión viaja dentro y no hay sesión, ni entidades gestionadas, ni orphanRemoval.
 
+import { childPageDocument, childPages } from '@keel-system/keel-core/gen/child-pages';
 import { loadExpectingAdapter, loadsExpecting } from './conditional-writes.js';
 import { javaFile, javaPath, subPackage } from './render.js';
 import * as history from './history.js';
@@ -203,6 +204,38 @@ function renderAdapter(model, entity, paginated, batchLookup, listed = paginated
     methods.push(`    @Override
     public Optional<${entity.name}> ${unique.name}(${unique.signature}) {
         return ${repoField}.${lifecycle.liveFinder(entity, unique.store.name)}(${unique.store.args}).map(this::toDomain);
+    }`);
+  }
+  for (const page of childPages(model, entity.name)) {
+    const child = page.owner.child.name;
+    const rootId = `${entity.name.charAt(0).toLowerCase()}${entity.name.slice(1)}Id`;
+    const { array, sortPaths } = childPageDocument(model, page);
+    for (const name of ['java.util.List', 'java.util.Map', 'org.bson.Document', 'org.springframework.data.domain.Page', 'org.springframework.data.domain.PageImpl', 'org.springframework.data.domain.Pageable', 'org.springframework.data.domain.Sort', 'org.springframework.data.mongodb.core.aggregation.Aggregation', 'org.springframework.data.mongodb.core.query.Criteria', `${model.service.basePackage}.domain.entity.${child}`]) imports.add(name);
+    const paths = sortPaths.map(([property, path]) => `Map.entry(${JSON.stringify(property)}, ${JSON.stringify(path)})`).join(', ');
+    methods.push(`    /**
+     * G60: la página de los ${child} de un ${entity.name}. Las hijas van dentro del documento de la raíz, así que es una
+     * agregación —la raíz, sus hijas desplegadas, el orden del Pageable más el desempate por id, salto y límite— y el total,
+     * otra que cuenta solo las suyas. Las propiedades se traducen a su ruta en el documento (keel-core, sortablePaths).
+     */
+    @Override
+    public Page<${child}> ${page.method}(${entity.idField?.javaType ?? 'UUID'} ${rootId}, Pageable pageable) {
+        Map<String, String> paths = Map.ofEntries(${paths});
+        Sort requested = pageable.getSort().getOrderFor("id") == null ? pageable.getSort().and(Sort.by("id")) : pageable.getSort();
+        Sort sort = Sort.by(requested.stream().map(order -> new Sort.Order(order.getDirection(), paths.getOrDefault(order.getProperty(), order.getProperty()))).toList());
+        Criteria ofRoot = Criteria.where("_id").is(${rootId});
+        List<${child}Document> rows = mongoTemplate.aggregate(Aggregation.newAggregation(
+                Aggregation.match(ofRoot),
+                Aggregation.unwind("${array}"),
+                Aggregation.replaceRoot("${array}"),
+                Aggregation.sort(sort),
+                Aggregation.skip(pageable.getOffset()),
+                Aggregation.limit(pageable.getPageSize())), ${entity.name}Document.class, ${child}Document.class).getMappedResults();
+        Document counted = mongoTemplate.aggregate(Aggregation.newAggregation(
+                Aggregation.match(ofRoot),
+                Aggregation.unwind("${array}"),
+                Aggregation.count().as("total")), ${entity.name}Document.class, Document.class).getUniqueMappedResult();
+        long total = counted == null ? 0 : ((Number) counted.get("total")).longValue();
+        return new PageImpl<>(rows.stream().map(this::toDomain).toList(), pageable, total);
     }`);
   }
   for (const child of childDeadlineFinders(model, entity)) {
@@ -419,7 +452,7 @@ ${history.historyRecordLine(model, entity, 'deleted', id.name, imports, '       
   }
   // MongoTemplate solo donde hay reclamo o búsqueda: ni findAndModify, ni una consulta acotada por la marca de espera,
   // ni los filtros de un finder (DSL 2.22) se expresan con un repositorio derivado.
-  if (claimMethods.length > 0 || searchFinders.length > 0 || scopedReads.length > 0) {
+  if (claimMethods.length > 0 || searchFinders.length > 0 || scopedReads.length > 0 || childPages(model, entity.name).length > 0) {
     imports.add('org.springframework.data.mongodb.core.MongoTemplate');
     fields.push('    private final MongoTemplate mongoTemplate;');
     ctorParams.push('MongoTemplate mongoTemplate');

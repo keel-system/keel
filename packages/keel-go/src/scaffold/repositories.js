@@ -16,6 +16,7 @@
 //     por raíz: una página de veinte productos son tantas consultas como tablas tenga el agregado, no veinte veces más.
 //     Y siempre después de cerrar la consulta anterior: en una transacción la conexión es una sola.
 
+import { childPages } from '@keel-system/keel-core/gen/child-pages';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { isReplica } from './projections.js';
@@ -329,6 +330,12 @@ function portBody(model, entity) {
   }
   for (const finder of keyFinders(model, entity)) {
     method(`${finder.doc} found es false si no existe.`, `${finder.name}(ctx context.Context, ${finder.params.map((p) => `${localName(p.name)} ${p.type.replace(/^domain\./, '')}`).join(', ')}) (*${name}, bool, error)`);
+  }
+  for (const page of childPages(model, name)) {
+    method(
+      `la página de los ${page.owner.child.name} de un ${name} (${page.operations.join(', ')}): con el orden del Pageable —el del diseño si el cliente no pide otro— y el desempate por id, y el total de los suyos. G60.`,
+      `${page.method.charAt(0).toUpperCase()}${page.method.slice(1)}(ctx context.Context, ${name.charAt(0).toLowerCase()}${name.slice(1)}ID ${entity.idField?.goType ?? 'uuid.UUID'}, pageable Pageable) (Page[*${page.owner.child.name}], error)`
+    );
   }
   for (const child of childDeadlineFinders(model, entity)) {
     method(
@@ -873,6 +880,29 @@ ${batchLoad(model, batch.column, null, batch.plural, uses, batch.cast, alive)}
   // El mapa de orden lo usan el listado y los finders; el List, solo una raíz paginada.
   if (listsUnscoped(model, entity) || entityFinders(model, entity).length > 0) parts.push(sortableMap(model, entity));
   if (listsUnscoped(model, entity)) parts.push(listMethod(model, entity, root, type, alive ? liveCondition(model) : null));
+  // G60: la página de las hijas de una raíz, con el mapa de orden de la HIJA.
+  for (const page of childPages(model, name)) {
+    const child = page.owner.child;
+    const method = `${page.method.charAt(0).toUpperCase()}${page.method.slice(1)}`;
+    const rootId = `${lower(name)}ID`;
+    parts.push(sortableMap(model, child));
+    parts.push(`// ${method} implementa domain.${portName(entity)}.
+func (r *${type}) ${method}(ctx context.Context, ${rootId} ${entity.idField?.goType ?? 'uuid.UUID'}, pageable domain.Pageable) (domain.Page[*domain.${child.name}], error) {
+	order, err := orderBy(pageable.Sort, ${lower(child.name)}Sortable, ${goString(child.idField?.name ?? 'id')}, ${goString(sq(model, child.idField?.columns?.name ?? 'id'))})
+	if err != nil {
+		return domain.Page[*domain.${child.name}]{}, fmt.Errorf("${child.tableName}: %w", err)
+	}
+	q, err := r.tx.conn(ctx)
+	if err != nil {
+		return domain.Page[*domain.${child.name}]{}, err
+	}
+	found, total, err := page${child.name}(ctx, q, ${rootId}, order, pageable.Size, pageable.Offset())
+	if err != nil {
+		return domain.Page[*domain.${child.name}]{}, err
+	}
+	return domain.NewPage(found, pageable, total), nil
+}`);
+  }
   parts.push(...adapterFinderMethods(model, entity, { type, root, sortable: `${lower(name)}Sortable`, writeValue }));
   // La lectura acotada (DSL 2.27): las cargas y el predicado que los finders acotados suman a su consulta.
   parts.push(...readScopeRelationalMethods(model, entity, { type, root, writeValue }));
@@ -1073,6 +1103,36 @@ ${collectIds}	byParent := make(map[${table.parentIdType}][]*domain.${name}, len(
 	}
 	return byParent, nil
 }`);
+    // G60: la página de las hijas de UN padre, si alguna query la lista paginada (keel-core, child-pages.js).
+    const rootEntity = (model.entities ?? []).find((candidate) => candidate.name === table.entity.rootEntity);
+    if (rootEntity && childPages(model, rootEntity.name).some((page) => page.owner.child.name === name)) {
+      const parentArg = writeValue(rootEntity.idField, 'parent', false);
+      out.push(`// page${name} lee una página de las ${name} de un padre: el orden ya traducido por orderBy, con su desempate, y el
+// total de las suyas.
+func page${name}(ctx context.Context, q DBTX, parent ${table.parentIdType}, order string, limit int32, offset int64) ([]*domain.${name}, int64, error) {
+	var total int64
+	if err := q.QueryRowContext(ctx, ${goString(`SELECT count(*) FROM ${table.table} WHERE ${parentKey.column} = ${ph(model, 1)}`)}, ${parentArg}).Scan(&total); err != nil {
+		return nil, 0, translate(err)
+	}
+	rows, err := q.QueryContext(ctx, ${goString(`SELECT ${selected.join(', ')} FROM ${table.table} WHERE ${parentKey.column} = ${ph(model, 1)} ORDER BY `)}+order+${goString(` LIMIT ${ph(model, 2)} OFFSET ${ph(model, 3)}`)}, ${parentArg}, limit, offset)
+	if err != nil {
+		return nil, 0, translate(err)
+	}
+	var found []*domain.${name}
+	for rows.Next() {
+		_, state, err := scan${name}(rows)
+		if err != nil {
+			_ = rows.Close()
+			return nil, 0, err
+		}
+		found = append(found, domain.Rehydrate${name}(state))
+	}
+	if err := closeRows(rows); err != nil {
+		return nil, 0, err
+	}
+	return found, total, nil
+}`);
+    }
   }
 
   // Las listas de valores de esta tabla.

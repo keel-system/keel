@@ -13,6 +13,7 @@
 //     `declared`— y `updated_*` se estampa en cada escritura. Guardar es un `$set` del documento entero y no un
 //     reemplazo, para que lo que el dominio no lleva (la auditoría de política) no se pierda.
 
+import { childPageDocument, childPages } from '@keel-system/keel-core/gen/child-pages';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
 import { persistedMembers, collectInternalEntities, LOCK_VERSION, RANGE_OPERATORS, orderingFieldOf, orderingTieBreakerOf, claimsForEntity } from '@keel-system/keel-core/gen';
 import { documentShape, DOCUMENT_ID } from '@keel-system/keel-core/gen/document';
@@ -460,6 +461,52 @@ export function renderDocumentAdapter(model, entity) {
         var found = await Find(${live(keyFilter(model, entity, finder))}).FirstOrDefaultAsync(cancellationToken);
         return found is null ? null : ToDomain${entity.name}(found);
     }`);
+  }
+
+  for (const page of childPages(model, entity.name)) {
+    const child = page.owner.child.name;
+    const rootId = `${entity.name.charAt(0).toLowerCase()}${entity.name.slice(1)}Id`;
+    const { array, sortPaths } = childPageDocument(model, page);
+    usings.push(namespaceOf(model, 'entities'));
+    // G60: las hijas van dentro del documento de la raíz: una agregación (la raíz, sus hijas desplegadas, el orden traducido
+    // a su ruta en el documento más el desempate por id, salto y límite) y otra que cuenta solo las suyas.
+    methods.push(`    public async Task<Page<${child}>> ${csMember(page.method)}(${entity.idField?.csType ?? 'Guid'} ${rootId}, Pageable pageable, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pageable);
+        var paths = new Dictionary<string, string>(StringComparer.Ordinal) { ${sortPaths.map(([property, path]) => `[${csString(property)}] = ${csString(path)}`).join(', ')} };
+        var sort = new BsonDocument();
+        foreach (var order in pageable.Sort)
+        {
+            var path = paths.TryGetValue(order.Property, out var mapped) ? mapped : order.Property;
+            if (!sort.Contains(path))
+            {
+                sort.Add(path, order.Direction == ${namespaceOf(model, 'repositories')}.SortDirection.Desc ? -1 : 1);
+            }
+        }
+        if (!sort.Contains("_id"))
+        {
+            sort.Add("_id", 1);
+        }
+        BsonDocument[] ofRoot =
+        [
+            new BsonDocument("$match", new BsonDocument("_id", BsonValues.Of(${rootId}))),
+            new BsonDocument("$unwind", ${csString(`$${array}`)}),
+            new BsonDocument("$replaceRoot", new BsonDocument("newRoot", ${csString(`$${array}`)}))
+        ];
+        var offset = (long)pageable.Page * pageable.Size;
+        BsonDocument[] paged = [.. ofRoot, new BsonDocument("$sort", sort), new BsonDocument("$skip", offset), new BsonDocument("$limit", pageable.Size)];
+        BsonDocument[] counting = [.. ofRoot, new BsonDocument("$count", "total")];
+        var rows = await Aggregate(paged).ToListAsync(cancellationToken);
+        var counted = await Aggregate(counting).FirstOrDefaultAsync(cancellationToken);
+        var total = counted is null ? 0L : counted["total"].ToInt64();
+        return Page<${child}>.Of([.. rows.Select(ToDomain${child})], pageable, total);
+    }`);
+  }
+  if (childPages(model, entity.name).length > 0) {
+    methods.push(`    private IAsyncCursor<BsonDocument> Aggregate(BsonDocument[] pipeline) =>
+        transactions.Session is { } session
+            ? Collection.Aggregate<BsonDocument>(session, pipeline)
+            : Collection.Aggregate<BsonDocument>(pipeline);`);
   }
 
   for (const child of childDeadlineFinders(model, entity)) {

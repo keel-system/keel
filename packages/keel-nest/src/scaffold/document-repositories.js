@@ -15,6 +15,7 @@
 //     auditoría de Spring Data. Guardar es un `$set` del documento entero y no un reemplazo, para que
 //     lo que el dominio no lleva (la auditoría de política) no se pierda.
 
+import { childPageDocument, childPages } from '@keel-system/keel-core/gen/child-pages';
 import { persistedMembers, collectInternalEntities, LOCK_VERSION, orderingFieldOf, orderingTieBreakerOf } from '@keel-system/keel-core/gen';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
 import { documentShape, DOCUMENT_ID, storageOf } from '@keel-system/keel-core/gen/document';
@@ -492,6 +493,30 @@ export function renderDocumentAdapter(model, entity) {
     methods.push(`  async ${finder.name}(${finder.params.map((p) => `${p.name}: ${p.type}`).join(', ')}): Promise<${entity.name} | null> {
     const found = await this.collection.findOne(${filter}, { session: this.session });
     return found == null ? null : toDomain${entity.name}(found);
+  }`);
+  }
+
+  for (const page of childPages(model, entity.name)) {
+    const child = page.owner.child.name;
+    const rootId = `${entity.name.charAt(0).toLowerCase()}${entity.name.slice(1)}Id`;
+    const { array, sortPaths } = childPageDocument(model, page);
+    imports.push(
+      { symbol: 'Page', from: PAGE_TS, type: true },
+      { symbol: 'Pageable', from: PAGE_TS, type: true },
+      { symbol: 'pageOf', from: PAGE_TS },
+      { symbol: child, from: classPath(DIRS.entities, child), type: true }
+    );
+    // G60: las hijas van dentro del documento de la raíz: una agregación (la raíz, sus hijas desplegadas, el orden traducido
+    // a su ruta en el documento más el desempate por id, salto y límite) y otra que cuenta solo las suyas.
+    methods.push(`  async ${page.method}(${rootId}: string, pageable: Pageable): Promise<Page<${child}>> {
+    const paths: Readonly<Record<string, string>> = { ${sortPaths.map(([property, path]) => `${tsString(property)}: ${tsString(path)}`).join(', ')} };
+    const sort: Record<string, 1 | -1> = {};
+    for (const { property, direction } of pageable.sort) sort[paths[property] ?? property] ??= direction === 'desc' ? -1 : 1;
+    sort['_id'] ??= 1;
+    const ofRoot = [{ $match: { _id: toUuid(${rootId}) } }, { $unwind: ${tsString(`$${array}`)} }, { $replaceRoot: { newRoot: ${tsString(`$${array}`)} } }];
+    const rows = await this.collection.aggregate([...ofRoot, { $sort: sort }, { $skip: pageable.page * pageable.size }, { $limit: pageable.size }], { session: this.session }).toArray();
+    const [counted] = await this.collection.aggregate([...ofRoot, { $count: 'total' }], { session: this.session }).toArray();
+    return pageOf(rows.map(toDomain${child}), pageable, Number(counted?.total ?? 0));
   }`);
   }
 

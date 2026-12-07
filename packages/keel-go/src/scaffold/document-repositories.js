@@ -15,6 +15,7 @@
 //   · un listado ordena por la RUTA del documento (`sortablePaths` de keel-core: `location.label`, no la columna aplanada
 //     de la rama relacional), con el `_id` como desempate.
 
+import { childPageDocument, childPages } from '@keel-system/keel-core/gen/child-pages';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { DOCUMENT_ID, documentShape, sortablePaths } from '@keel-system/keel-core/gen/document';
@@ -453,6 +454,91 @@ func (r *${type}) ${goExported(inverse.finder)}(ctx context.Context, ${param} ${
     const encodes = pairs.some(([, value]) => value.includes('e.'));
     const prelude = encodes ? '\te := &encoder{}\n\tfilter := ' + filterLiteral(pairs) + '\n\tif e.err != nil {\n\t\treturn nil, false, e.err\n\t}\n' : '';
     one(finder.name, `${finder.name}(ctx context.Context, ${finder.params.map((p) => `${localName(p.name)} ${p.type}`).join(', ')})`, encodes ? 'filter' : filterLiteral(pairs), prelude);
+  }
+  // G60: la página de las hijas de una raíz. Van dentro del documento de la raíz: una agregación (la raíz, sus hijas
+  // desplegadas, el orden traducido a su ruta en el documento más el desempate por id, salto y límite) y otra que cuenta.
+  for (const page of childPages(model, name)) {
+    const child = page.owner.child.name;
+    const method = `${page.method.charAt(0).toUpperCase()}${page.method.slice(1)}`;
+    const rootId = `${name.charAt(0).toLowerCase()}${name.slice(1)}ID`;
+    const { array, sortPaths } = childPageDocument(model, page);
+    const empty = `domain.Page[*domain.${child}]{}`;
+    const paths = alignRows(sortPaths.map(([property, path]) => ({ indent: '\t\t', cells: [`${goString(property)}:`, `${goString(path)},`] })));
+    parts.push(`// ${method} implementa domain.${portName(entity)}.
+func (r *${type}) ${method}(ctx context.Context, ${rootId} uuid.UUID, pageable domain.Pageable) (domain.Page[*domain.${child}], error) {
+	paths := map[string]string{
+${paths.join('\n')}
+	}
+	var sort bson.D
+	seen := map[string]bool{}
+	for _, order := range pageable.Sort {
+		path, ok := paths[order.Property]
+		if !ok {
+			return ${empty}, fmt.Errorf("no existe la propiedad %q para ordenar ${child}", order.Property)
+		}
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		direction := 1
+		if order.Direction == domain.SortDesc {
+			direction = -1
+		}
+		sort = append(sort, bson.E{Key: path, Value: direction})
+	}
+	if !seen["_id"] {
+		sort = append(sort, bson.E{Key: "_id", Value: 1})
+	}
+	documents, err := r.tx.collection(${lower(name)}Collection)
+	if err != nil {
+		return ${empty}, err
+	}
+	ofRoot := func(stages ...bson.D) bson.A {
+		pipeline := bson.A{
+			bson.D{{Key: "$match", Value: bson.D{{Key: "_id", Value: uuidValue(${rootId})}}}},
+			bson.D{{Key: "$unwind", Value: ${goString(`$${array}`)}}},
+			bson.D{{Key: "$replaceRoot", Value: bson.D{{Key: "newRoot", Value: ${goString(`$${array}`)}}}}},
+		}
+		for _, stage := range stages {
+			pipeline = append(pipeline, stage)
+		}
+		return pipeline
+	}
+	cursor, err := documents.Aggregate(ctx, ofRoot(bson.D{{Key: "$sort", Value: sort}}, bson.D{{Key: "$skip", Value: int64(pageable.Offset())}}, bson.D{{Key: "$limit", Value: int64(pageable.Size)}}))
+	if err != nil {
+		return ${empty}, translate(err)
+	}
+	defer cursor.Close(ctx)
+	var found []*domain.${child}
+	for cursor.Next(ctx) {
+		decoded, err := decode${child}(cursor.Current)
+		if err != nil {
+			return ${empty}, err
+		}
+		found = append(found, decoded)
+	}
+	if err := cursor.Err(); err != nil {
+		return ${empty}, translate(err)
+	}
+	counted, err := documents.Aggregate(ctx, ofRoot(bson.D{{Key: "$count", Value: "total"}}))
+	if err != nil {
+		return ${empty}, translate(err)
+	}
+	defer counted.Close(ctx)
+	var total int64
+	if counted.Next(ctx) {
+		value := counted.Current.Lookup("total")
+		if n, ok := value.Int32OK(); ok {
+			total = int64(n)
+		} else if n, ok := value.Int64OK(); ok {
+			total = n
+		}
+	}
+	if err := counted.Err(); err != nil {
+		return ${empty}, translate(err)
+	}
+	return domain.NewPage(found, pageable, total), nil
+}`);
   }
   // La raíz que contiene una hija con plazo (G46): por la ruta del id de la hija dentro del documento de la raíz.
   for (const child of childDeadlineFinders(model, entity)) {

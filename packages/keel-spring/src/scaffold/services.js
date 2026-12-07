@@ -5,6 +5,7 @@
 // donde el agente implementa la lógica. Los handlers dependen del PUERTO de
 // dominio (domain/repository) y del mapper de aplicación, nunca del JPA.
 
+import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
 import { unsupportedContentTypeRaise } from './storage.js';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { adjustsInputScale } from '@keel-system/keel-core/gen/constraints';
@@ -959,6 +960,9 @@ function renderHandler(model, service, operation) {
   // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
   const outcome = callOutcomeNote(operation, (constant) => `CallOutcome.${constant.toUpperCase()}`);
   if (outcome) notes.push(outcome);
+  // G60: la página de las hijas de una raíz sale de su puerto.
+  const childPage = childPageOf(model, operation);
+  if (childPage) notes.push(childPageNote(childPage, decap(childPage.owner.root.name + "Repository") + "." + childPage.method + "(" + decap(childPage.owner.root.name) + "Id, pageable)"));
   // G53: el endpoint de un barrido sobre el cronómetro adelanta su tick; este handler solo lo ejecuta el cronómetro.
   const trigger = manualTriggerNote(model, operation.name);
   if (trigger) notes.push(trigger);

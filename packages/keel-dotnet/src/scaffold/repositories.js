@@ -12,6 +12,9 @@
 // el agregado es el valor ORIGINAL del token de concurrencia y la fila sube a la siguiente: EF escribe
 // `UPDATE … WHERE lock_version = @leída`, y cero filas es otra escritura que ganó (un 409).
 
+import { childPages } from '@keel-system/keel-core/gen/child-pages';
+import { backReferenceTo } from '@keel-system/keel-core/gen/relational';
+import { ownerProperty } from './persistence.js';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
 import { bridgeClass, messagingNamespace, usesBridge } from './messaging.js';
 import {
@@ -394,6 +397,18 @@ function renderPort(model, entity) {
       )}    Task<${entity.name}?> ${unique.name}(${signature(unique)}, CancellationToken cancellationToken = default);`
     );
   }
+  for (const page of childPages(model, entity.name)) {
+    usings.push(namespaceOf(model, 'entities'));
+    methods.push(
+      `${xmlDoc(
+        [
+          `La página de los ${page.owner.child.name} de un ${entity.name} (${page.operations.join(', ')}): con el orden del Pageable —el del`,
+          'diseño si el cliente no pide otro— y el desempate por id, y el total de las suyas. G60.'
+        ],
+        '    '
+      )}    Task<Page<${page.owner.child.name}>> ${csMember(page.method)}(${entity.idField?.csType ?? 'Guid'} ${entity.name.charAt(0).toLowerCase()}${entity.name.slice(1)}Id, Pageable pageable, CancellationToken cancellationToken = default);`
+    );
+  }
   for (const child of childDeadlineFinders(model, entity)) {
     methods.push(
       `${xmlDoc(
@@ -570,6 +585,53 @@ function renderAdapter(model, entity) {
     {
 ${locals.length > 0 ? `${locals.join('\n')}\n` : ''}        var found = await Graph().AsNoTracking().SingleOrDefaultAsync(r => ${conditions.join(' && ')}${alive}, cancellationToken);
         return found is null ? null : ToDomain(found);
+    }`);
+  }
+
+  for (const page of childPages(model, entity.name)) {
+    const child = page.owner.child;
+    const childRow = rowClass(child.name);
+    const back = backReferenceTo(model, child.name, entity.name);
+    const fk = back ? `${csMember(back)}Id` : ownerProperty(entity.name);
+    const rootId = `${entity.name.charAt(0).toLowerCase()}${entity.name.slice(1)}Id`;
+    const idProp = csMember(child.idField?.name ?? 'id');
+    const sortable = sortableProperties(model, child).map((name) => `            [${csString(name)}] = c => c.${csMember(name)},`).join('\n');
+    usings.push(namespaceOf(model, 'entities'), 'System.Linq.Expressions');
+    // G60: la página de las hijas en SU tabla, por la clave foránea de su raíz; el orden del Pageable más el desempate por id.
+    methods.push(`    public async Task<Page<${child.name}>> ${csMember(page.method)}(${entity.idField?.csType ?? 'Guid'} ${rootId}, Pageable pageable, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pageable);
+        var sortable = new Dictionary<string, Expression<Func<${childRow}, object?>>>(StringComparer.Ordinal)
+        {
+${sortable}
+        };
+        var query = db.Set<${childRow}>().AsNoTracking().Where(c => c.${fk} == ${rootId});
+        var total = await query.LongCountAsync(cancellationToken);
+        IOrderedQueryable<${childRow}>? ordered = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var order in pageable.Sort)
+        {
+            if (!sortable.TryGetValue(order.Property, out var key))
+            {
+                throw new InvalidOperationException($"No existe la propiedad '{order.Property}' para ordenar ${child.name}");
+            }
+            if (!seen.Add(order.Property))
+            {
+                continue;
+            }
+            var descending = order.Direction == SortDirection.Desc;
+            ordered = ordered is null
+                ? (descending ? query.OrderByDescending(key) : query.OrderBy(key))
+                : (descending ? ordered.ThenByDescending(key) : ordered.ThenBy(key));
+        }
+        if (!seen.Contains(${csString(child.idField?.name ?? 'id')}))
+        {
+            ordered = ordered is null ? query.OrderBy(c => c.${idProp}) : ordered.ThenBy(c => c.${idProp});
+        }
+        var offset = (int)Math.Min((long)pageable.Page * pageable.Size, int.MaxValue);
+        // Con el id siempre en el orden, ordered nunca queda nulo aquí.
+        var rows = await ordered!.Skip(offset).Take(pageable.Size).ToListAsync(cancellationToken);
+        return Page<${child.name}>.Of([.. rows.Select(ToDomain)], pageable, total);
     }`);
   }
 

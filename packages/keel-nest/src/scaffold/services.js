@@ -15,6 +15,7 @@
 // idempotencia, el correo, los clientes salientes) llega con su incremento: el handler de hoy solo
 // inyecta lo que existe.
 
+import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
 import { unsupportedContentTypeRaise } from './storage.js';
 import { adjustsInputScale } from '@keel-system/keel-core/gen/constraints';
 import { BATCH_ITEM_COMPONENT } from './batch.js';
@@ -652,6 +653,12 @@ function handlerNotes(model, operation) {
   // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
   const outcome = callOutcomeNote(operation, (constant) => `CallOutcome.${constant.toUpperCase()}`);
   if (outcome) notes.push(outcome);
+  // G60: la página de las hijas de una raíz sale de su puerto.
+  const childPage = childPageOf(model, operation);
+  if (childPage) {
+    const p = childPage;
+    notes.push(childPageNote(p, `await this.${(p.owner.root.name.charAt(0).toLowerCase() + p.owner.root.name.slice(1))}Repository.${p.method}(${(p.owner.root.name.charAt(0).toLowerCase() + p.owner.root.name.slice(1))}Id, pageable)`));
+  }
   // G53: el endpoint de un barrido sobre el cronómetro adelanta su tick; este handler solo lo ejecuta el cronómetro.
   const trigger = manualTriggerNote(model, operation.name);
   if (trigger) notes.push(trigger);

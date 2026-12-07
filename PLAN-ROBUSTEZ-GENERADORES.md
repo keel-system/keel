@@ -612,4 +612,12 @@ que dos corridas escribieron a mano.
   nota la nombra. Sujeto `mailer-service-client` (`keel-core/test/helpers/publisher-designs.js`), compilado por los cuatro;
   paridad en `keel-go/test/subscription-publishers-parity.test.js`, falsada.
 
-**Para retomar:** G60.
+- **G60** (hecho, alcance A, 2026-12-07): la página de las hijas de una raíz por su id, sin filtros. `gen/child-pages.js`
+  decide qué query la usa (paginada, salida una hija hoja, sin `filter` ni `search`) y el puerto de la raíz gana
+  `list<Relación>(<raíz>Id, pageable)` en los cuatro y en las dos ramas, con el orden del Pageable y el desempate por id.
+  Sujetos `mailer-child-page[-mongo]`, paridad en `keel-go/test/child-page-parity.test.js` (falsada) y el compilador real
+  de los cuatro. **Sin red en vivo**: las consultas (Criteria, TypeORM, EF, agregaciones de Mongo) no se ejecutan contra un
+  motor; es lo que falta para darlo por medido. Fuera: los filtros sobre una hija (B).
+
+**Para retomar:** la red en vivo de G60 (una sonda CL-* por generador en su db-check/doc-check o finder-check) y la
+corrida de control.
