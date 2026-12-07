@@ -15,6 +15,7 @@
 // (best-effort) y los listeners, que escribe el agente siguiendo la skill
 // keel-spring-<broker>.
 
+import { publisherResolutionNote } from '@keel-system/keel-core/gen/subscription-publishers';
 import { callsPaymentGateway } from '../lib/payments-model.js';
 import { commitsBeforeOutbound } from '@keel-system/keel-core/gen/outbound-boundary';
 import { javaFile, javaPath, subPackage } from './render.js';
@@ -693,6 +694,8 @@ function contractJavadoc(sub, model) {
 // natural, y un emisor registrado con otra credencial acababa en la cola de descartes (hallazgo 1 de
 // R9).
 function resolutionNote(identity) {
+  const publishers = publisherResolutionNote(identity);
+  if (publishers) return publishers;
   if (!identity.resolvedBy) {
     return ' Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.';
   }

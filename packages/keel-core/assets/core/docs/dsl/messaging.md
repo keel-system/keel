@@ -184,6 +184,17 @@ entidad existe y el campo es una lista). `keel validate` lo pregunta
 (`CHK-MSG-IDENTITY-RESOLVEDBY-UNDECIDED`) cuando HTTP resuelve 1:N y el broker no dice contra qué:
 sin decirlo, la misma aplicación sería una aplicación por una puerta y ninguna por la otra.
 
+**Contra los clientes máquina (`resolvesTo: serviceClient`, DSL 2.33).** Cuando por HTTP la identidad es
+el cliente máquina de la credencial (`callerIdentity.from.source: serviceClient`), el emisor se nombra con
+el nombre de un `security.serviceClients` y no hay recurso del dominio contra el que resolverlo.
+`identity.resolvesTo: serviceClient` lo declara: resuelve solo un cliente que tenga los scopes que exige
+la regla de acceso de la operación disparada (los mismos que podrían llamarla por HTTP; sin regla propia,
+los de `access.default`), y la operación recibe ese nombre. Build deriva la lista y la escribe en la nota
+del listener; decirla solo en `trustedPublishers` obligaba al agente a copiarla. Es excluyente con
+`resolvedBy`. `keel validate` avisa si HTTP identifica por el cliente máquina y la suscripción no lo
+declara (`CHK-MSG-IDENTITY-SERVICE-CLIENT-UNDECLARED`), y si ningún cliente tiene esos scopes
+(`CHK-MSG-IDENTITY-SERVICE-CLIENT-NONE`).
+
 Dos cosas más que declarar `identity` cierra:
 
 - **El dato de identidad está en un solo sitio.** `identity.field` no puede aparecer además

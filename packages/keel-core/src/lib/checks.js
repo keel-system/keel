@@ -943,6 +943,20 @@ export const CHECKS = {
     title: 'la identidad de una suscripción no dice contra qué se resuelve, y la de HTTP sí',
     closes: 'declarar identity.resolvedBy (el mismo Entidad.campo que callerIdentity si el emisor se nombra como la credencial), o aceptar la resolución 1:1'
   },
+  'CHK-MSG-IDENTITY-SERVICE-CLIENT-UNDECLARED': {
+    layer: 'messaging',
+    severity: 'warning',
+    nature: 'incoherence',
+    title: 'por HTTP la identidad es el cliente máquina y la suscripción no dice contra qué resuelve el nombre del emisor',
+    closes: 'declarar identity.resolvesTo: serviceClient'
+  },
+  'CHK-MSG-IDENTITY-SERVICE-CLIENT-NONE': {
+    layer: 'messaging',
+    severity: 'warning',
+    nature: 'incoherence',
+    title: 'identity.resolvesTo: serviceClient y ningún cliente máquina tiene los scopes de la operación',
+    closes: 'declarar el serviceClient que publica, o concederle el scope'
+  },
   'CHK-MSG-ACK-CODE-UNKNOWN': {
     layer: 'messaging',
     severity: 'error',

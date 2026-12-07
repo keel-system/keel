@@ -51,6 +51,13 @@ const MOTIVOS = {
  */
 const EXCEPCIONES = new Map([
   [
+    'messaging.subscriptions.*.identity.resolvesTo',
+    {
+      motivo: MOTIVOS.informativo,
+      porque: 'DSL 2.33: solo cambia la nota del listener (la lista de clientes que resuelven, de keel-core/gen/subscription-publishers.js); la compara keel-go/test/subscription-publishers-parity.test.js en los cuatro, sobre notification-mailer en memoria.'
+    }
+  ],
+  [
     'payments.reconciliation.unansweredAfterSeconds',
     { motivo: MOTIVOS.ramaHermana, porque: 'DSL 2.33: payment-checkout declara la rama hermana, `unansweredAfter`, con el umbral enlazado a un parámetro. Los segundos son lo que payment-checkout declaró hasta la 2.33, con el mismo emisor de payments.yaml; los mide en memoria el contraste de test/unanswered-parameter.test.js y el de keel-core/test/dsl-233.test.js.' }
   ],

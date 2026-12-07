@@ -1,4 +1,5 @@
 import { FRAMEWORK_ERRORS, overrideFor, conditionalUniquenessToken } from './framework-errors.js';
+import { admittedPublishers, requiredScopes } from './gen/subscription-publishers.js';
 import { obligationFor } from './obligations.js';
 import { checkFor } from './checks.js';
 import { FAILURE_REASONS, SAVED_CARD_FIELDS } from './payment-vocabulary.js';
@@ -3361,6 +3362,32 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
       // credencial» quedaba en una rule en prosa y el generador solo sabía decirle al agente
       // «resuélvelo» (hallazgo 1 de R9).
       checkResolvedBy(identity.resolvedBy, `${where}.identity.resolvedBy`);
+      // DSL 2.33 (designGap subscription-identity-resolution): por HTTP la identidad es el cliente máquina de la credencial y
+      // por el broker no se decía contra qué se resuelve el nombre que escribe el emisor. Los agentes copiaban a mano la
+      // lista de serviceClients de la prosa de trustedPublishers.
+      const httpIdentity = security?.authentication?.callerIdentity;
+      if (
+        httpIdentity?.from?.source === 'serviceClient' &&
+        !httpIdentity.from.resolvedBy &&
+        identity.field === httpIdentity.field &&
+        !identity.resolvedBy &&
+        !identity.resolvesTo
+      ) {
+        warn('CHK-MSG-IDENTITY-SERVICE-CLIENT-UNDECLARED',
+          `${where}.identity: por HTTP '${identity.field}' es el cliente máquina de la credencial, y por el broker no se dice ` +
+            'contra qué se resuelve el nombre del emisor — el generador lo resolvería contra la clave natural de un recurso que ' +
+            'no existe. Declara identity.resolvesTo: serviceClient (resuelve si es un serviceClient con los scopes de la operación)'
+        );
+      }
+      if (identity.resolvesTo === 'serviceClient') {
+        const admitted = admittedPublishers(layers, sub);
+        if (admitted.length === 0) {
+          warn('CHK-MSG-IDENTITY-SERVICE-CLIENT-NONE',
+            `${where}.identity.resolvesTo: ningún serviceClient tiene ${requiredScopes(security, sub.triggers).join(', ') || 'ningún scope'} ` +
+              `(lo que exige la regla de acceso de '${sub.triggers}'), así que ningún emisor resolvería — declara el cliente o concédele el scope`
+          );
+        }
+      }
       const httpResolvedBy = security?.authentication?.callerIdentity?.from?.resolvedBy;
       if (httpResolvedBy && !identity.resolvedBy && identity.field === security.authentication.callerIdentity.field) {
         warnIn(`${scopeOf(where)}.identity`, 'CHK-MSG-IDENTITY-RESOLVEDBY-UNDECIDED',

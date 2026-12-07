@@ -9,6 +9,7 @@
 // referencia es `keel-spring/src/lib/java-projection.js`. Los comentarios de abajo cuentan a
 // menudo cómo lo consume keel-spring, que es la implementación de referencia.
 
+import { admittedPublishers } from './subscription-publishers.js';
 import { emulationWarning, identityProvider } from './identity-providers.js';
 import { identityClaimDemands } from './identity-support.js';
 import { collectPayments } from './payments-model.js';
@@ -3108,7 +3109,8 @@ function collectSubscriptions(layers, services, domainTypes, inlineEnumName, war
       // si no llega hasta aquí no lo conoce nadie: ni el javadoc del listener, que es
       // donde el agente lee qué resolver, ni el arnés, que es quien tiene que poder
       // variarlo para escribir dos inquilinos distintos.
-      identity: def.identity ?? null,
+      // Con `resolvesTo: serviceClient` (DSL 2.33), los clientes máquina que resuelven, derivados de security.
+      identity: def.identity ? { ...def.identity, admittedPublishers: admittedPublishers(layers, def) } : null,
       identityDelivery: identityDelivery(name, def.identity, contract, external, warnings),
       envelopeRecord: contract.envelope === 'wrapped' ? `${pascalCase(name)}Envelope` : null,
       fields,

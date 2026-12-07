@@ -2663,6 +2663,42 @@ export const MUTATIONS = [
     },
     expect: ['CHK-MSG-IDENTITY-RESOLVEDBY-UNDECIDED']
   },
+  // DSL 2.33 (designGap subscription-identity-resolution): por HTTP la identidad es el cliente máquina, y por el broker hay
+  // que decir que el nombre del emisor se resuelve contra los serviceClients.
+  {
+    id: 'M-MSG-IDENTITY-SERVICE-CLIENT-UNDECLARED',
+    title: 'HTTP identifica por el cliente máquina y la suscripción no dice contra qué resuelve el emisor',
+    extends: 'm2m',
+    mutate: (d) => {
+      ops(d).noteEscalation.input.fields.requestedBy = { type: 'string' };
+      d.layers.messaging.subscriptions.TicketEscalated.identity = {
+        field: 'requestedBy',
+        from: { location: 'field', name: 'metadata.source' },
+        onUnresolved: 'deadLetter',
+        trustedPublishers: 'Solo publica el equipo de guardia, autenticado ante el broker.'
+      };
+    },
+    expect: ['CHK-MSG-IDENTITY-SERVICE-CLIENT-UNDECLARED']
+  },
+  {
+    id: 'M-MSG-IDENTITY-SERVICE-CLIENT-NONE',
+    title: 'resolvesTo: serviceClient y ningún cliente máquina tiene los scopes de la operación',
+    extends: 'm2m',
+    mutate: (d) => {
+      ops(d).noteEscalation.input.fields.requestedBy = { type: 'string' };
+      d.layers.messaging.subscriptions.TicketEscalated.identity = {
+        field: 'requestedBy',
+        from: { location: 'field', name: 'metadata.source' },
+        resolvesTo: 'serviceClient',
+        onUnresolved: 'deadLetter',
+        trustedPublishers: 'Solo publica el equipo de guardia, autenticado ante el broker.'
+      };
+      // La regla de la operación pide dos scopes, y cada uno lo tiene un cliente distinto: ninguno los tiene los dos.
+      d.layers.security.serviceClients['pager-bridge'] = { description: 'Puente del buscapersonas.', scopes: ['ticket:write'] };
+      d.layers.security.access.rules.noteEscalation = { level: 'required', roles: ['agent'], scopes: ['ticket:read', 'ticket:write'] };
+    },
+    expect: ['CHK-MSG-IDENTITY-SERVICE-CLIENT-NONE']
+  },
   {
     id: 'M-SEC-SERVICE-NO-SCOPES',
     title: 'una regla level: service sin scopes',

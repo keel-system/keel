@@ -24,6 +24,7 @@
 // Solo con persistencia RELACIONAL: el puente sale del adaptador de repositorio y el registro de procesados vive en la
 // base. La documental llega con el incremento 12.
 
+import { publisherResolutionNote } from '@keel-system/keel-core/gen/subscription-publishers';
 import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
 import { commitsBeforeOutbound } from '@keel-system/keel-core/gen/outbound-boundary';
 import { missingTargetRetryDestinations, subscriptionDestination, subscriptionGroupId, deadLetterDestination } from '@keel-system/keel-core/gen';
@@ -1134,7 +1135,8 @@ function contractDoc(model, sub) {
   }
   if (sub.identity) {
     lines.push(
-      `Identidad del emisor: resuelve ${sub.identity.field} desde ${sub.identity.from.location === 'header' ? `el header '${sub.identity.from.name}'` : `el campo '${sub.identity.from.name}' del mensaje`}, y pásala YA RESUELTA a la operación. No la leas del payload. Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.`
+      `Identidad del emisor: resuelve ${sub.identity.field} desde ${sub.identity.from.location === 'header' ? `el header '${sub.identity.from.name}'` : `el campo '${sub.identity.from.name}' del mensaje`}, y pásala YA RESUELTA a la operación. No la leas del payload.` +
+        (publisherResolutionNote(sub.identity) ?? ' Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.')
     );
     lines.push(
       sub.identity.onUnresolved === 'deadLetter'

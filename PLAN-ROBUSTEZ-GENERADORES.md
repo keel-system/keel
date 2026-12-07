@@ -583,5 +583,13 @@ Con el refresh (v0.3.1) la corrida terminó **28/28**, huella 19, 0 sellados cam
   sobre la heurística en los cuatro generadores (todos leen `missingTargetRetryDestinations`), con
   `CHK-MSG-RETRY-NOT-FOUND-UNDECIDED` (decisión sin tomar, solo donde cambia el código: retry, guarda y un 404 de la
   operación) y `CHK-MSG-RETRY-NOT-FOUND-UNUSABLE`. Las cuatro fixtures que lo disparaban declaran lo que ya hacía la
-  heurística (`true`): `corpus-snapshot` dio 0 diferencias. Falta que notifications (keel-registry) declare `false`.
-- `subscription-identity-resolution` y `templating-marker-grammar`: pendientes.
+  heurística (`true`): `corpus-snapshot` dio 0 diferencias. notifications (keel-registry, 0.4.1) declara `false`.
+- **`subscription-identity-resolution`** (hecho, 2026-12-07): por HTTP la identidad de notifications es el cliente máquina
+  (`callerIdentity.from.source: serviceClient`), y por el broker el emisor escribe su nombre en `metadata.source`; que
+  resuelve si es un `serviceClient` con el scope de la operación solo lo decía `trustedPublishers`, y la nota de build
+  decía «1:1 contra la clave natural» de un recurso que no existe. Los dos agentes copiaron la lista a mano. Ahora
+  `identity.resolvesTo: serviceClient` (DSL 2.33, aditivo, excluyente con `resolvedBy`): los admitidos los deriva
+  `gen/subscription-publishers.js` (los clientes con los scopes de la regla de la operación, o de `access.default`) y la
+  nota del listener de los cuatro los nombra. `CHK-MSG-IDENTITY-SERVICE-CLIENT-UNDECLARED` y `-NONE`; paridad en
+  `keel-go/test/subscription-publishers-parity.test.js`, falsada. notifications (keel-registry, 0.4.1) lo declara.
+- `templating-marker-grammar`: pendiente.
