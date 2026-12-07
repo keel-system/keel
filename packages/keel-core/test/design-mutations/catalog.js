@@ -3233,6 +3233,30 @@ export const MUTATIONS = [
     },
     expect: ['CHK-HTTP-IDEMPOTENCY-ON-GET']
   },
+  // G56: appliedOn solo vale en una llamada sin response cuyas activaciones degradan todas.
+  {
+    id: 'M-HTTP-APPLIED-ON-RESPONSE',
+    title: 'appliedOn en una llamada que declara response',
+    mutate: (d) => {
+      d.layers['http-clients'].clients.directory.calls.getProfile.appliedOn = [404];
+    },
+    expect: ['CHK-HTTP-APPLIED-ON-UNUSABLE']
+  },
+  {
+    id: 'M-HTTP-APPLIED-ON-NO-OUTCOME',
+    title: 'appliedOn en una llamada que ninguna activación degradada usa',
+    mutate: (d) => {
+      d.layers['http-clients'].clients.directory.calls.forgetProfile = {
+        contract: 'DELETE /profiles/{email} olvida el perfil; un 404 es que ya no estaba.',
+        method: 'DELETE',
+        path: '/profiles/{email}',
+        request: { pathParams: { email: { type: 'string', required: true } } },
+        timeoutMs: 2000,
+        appliedOn: [404]
+      };
+    },
+    expect: ['CHK-HTTP-APPLIED-ON-UNUSABLE']
+  },
   {
     id: 'M-HTTP-CLIENT-UNUSED',
     title: 'un cliente HTTP que ninguna dependencia usa',

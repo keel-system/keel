@@ -13,7 +13,7 @@
 // (api-key, bearer, basic, oauth2 client-credentials) se aplica en el bean
 // RestClient; las credenciales llegan por configuración, nunca del diseño.
 
-import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
+import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, appliedStatuses, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
 import { servesLastKnown } from '@keel-system/keel-core/gen/last-known';
 import { javaFile, javaPath, subPackage } from './render.js';
 import { domainTypeImport } from './entities.js';
@@ -686,9 +686,18 @@ ${callBody}
       failure.rejection && reportsOutcome(call)
         ? `return ${outcomeValue(call, 'rejected')};`
         : `${ret}${call.unavailableMethod}(${args});`;
+    // G56: los 4xx que el diseño da por aplicados (appliedOn) devuelven APPLIED antes del rechazo.
+    const applied =
+      failure.rejection && appliedStatuses(call).length > 0
+        ? `        // G56: el diseño declara que con este status lo pedido ya estaba hecho (appliedOn).
+        if (${appliedStatuses(call).map((status) => `throwable.getStatusCode().value() == ${status}`).join(' || ')}) {
+            return ${outcomeValue(call, 'applied')};
+        }
+`
+        : '';
     return `    /** ${failure.reason} */
     private ${call.resultType} ${call.fallbackMethod}(${[...params, `${failure.simple} throwable`].join(', ')}) {
-${rejection}        ${delegate}
+${applied}${rejection}        ${delegate}
     }`;
   });
 

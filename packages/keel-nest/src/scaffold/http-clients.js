@@ -12,7 +12,7 @@
 //
 // `src/infrastructure/http/` es la plataforma de ENTRADA (Fastify): lo saliente va a `infrastructure/clients`.
 
-import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
+import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, appliedStatuses, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
 import { LAST_KNOWN_MAX_ENTRIES, servesLastKnown } from '@keel-system/keel-core/gen/last-known';
 import { fallbackFailures, resiliencePolicy, RESILIENCE_DEFAULTS } from '@keel-system/keel-core/gen/outbound-resilience';
 import { DIRS, classPath, declType, fieldImports, fileName, tsModule, tsString, tsdoc } from './render.js';
@@ -471,7 +471,9 @@ ${once}`;
       // Solo lo que ha hecho el PROVEEDOR (${kinds.join(', ')}); lo demás se propaga.
       const failure = providerFailureOf(error, [${kinds.map(tsString).join(', ')}]);
       if (failure === null) throw error;
-      if (failure.kind === 'client-error') {
+      if (failure.kind === 'client-error') {${appliedStatuses(call).length > 0 ? `
+        // G56: el diseño declara que con este status lo pedido ya estaba hecho (appliedOn).
+        if (${appliedStatuses(call).map((status) => `failure.status === ${status}`).join(' || ')}) return ${outcomeValue(call, 'applied')};` : ''}
         // Si el rechazo tiene significado de negocio —un 404 es "no existe", un 409 un conflicto suyo—, la
         // traducción va en ${call.name}Once, mirando failure.status antes de que llegue aquí.
         this.logger.warn(\`${subject} rechazada por el proveedor (\${failure.status ?? '?'})\`);${reportsOutcome(call) ? `

@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CALL_OUTCOMES, callOutcomeNote, reportsOutcome, usesCallOutcome } from '../src/lib/gen/call-outcome.js';
+import { CALL_OUTCOMES, appliedStatuses, callOutcomeNote, reportsOutcome, usesCallOutcome } from '../src/lib/gen/call-outcome.js';
 
 const act = (action, extra = {}) => ({ dependency: 'calendar', activation: { name: 'pushEvent', http: true, onFailure: { action, ...extra } } });
 const degrade = act('degrade', { degradedTo: 'La reserva queda outdated; con un 4xx, rejected.' });
@@ -38,4 +38,17 @@ test('callOutcomeNote: los tres desenlaces en el lenguaje del generador y lo que
   assert.equal(callOutcomeNote({ dependencyActivations: [act('ignore')] }, String), null);
   assert.equal(callOutcomeNote({ dependencyActivations: [{ ...degrade, activation: { ...degrade.activation, http: false } }] }, String), null);
   assert.equal(callOutcomeNote({}, String), null);
+});
+
+// G56 (corrida room-bookings-go, 2026-12-07): el 404 al anular un evento ya anulado es aplicado, no rechazado.
+test('appliedStatuses: los 4xx de appliedOn, solo en una llamada que lleva su desenlace', () => {
+  assert.deepEqual(appliedStatuses({ activations: [degrade], appliedOn: [404] }), [404]);
+  assert.deepEqual(appliedStatuses({ activations: [degrade] }), []);
+  assert.deepEqual(appliedStatuses({ activations: [act('ignore')], appliedOn: [404] }), []);
+});
+
+test('callOutcomeNote: dice qué 4xx cuenta como aplicado', () => {
+  const withApplied = { ...degrade, activation: { ...degrade.activation, http: { callRef: { appliedOn: [404] } } } };
+  assert.match(callOutcomeNote({ dependencyActivations: [withApplied] }, String), /4xx; 404 cuenta como aplicado, no como rechazado\)/);
+  assert.doesNotMatch(callOutcomeNote({ dependencyActivations: [degrade] }, String), /cuenta como aplicado/);
 });

@@ -2431,6 +2431,8 @@ function collectHttpClients(layers, domainTypes, inlineEnumName, warnings) {
         responseFields,
         contract: call.contract ?? '',
         timeoutMs: call.timeoutMs ?? null,
+        // Los 4xx que significan «ya estaba hecho» (G56): el desenlace es aplicado, no rechazado.
+        appliedOn: call.appliedOn ?? [],
         // La cara saliente de la idempotencia: la clave que le mandamos al proveedor
         // para que NUESTRO reintento no ejecute su trabajo dos veces. `correlation`
         // exige que haya correlación que leer: sin api ni messaging nadie abre el

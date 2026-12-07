@@ -10,6 +10,7 @@
 
 import { requestShape } from './api-contract.js';
 import { IDEMPOTENCY_HEADER } from './request-idempotency.js';
+import { edgeRequiresKey } from './idempotency-key.js';
 import { ETAG_HEADER, IF_MATCH_CASES, conditionalWrite, conditionalWriteErrors, conditionalWritePolicy, conditionalWritesOf, usesConditionalWrites } from './conditional-writes.js';
 
 /** El uuid de muestra de un parámetro de ruta. */
@@ -48,7 +49,9 @@ export function apiCases(model, { components }) {
   // Las peticiones de estos casos no llevan If-Match: una escritura condicional con `required` respondería 428 antes que
   // cualquier 400 (D3 de PLAN-DSL-225-ESCRITURA-CONDICIONAL.md), así que no sirve de sujeto. Sí cuenta para el 405, que
   // mira qué métodos sirve un camino.
-  const exempt = (operation) => conditionalWritePolicy(model) === 'required' && Boolean(conditionalWrite(model, operation));
+  // Tampoco el lote que exige la clave en su borde (G57): sin la cabecera responde el error de la clave antes de leer el cuerpo.
+  const exempt = (operation) =>
+    (conditionalWritePolicy(model) === 'required' && Boolean(conditionalWrite(model, operation))) || edgeRequiresKey(model, operation);
   const all = routed(model);
   const operations = all.filter((operation) => !exempt(operation));
   const cases = {};

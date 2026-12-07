@@ -25,7 +25,7 @@
 //
 // El cuerpo y la respuesta los escribe y lee el contrato del cable (`internal/platform/wire`), el mismo que la API.
 
-import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
+import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, appliedStatuses, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
 import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
 import { fallbackFailures, hasCallFallback, recordedFailures, resiliencePolicy, retryWaitMs, circuitScript, PROVIDER_FAILURES } from '@keel-system/keel-core/gen/outbound-resilience';
 import { httpClientsYaml } from '@keel-system/keel-core/gen/http-clients-config';
@@ -475,7 +475,7 @@ func (a *${type}) ${method}(${params}) ${returns} {
 		if failure.Kind == KindClientError {
 			// Si el rechazo tiene significado de negocio —un 404 es «no existe», un 409 un conflicto suyo—, la traducción
 			// va en ${onceMethod(call)}, mirando failure.Status antes de que llegue aquí.
-			a.logger.WarnContext(ctx, "llamada rechazada por el proveedor", "call", ${goString(subject)}, "status", failure.Status)${reportsOutcome(call) ? `
+${appliedBranchGo(call)}			a.logger.WarnContext(ctx, "llamada rechazada por el proveedor", "call", ${goString(subject)}, "status", failure.Status)${reportsOutcome(call) ? `
 			// G50: con desenlace, el rechazo no es «no disponible»: es el desenlace rechazado.
 			return ${outcomeValue(call, 'rejected')}, nil` : ''}
 		}
@@ -483,6 +483,17 @@ func (a *${type}) ${method}(${params}) ${returns} {
 	}
 	return ${voidCall(call) ? 'err' : 'result, err'}
 }`;
+}
+
+/** G56: los 4xx que el diseño da por aplicados (`appliedOn`) devuelven el desenlace aplicado antes del rechazado. */
+function appliedBranchGo(call) {
+  const statuses = appliedStatuses(call);
+  if (statuses.length === 0) return '';
+  return `			if ${statuses.map((status) => `failure.Status == ${status}`).join(' || ')} {
+				// G56: el diseño declara que con este status lo pedido ya estaba hecho (appliedOn).
+				return ${outcomeValue(call, 'applied')}, nil
+			}
+`;
 }
 
 /** Un intento: la petición, su clasificación y la lectura del cuerpo. Lo repite el retry. */

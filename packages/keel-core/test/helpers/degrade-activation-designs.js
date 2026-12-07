@@ -23,10 +23,15 @@ export const DEGRADE_ACTIVATION_DESIGNS = [
   {
     name: 'vault-degrade',
     from: 'asset-vault',
-    mutate: degrade(
-      'rendering',
-      'purgeThumbnail',
-      'La cuarentena se aplica igual y la miniatura queda pendiente de purgar; con un rechazo (4xx), sin reintento.'
-    )
+    // G56 (corrida room-bookings-go, 2026-12-07): un 404 al purgar es que la miniatura ya no estaba, así que cuenta como
+    // aplicado. La llamada no tiene response: es la forma en la que appliedOn vale.
+    mutate: (layers) => {
+      degrade(
+        'rendering',
+        'purgeThumbnail',
+        'La cuarentena se aplica igual y la miniatura queda pendiente de purgar; un 404 es que ya no estaba; con otro rechazo (4xx), sin reintento.'
+      )(layers);
+      layers['http-clients'].clients.rendering.calls.purgeThumbnail.appliedOn = [404];
+    }
   }
 ];

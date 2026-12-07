@@ -602,6 +602,13 @@
           }
         },
         "timeoutMs": { "type": "integer", "minimum": 1 },
+        "appliedOn": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 400, "maximum": 499 },
+          "description": "Los 4xx con los que el proveedor dice que lo pedido YA está hecho (un 404 al anular algo ya anulado): la llamada termina como aplicada, no como rechazada. Solo en una llamada sin response cuyas activaciones declaran todas onFailure: degrade."
+        },
         "idempotency": { "$ref": "#/$defs/outboundIdempotency" },
         "retry": { "$ref": "#/$defs/retryPolicy" },
         "circuitBreaker": { "$ref": "#/$defs/circuitBreaker" },

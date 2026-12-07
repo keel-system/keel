@@ -14,7 +14,7 @@
 // proveedor de la tabla neutral; lo demás —un bug del adaptador, un cuerpo que viola el contrato— se propaga con su
 // traza sin que nadie lo capture.
 
-import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
+import { CALL_OUTCOMES, CALL_OUTCOME_TYPE, appliedStatuses, reportsOutcome } from '@keel-system/keel-core/gen/call-outcome';
 import { fallbackFailures, hasCallFallback, recordedFailures, resiliencePolicy, retryWaitMs, circuitScript, PROVIDER_FAILURES } from '@keel-system/keel-core/gen/outbound-resilience';
 import { httpClientsYaml } from '@keel-system/keel-core/gen/http-clients-config';
 import { LAST_KNOWN_MAX_ENTRIES, lastKnownNeeds, servesLastKnown } from '@keel-system/keel-core/gen/last-known';
@@ -568,7 +568,12 @@ ${once}`;
         catch (ProviderFailureException failure) when (${call.pascal}Fallback.Contains(failure.Kind))
         {
             if (failure.Kind == ProviderFailureKind.ClientError)
-            {
+            {${appliedStatuses(call).length > 0 ? `
+                // G56: el diseño declara que con este status lo pedido ya estaba hecho (appliedOn).
+                if (${appliedStatuses(call).map((status) => `failure.Status == ${status}`).join(' || ')})
+                {
+                    return ${outcomeValue(call, 'applied')};
+                }` : ''}
                 // Si el rechazo tiene significado de negocio —un 404 es "no existe", un 409 un conflicto suyo—, la
                 // traducción va en ${method}Once, mirando failure.Status antes de que llegue aquí.
                 logger.LogWarning("{Call} rechazada por el proveedor ({Status})", ${csString(subject)}, failure.Status);${reportsOutcome(call) ? `

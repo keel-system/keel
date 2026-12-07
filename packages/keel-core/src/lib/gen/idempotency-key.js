@@ -38,3 +38,12 @@ export function missingKeyNote(model, operation, name) {
     ? `vacío = el cliente no mandó la cabecera, y el diseño la exige: rechaza con ${name(error)} (${error.code}, ${error.http}) antes de ningún efecto`
     : 'vacío = el cliente no mandó la cabecera: ejecuta sin deduplicar, no rechaces (el diseño no declara un error que la exija)';
 }
+
+/**
+ * ¿Rechaza el BORDE de esta operación una petición sin la clave antes de leer nada de ella? El lote con clave que la exige (G52):
+ * su handler ve un elemento, así que la exige el borde, antes de leer la ruta y el cuerpo. Una petición de prueba sin la cabecera
+ * no llega a ningún otro desenlace, y por eso no sirve de sujeto de la prueba de la API (G57, corrida room-bookings-go).
+ */
+export function edgeRequiresKey(model, operation) {
+  return Boolean(operation?.batch) && Boolean(keyRequiredError(model, operation));
+}

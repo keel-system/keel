@@ -1105,6 +1105,13 @@ export const CHECKS = {
     title: 'idempotency en una llamada GET, que no duplica nada',
     closes: 'quitar idempotency de la llamada'
   },
+  'CHK-HTTP-APPLIED-ON-UNUSABLE': {
+    layer: 'http-clients',
+    severity: 'warning',
+    nature: 'incoherence',
+    title: 'appliedOn en una llamada que no devuelve su desenlace o que declara response',
+    closes: 'quitar appliedOn, o degradar todas sus activaciones y dejar la llamada sin response'
+  },
   'CHK-HTTP-CLIENT-UNUSED': {
     layer: 'http-clients',
     severity: 'warning',

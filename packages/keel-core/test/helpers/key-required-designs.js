@@ -13,6 +13,10 @@ function requireKey(layers) {
     const operation = layers['use-cases'].operations[name];
     operation.errors = [...(operation.errors ?? []), { ...KEY_REQUIRED }];
   }
+  // El lote, la primera operación con ruta, como importRooms en room-bookings: así la prueba emitida de la API lo tendría
+  // delante al elegir el sujeto del cuerpo malformado (G57, corrida room-bookings-go, 2026-12-07).
+  const { importProducts, ...rest } = layers['use-cases'].operations;
+  layers['use-cases'].operations = { importProducts, ...rest };
 }
 
 export const KEY_REQUIRED_DESIGNS = [{ name: 'catalog-key-required', from: 'product-catalog', mutate: requireKey }];

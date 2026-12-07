@@ -543,6 +543,25 @@ Arreglos del inc. 7:
   `childScopedOwners` y la nota); sujetos `inbox-child-scoped[-mongo]`, `keel-core/test/child-read-scope.test.js` y
   la paridad `keel-go/test/child-read-scope-parity.test.js`, las dos falsadas.
 
-**Para retomar:** los once huecos del inc. 7 (G45 a G55) están arreglados. Siguiente: que room-bookings evolucione
-(declarar `dependencies` del calendario, G47) y repetir la corrida de keel-go desde un `build` limpio como control, y las
-demás si algún arreglo toca lo que ya puntuó. Después, los designGaps del DSL.
+### La corrida de control de keel-go (room-bookings 0.3.0, 2026-12-07)
+
+room-bookings evolucionó a 0.3.0 con `dependencies` (13/13 de `--ready`, `keel-go check` sin avisos) y la corrida de go
+arrancó desde un `build` limpio. El agente de código paró en la fase 1 con tres bloqueos, los tres del generador:
+
+- **G56** (hecho): un 4xx que significa «ya estaba hecho» (el 404 al anular un evento ya anulado). El diseño lo decía
+  solo en prosa (el `contract` de `cancelEvent` y el `degradedTo`) porque el DSL no tenía dónde, y el adaptador sellado
+  de los cuatro lo devolvía como rechazado (FL-CAL-003 habría caído). Ahora `appliedOn: [404]` en la llamada (DSL 2.33,
+  aditivo; `CHK-HTTP-APPLIED-ON-UNUSABLE` si la llamada declara `response` o no devuelve su desenlace), y la rama del
+  cliente-error devuelve el aplicado antes del rechazado (`appliedStatuses` de `gen/call-outcome.js`). Sujeto
+  `vault-degrade` con `appliedOn: [404]`; la paridad `keel-go/test/call-outcome-parity.test.js`, falsada.
+- **G57** (hecho): efecto colateral de G52. La prueba emitida de la API elegía como sujeto del cuerpo malformado y del
+  413 el lote que exige la clave en su borde, que responde el error de la clave antes de leer el cuerpo: `go test` en
+  rojo. `api-cases.js` lo excluye (`edgeRequiresKey`); el sujeto `catalog-key-required` pone el lote primero, como
+  room-bookings, y lo mide `keel-core/test/key-required-api-cases.test.js`, falsado.
+- **G58** (pendiente, no bloquea): el reloj inyectable solo llega a las operaciones que salen de un estado con plazo.
+  `createBooking`/`changeBooking` comparan con «el instante de la petición» (`BOOKING_IN_PAST`, `BOOKING_TOO_FAR_AHEAD`)
+  y `retireRoom` también lo usa, así que el agente escribe `time.Now()`. Se deja para después de la corrida: cambiar
+  la firma de esos handlers chocaría con el código que el agente ya escribió.
+
+**Para retomar:** el usuario declara `appliedOn: [404]` en `cancelEvent` (room-bookings 0.3.1), `keel-go build --refresh`
+en el proyecto y retoma `/keel-generate-go`. Después, audit y registro de la corrida; G58; y los designGaps del DSL.

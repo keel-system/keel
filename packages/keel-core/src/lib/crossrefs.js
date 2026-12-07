@@ -4349,6 +4349,34 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
     }
   }
 
+  // G56 (corrida room-bookings-go, 2026-12-07): `appliedOn` convierte un 4xx en el desenlace APLICADO de una llamada degradada
+  // (G50). Solo tiene dónde aplicarse en una llamada sin response —un 404 no trae el cuerpo que devolvería— y cuyas activaciones
+  // declaran todas `onFailure: degrade`: con otra política, o con un need, la llamada no lleva desenlace y nada lo leería.
+  for (const [clientId, client] of Object.entries(httpClients?.clients ?? {})) {
+    for (const [callName, call] of Object.entries(client.calls ?? {})) {
+      if (!Array.isArray(call.appliedOn) || call.appliedOn.length === 0) continue;
+      const where = `http-clients: clients.${clientId}.calls.${callName}.appliedOn`;
+      const sameCall = (via) => via?.client === clientId && via?.call === callName;
+      const activations = [];
+      let needs = 0;
+      for (const dep of Object.values(dependencies?.dependencies ?? {})) {
+        for (const spec of Object.values(dep.activations ?? {})) if (sameCall(spec.via)) activations.push(spec);
+        for (const spec of Object.values(dep.needs ?? {})) if (sameCall(spec.fetchedFrom)) needs += 1;
+      }
+      if (call.response) {
+        warn('CHK-HTTP-APPLIED-ON-UNUSABLE',
+          `${where}: la llamada declara response, y un ${call.appliedOn.join('/')} no trae el cuerpo con el que terminaría como aplicada — ` +
+            'quita appliedOn, o deja la llamada sin response si lo que se pide es solo que algo deje de estar'
+        );
+      } else if (activations.length === 0 || needs > 0 || activations.some((spec) => spec.onFailure?.action !== 'degrade')) {
+        warn('CHK-HTTP-APPLIED-ON-UNUSABLE',
+          `${where}: solo una llamada cuyas activaciones declaran todas onFailure: degrade devuelve su desenlace, y esta no ` +
+            '(la usa un need, no la usa ninguna activación o alguna tiene otra política) — quita appliedOn o degrada sus activaciones'
+        );
+      }
+    }
+  }
+
   // G47 (corridas room-bookings del inc. 7 del plan de robustez, 2026-12-06): sin capa dependencies, un cliente HTTP no lo
   // cita nadie. Las operaciones que lo llaman solo lo dicen en prosa, así que build no puede inyectarlo en sus handlers ni
   // sacarlas de la transacción del caso de uso: los cuatro agentes lo cablearon a mano, y keel-go se quedó bloqueado.

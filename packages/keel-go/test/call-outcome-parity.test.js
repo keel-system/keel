@@ -22,24 +22,28 @@ import { FIXTURES_DIR } from './helpers/workspace.js';
 const GENERATORS = {
   'keel-go': {
     plan: planGo,
+    applied: /if failure\.Status == 404 \{\s*\/\/[^\n]*\n\s*return domain\.CallOutcomeApplied, nil/,
     type: /internal\/domain\/call_outcome\.go$/,
     members: ['CallOutcomeApplied', 'CallOutcomeUnavailable', 'CallOutcomeRejected'],
     adapter: { 'stock-degrade': /clients\/inventory_(adapter|fallback)\.go$/, 'vault-degrade': /clients\/rendering_(adapter|fallback)\.go$/ }
   },
   'keel-dotnet': {
     plan: planDotnet,
+    applied: /if \(failure\.Status == 404\)\s*\{\s*return CallOutcome\.Applied;/,
     type: /CallOutcome\.cs$/,
     members: ['Applied', 'Unavailable', 'Rejected'],
     adapter: { 'stock-degrade': /InventoryHttpAdapter\.cs$/, 'vault-degrade': /RenderingHttpAdapter\.cs$/ }
   },
   'keel-nest': {
     plan: planNest,
+    applied: /if \(failure\.status === 404\) return CallOutcome\.APPLIED;/,
     type: /call-outcome\.ts$/,
     members: ['APPLIED', 'UNAVAILABLE', 'REJECTED'],
     adapter: { 'stock-degrade': /inventory-http-adapter\.ts$/, 'vault-degrade': /rendering-http-adapter\.ts$/ }
   },
   'keel-spring': {
     plan: planSpring,
+    applied: /if \(throwable\.getStatusCode\(\)\.value\(\) == 404\) \{\s*return CallOutcome\.APPLIED;/,
     type: /CallOutcome\.java$/,
     members: ['APPLIED', 'UNAVAILABLE', 'REJECTED'],
     adapter: { 'stock-degrade': /InventoryHttpAdapter\.java$/, 'vault-degrade': /RenderingHttpAdapter\.java$/ }
@@ -95,6 +99,27 @@ for (const [generator, spec] of Object.entries(GENERATORS)) {
       const service = loadService(path.join(FIXTURES_DIR, from));
       const { files } = spec.plan({ ...service, workspace: FIXTURES_DIR, stack: stackOf(service.layers), acceptUnready: true });
       assert.ok(!files.some((file) => spec.type.test(file.path)), `${generator}: ${from} emite el tipo del desenlace`);
+    }
+  });
+}
+
+// G56 (corrida room-bookings-go, 2026-12-07): `appliedOn: [404]` en la llamada sin cuerpo de vault-degrade. El 404 al anular algo
+// ya anulado devuelve el desenlace APLICADO antes del rechazado; sin appliedOn (stock-degrade) no hay esa rama.
+for (const [generator, spec] of Object.entries(GENERATORS)) {
+  test(`${generator}: un status de appliedOn devuelve el desenlace aplicado, antes del rechazado (G56)`, () => {
+    for (const design of DEGRADE_ACTIVATION_DESIGNS) {
+      const { manifest, layers } = subject(design);
+      const { files } = spec.plan({ manifest, layers, workspace: FIXTURES_DIR, stack: stackOf(layers), acceptUnready: true });
+      const adapter = files.filter((file) => spec.adapter[design.name].test(file.path)).map((file) => file.content).join('\n');
+      const declared = Object.values(layers['http-clients'].clients).some((client) => Object.values(client.calls).some((call) => call.appliedOn));
+      if (declared) {
+        const match = spec.applied.exec(adapter);
+        assert.ok(match, `${generator} · ${design.name}: el 404 no devuelve el aplicado`);
+        const rejected = adapter.slice(match.index).search(/[Rr]ejected\b|REJECTED\b/);
+        assert.ok(rejected > 0, `${generator} · ${design.name}: el aplicado no va antes del rechazado`);
+      } else {
+        assert.ok(!/G56/.test(adapter), `${generator} · ${design.name}: sin appliedOn emite la rama del aplicado`);
+      }
     }
   });
 }
