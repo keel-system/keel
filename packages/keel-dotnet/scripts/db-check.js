@@ -96,7 +96,8 @@ import { dotnetSchema } from '../test/helpers/schema.js';
 import { partialIndexSpecs, discriminatorColumn, persistedMembers } from '@keel-system/keel-core/gen';
 import { DATABASES } from '@keel-system/keel-core/gen/infra-catalog';
 import { expectedSchemaNames } from '../src/scaffold/persistence.js';
-import { probeProject, databaseOf, PAYMENT_SWEEP_SABOTAGE_CASES, paymentSweepFailures } from './lib/db-probes.js';
+import { probeProject, databaseOf, PAYMENT_SWEEP_SABOTAGE_CASES, paymentSweepFailures, trackedProbeMember, exclusiveProbeSubject } from './lib/db-probes.js';
+import { repositoryRoots } from '../src/scaffold/repositories.js';
 import { DRAIN_SABOTAGES, drainSabotageVerdict, isDrainSabotage } from './lib/timer-probes.js';
 import { RELAY_WAKE_SABOTAGES, isRelayWakeSabotage, relayWakeSabotageVerdict } from './lib/relay-wake-probes.js';
 import { timerSchedules } from '@keel-system/keel-core/gen/timer-plan';
@@ -128,6 +129,9 @@ if (requested && !ENGINES.includes(requested)) {
 
 // Los sabotajes: [archivo (sufijo, en todos los sujetos), texto, sustituto], o uno por motor cuando lo emitido cambia.
 const SABOTAGES = {
+  // Save sin soltar del rastreador lo que la misma petición ya cargó (G54): caen las sondas de los dos guardados en una
+  // petición, `_GuardarDosVecesEnUnaPeticion…`, de cada raíz con bloqueo optimista y un texto obligatorio.
+  'save-stale-tracked': ['Persistence/Repositories/', /\n {16,20}ForgetTracked\(r => [^\n]*;/g, ''],
   // El relevo de un índice condicionado sobre una HIJA (G12): con --only=mailer-child-conditional caen sus sondas de relevo.
   'child-relief': ['Repositories/TemplateRepository.cs', /\n {16}\/\/ Relevo del índice único condicionado[\s\S]*?\n {16}\}(?=\n)/, ''],
   // La escritura condicional (api.concurrency): con --only=catalog-conditional, cada uno cae en su caso CW.
@@ -505,6 +509,12 @@ async function checkEngine(engine) {
       if (PAYMENT_SWEEP_SABOTAGE_CASES[sabotage] && subject.model.payments?.reconciliation?.sweep) {
         const failed = paymentSweepFailures(mine);
         const want = [...PAYMENT_SWEEP_SABOTAGE_CASES[sabotage]].sort();
+        step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && failed.join() === want.join(), `esperaba [${want.join(', ')}], cayeron [${failed.join(', ')}]`);
+        continue;
+      }
+      if (sabotage === 'save-stale-tracked') {
+        const failed = [...new Set(mine.map((line) => /(\w+_GuardarDosVecesEnUnaPeticion\w*)/.exec(line)?.[1] ?? line))].sort();
+        const want = (exclusiveProbeSubject(subject.model) ? [] : repositoryRoots(subject.model)).filter((root) => trackedProbeMember(subject.model, root)).map((root) => `${root.name}_GuardarDosVecesEnUnaPeticionNoPierdeLoConfirmadoEntretanto`).sort();
         step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && failed.join() === want.join(), `esperaba [${want.join(', ')}], cayeron [${failed.join(', ')}]`);
         continue;
       }

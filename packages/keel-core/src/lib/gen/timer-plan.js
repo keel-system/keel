@@ -114,6 +114,38 @@ export function scheduledByTimer(model, operationName) {
   return timerSchedules(model).some((schedule) => schedule.operation === operationName);
 }
 
+/**
+ * G53: el DISPARO MANUAL de un barrido. Una operación con `schedule` que además declara su endpoint tiene dos puertas, el
+ * reloj y una petición. Sobre el cronómetro, el endpoint NO despacha la operación: ADELANTA su recurrente (la fila vence
+ * ya, sentencia `trigger` de timer-store.js) y responde en el acto. Así el disparo manual es asíncrono, no se solapa nunca
+ * con un tick —es el mismo arriendo, también entre réplicas— y, si ya corre una pasada, no arranca otra: la sentencia no
+ * toca una fila arrendada. Solo para un barrido sin entrada ni salida: el que devuelve algo se despacha como siempre.
+ * Corridas room-bookings (2026-12-06): los agentes de spring y nest inventaron cada uno su exclusión y el de go se paró.
+ */
+export function manualTriggers(model) {
+  return timerSchedules(model)
+    .map((schedule) => ({ schedule, operation: scheduledOperations(model).find((operation) => operation.name === schedule.operation) }))
+    .filter(({ operation }) => operation?.route && !operation.responseDto && !(operation.bodyFields ?? []).length && !(operation.pathParams ?? []).length)
+    .map(({ schedule, operation }) => Object.freeze({ operation: operation.name, kind: schedule.kind, status: operation.route.status }));
+}
+
+/** El disparo manual de esta operación (`{ operation, kind, status }`), o null si su endpoint la despacha como siempre. */
+export function manualTriggerOf(model, operationName) {
+  return manualTriggers(model).find((trigger) => trigger.operation === operationName) ?? null;
+}
+
+/** La nota del handler de un barrido con disparo manual: la misma en los cuatro generadores. */
+export function manualTriggerNote(model, operationName) {
+  const trigger = manualTriggerOf(model, operationName);
+  if (!trigger) return null;
+  return (
+    `Disparo manual (${trigger.kind}): el endpoint de esta operación no la despacha; adelanta su tick en el cronómetro y ` +
+    `responde ${trigger.status} en el acto, sin esperar a que termine. Si ya corre una pasada, en esta réplica o en otra, ` +
+    'no arranca otra: el disparo manual y el reloj nunca se solapan, porque los dos toman el mismo arriendo. Este handler ' +
+    'solo lo ejecuta el cronómetro; no le añadas otra exclusión.'
+  );
+}
+
 /** Las purgas que corren sobre el cronómetro (modo clúster): todas, si hay cronómetro; ninguna, si no. */
 export function timerPurges(model) {
   return usesTimer(model) ? generatorPurges(model) : [];

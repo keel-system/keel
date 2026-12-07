@@ -217,6 +217,11 @@ export function timerStatements(engine) {
     // La purga de la tabla (R4 y R7): vencido hace más de la retención y sin reclamar. Un `kind` que ninguna réplica conoce
     // no lo reclama nadie, así que acaba aquí, y nunca lo borra una réplica que no lo conoce (podría ser de otra versión).
     purge: `DELETE FROM ${KEEL_TIMER.table} WHERE due_at < ${d.minusDays('retentionDays')} AND claim_token IS NULL`,
+    // El disparo manual de un barrido (G53, timer-plan.js): su recurrente vence ya, salvo si está arrendado (corre una
+    // pasada: no se arranca otra), aparcado o ya vencido. Una fila: el kind de un recurrente es único.
+    trigger:
+      `UPDATE ${KEEL_TIMER.table} SET due_at = ${d.now} WHERE kind = :kind AND parked_at IS NULL AND due_at > ${d.now} ` +
+      `AND (claimed_until IS NULL OR claimed_until < ${d.now})`,
     // El arnés: adelantar un temporizador para no esperar a su vencimiento real.
     fire: `UPDATE ${KEEL_TIMER.table} SET due_at = ${d.now}, claimed_until = NULL, claim_token = NULL WHERE kind = :kind`,
     // El arnés: envejecer el temporizador de una entidad (con su `since`, que lo envejece el arnés en la tabla de la entidad).
@@ -263,6 +268,14 @@ export const KEEL_TIMER_DOCUMENT = Object.freeze({
       $expr: { $and: [{ $lte: ['$due_at', '$$NOW'] }, { $or: [{ $eq: ['$claimed_until', null] }, { $lt: ['$claimed_until', '$$NOW'] }] }] }
     }),
   claimUpdate: (leaseMs, token) => [{ $set: { claimed_until: { $add: ['$$NOW', leaseMs] }, claim_token: token } }],
+  // El disparo manual (G53), como `trigger`: el recurrente vence ya si no está arrendado, aparcado ni vencido.
+  triggerFilter: (kind) =>
+    Object.freeze({
+      kind,
+      parked_at: null,
+      $expr: { $and: [{ $gt: ['$due_at', '$$NOW'] }, { $or: [{ $eq: ['$claimed_until', null] }, { $lt: ['$claimed_until', '$$NOW'] }] }] }
+    }),
+  triggerUpdate: Object.freeze([{ $set: { due_at: '$$NOW' } }]),
   // Los aparcados (T5), de todos los kinds, como `parkedCount`.
   parkedFilter: Object.freeze({ parked_at: { $ne: null } }),
   // El retraso (inc. 11), como `lagMs`: el filtro del reclamo, el más antiguo y la hora del SERVIDOR. Sin documentos, la

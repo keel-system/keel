@@ -42,6 +42,7 @@ import {
 } from './persistence-entities.js';
 import { entityFinders, portFinderParts, relationalFinderMethods, sortConstants } from './finders.js';
 import { readScopePortMethods, readScopeRelationalHelpers, readScopeRelationalMethods } from './read-scope.js';
+import { childScopedOwners } from '@keel-system/keel-core/gen/read-scope';
 import { listsUnscoped } from '@keel-system/keel-core/gen/features';
 import * as lifecycle from './data-lifecycle.js';
 import * as history from './history.js';
@@ -135,8 +136,8 @@ export function uniqueFieldFinders(model, entity) {
  */
 export function childDeadlineFinders(model, entity) {
   const seen = new Set();
-  return childDeadlinesOf(model, entity)
-    .map(({ owner }) => owner)
+  // Las hijas con un plazo (G46) y las que se leen acotadas (G55): las dos se cargan por la raíz con el id de la hija.
+  return [...childDeadlinesOf(model, entity).map(({ owner }) => owner), ...childScopedOwners(model, entity.name)]
     .filter((owner) => !seen.has(owner.child.name) && seen.add(owner.child.name))
     .map((owner) => ({
       owner,
@@ -398,8 +399,8 @@ function renderPort(model, entity) {
   for (const child of childDeadlineFinders(model, entity)) {
     methods.push(
       `  /**
-   * El ${entity.name} que contiene el ${child.owner.child.name} con este id: lo usa el cronómetro, que solo tiene el id
-   * de la hija para despachar su plazo.
+   * El ${entity.name} que contiene el ${child.owner.child.name} con este id: lo usan el plazo de la hija (el cronómetro
+   * solo tiene su id) y la lectura acotada de la hija, que la carga por la raíz.
    */
 ` + `  abstract ${child.name}(${child.param}: string): Promise<${entity.name} | null>;`
     );

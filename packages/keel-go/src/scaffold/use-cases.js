@@ -38,6 +38,16 @@ import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
 import { CLOCK, DEADLINES, deadlinesType, lateOperations, usesDeadlines } from './timer.js';
 import { usesBatch } from './batch.js';
 import { BATCH_JOBS, BATCH_JOBS_ACCESSOR, batchJobDependencyRows, usesBatchJobs } from './batch-jobs.js';
+import { SCHEDULE_TRIGGER, usesManualTriggers } from './schedule-trigger.js';
+
+/** El acceso de UseCases al disparo manual (G53): lo usa la API, que no ve el cronómetro. */
+const SCHEDULE_TRIGGER_ACCESSOR = `
+// ${SCHEDULE_TRIGGER.field} adelanta el tick de un barrido con disparo manual (G53): lo usa el endpoint de la operación,
+// que no la despacha.
+func (uc *UseCases) ${SCHEDULE_TRIGGER.field}() ${SCHEDULE_TRIGGER.port} {
+	return uc.scheduleTrigger
+}
+`;
 
 /** ¿Reciben los casos de uso adaptadores (Dependencies)? Con la persistencia relacional. */
 export function usesDependencies(model) {
@@ -416,6 +426,12 @@ function useCasesBody(model, ops) {
   }
   // Los lotes asíncronos (DSL 2.30): el almacén de los trabajos, que leen el alta, sus rutas y el procesador.
   const jobs = persistent && usesBatchJobs(model);
+  // G53: el disparo manual de un barrido sobre el cronómetro, que la API pide por aquí.
+  const triggers = persistent && usesManualTriggers(model);
+  if (triggers) {
+    fieldRows.push({ text: '\t// scheduleTrigger adelanta el tick de un barrido con disparo manual (G53).' });
+    fieldRows.push({ indent: '\t', cells: ['scheduleTrigger', SCHEDULE_TRIGGER.port] });
+  }
   if (jobs) {
     fieldRows.push({ text: '	// batchJobs es el almacén de los trabajos de los lotes asíncronos.' });
     fieldRows.push({ indent: '	', cells: ['batchJobs', BATCH_JOBS.port] });
@@ -469,6 +485,12 @@ ${alignRows([
     : []),
   ...paymentDependencyRows(model),
   ...batchJobDependencyRows(model),
+  ...(triggers
+    ? [
+        { text: `\t// ${SCHEDULE_TRIGGER.field} adelanta el tick de un barrido con disparo manual (G53).` },
+        { indent: '\t', cells: [SCHEDULE_TRIGGER.field, SCHEDULE_TRIGGER.port] }
+      ]
+    : []),
   ...cacheDependencyRows(model),
   ...storageDependencyRows(model),
   ...(handlersReadParameters(model)
@@ -520,11 +542,11 @@ ${alignRows(fieldRows).join('\n')}
 // build: lo que no está aquí no se despacha. Un handler que despacha otra operación (use-cases.dispatches)
 // recibe el propio UseCases, ya completo cuando se le llama.
 func NewUseCases(logger *slog.Logger${usesTelemetry(model) ? ', observer Observer' : ''}${persistent ? ', deps Dependencies' : ''}) *UseCases {
-${prelude}	uc := &UseCases{${[...(resolution ? [`callers: deps.${goExported(repositoryParam(resolution.entity))}`] : []), ...(batched ? ['tx: tx'] : []), ...(jobs ? [`batchJobs: deps.${BATCH_JOBS.field}`] : [])].join(', ')}}
+${prelude}	uc := &UseCases{${[...(resolution ? [`callers: deps.${goExported(repositoryParam(resolution.entity))}`] : []), ...(batched ? ['tx: tx'] : []), ...(jobs ? [`batchJobs: deps.${BATCH_JOBS.field}`] : []), ...(triggers ? [`scheduleTrigger: deps.${SCHEDULE_TRIGGER.field}`] : [])].join(', ')}}
 ${paymentWiring(model)}${wiring.join('\n')}
 	return uc
 }
-${resolution ? resolveCallerMethod(resolution) : ''}${batched ? IN_TRANSACTION : ''}${jobs ? BATCH_JOBS_ACCESSOR : ''}`;
+${resolution ? resolveCallerMethod(resolution) : ''}${batched ? IN_TRANSACTION : ''}${jobs ? BATCH_JOBS_ACCESSOR : ''}${triggers ? SCHEDULE_TRIGGER_ACCESSOR : ''}`;
 }
 
 // La transacción de un lote all-or-nothing (DSL 2.30): la abre la API alrededor del lote entero, y cada caso de uso que

@@ -21,7 +21,7 @@ import { carriesEntryGate, dispatchNote, entryGateNote, ownershipNotes, schedule
 import { textFilterNotes } from '@keel-system/keel-core/gen/text-filters';
 import { finderNote } from '@keel-system/keel-core/gen/query-filters';
 import { finderCall } from './finders.js';
-import { READ_SCOPE_PROPERTY, readScopeHandlerCall } from './read-scope.js';
+import { READ_SCOPE_PROPERTY, readScopeChild, readScopeHandlerCall } from './read-scope.js';
 import { readScopeNote, optionalIdentityNote } from '@keel-system/keel-core/gen/read-scope';
 import { followUpRejectionNote, refundReferenceNote, savedMethodNote } from '@keel-system/keel-core/gen/rejection-notes';
 import { currencyNote, notFoundSweepNote, refundSweepNote, sweepIsolationNote, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
@@ -32,7 +32,7 @@ import { mapperOf } from './mappers.js';
 import { repositoryRoots, repositoryOf, portClass, repositoriesNamespace } from './repositories.js';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { idempotencyOutcomeCode } from '@keel-system/keel-core/gen';
-import { scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
+import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { DEFAULT_IDEMPOTENCY_TTL_SECONDS } from '@keel-system/keel-core/gen/request-idempotency';
 import { IDEMPOTENCY_PORT, idempotencyNamespace, usesRegistry, usesRequestIdempotency } from './request-idempotency.js';
 import { CALLER_SCOPE_PORT, CALLER_ROLES_PORT, callerResolution, roleCheckedOperation, scopedOperation } from './security.js';
@@ -560,7 +560,8 @@ function handlerNotes(model, operation) {
   // La lectura acotada (DSL 2.27): el adaptador ya filtra; la nota neutral dice qué pasar y que no se filtre a mano.
   const scopedRead = readScopeNote(operation.readScope, {
     scope: `${ownerParam}.${READ_SCOPE_PROPERTY}`,
-    call: readScopeHandlerCall(model, operation, operation.finder ? finderCall(model, operation.finder) : '')
+    call: readScopeHandlerCall(model, operation, operation.finder ? finderCall(model, operation.finder) : ''),
+    child: readScopeChild(model, operation)
   });
   if (scopedRead) notes.push(scopedRead);
   // La identidad opcional (DSL 2.27, R3c): null es «anónimo», el token roto ya fue un 401 en el borde.
@@ -613,6 +614,9 @@ function handlerNotes(model, operation) {
   // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
   const outcome = callOutcomeNote(operation, (constant) => `CallOutcome.${constant.charAt(0).toUpperCase()}${constant.slice(1)}`);
   if (outcome) notes.push(outcome);
+  // G53: el endpoint de un barrido sobre el cronómetro adelanta su tick; este handler solo lo ejecuta el cronómetro.
+  const trigger = manualTriggerNote(model, operation.name);
+  if (trigger) notes.push(trigger);
   for (const { dependency, need } of operation.dependencyNeeds ?? []) notes.push(needNote(model, dependency, need, operation));
   for (const note of projectionNotes(model, operation)) notes.push(note);
   for (const note of embedNotes(model, operation)) notes.push(note);

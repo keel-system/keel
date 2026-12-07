@@ -17,6 +17,7 @@
 // `keel validate` acepta es exactamente lo que los generadores emiten.
 
 import { operationTargetEntity, resolveRoute } from './model.js';
+import { deadlineOwner, rootByChildFinder } from './deadlines.js';
 
 /** Los valores de `readMiss`, en el orden del schema. */
 export const READ_MISS = ['not-found', 'forbidden'];
@@ -313,9 +314,10 @@ export function readScopeText(read) {
  * La nota del handler, la misma en los cuatro generadores, o null. `read` es cómo se lee el scope del mensaje en el
  * lenguaje (`query.readScope()`), y `call` la llamada al puerto (`assets.findPage(…, scope)`, `orders.loadScoped(id, scope)`).
  */
-export function readScopeNote(read, { scope, call }) {
+export function readScopeNote(read, { scope, call, child = null }) {
   if (!read) return null;
   const exempt = [...read.exemptRoles.map((role) => `el rol ${role}`), ...read.exemptClients.map((client) => `el cliente ${client}`)];
+  if (child) return childReadScopeNote(read, { scope, call, child, exempt });
   const base =
     `Lectura acotada (${read.block}.reads): las filas las filtra el adaptador con ${scope}, que el borde construyó desde el ` +
     `token (${readScopeText(read)}${exempt.length ? `; sin filtro para ${exempt.join(', ')}` : ''}). Pasa ${scope} a ${call} y ` +
@@ -328,7 +330,47 @@ export function readScopeNote(read, { scope, call }) {
   return `${base} Carga con ${LOAD_SCOPED}: ${miss}.`;
 }
 
+/**
+ * G55 (corrida room-bookings-dotnet, 2026-12-06): la nota de la lectura acotada de una HIJA del agregado. No hay adaptador
+ * que la filtre (es de la raíz), así que el handler carga la raíz por el id de la hija (`call`, el `findBy<Hija>Id` de su
+ * puerto) y compara el campo acotado de la hija con el scope (`child.admits`, cómo se pregunta en el lenguaje). Es UNA
+ * fila: compararla en el handler no desvía ningún total. Antes la nota mandaba a un `loadScoped` de la hija que no existe.
+ */
+function childReadScopeNote(read, { scope, call, child, exempt }) {
+  const miss =
+    read.readMiss === 'forbidden'
+      ? `responde ${read.error} (403)`
+      : `responde el mismo 404 que si no existiera${read.notFound ? ` (${read.notFound})` : ''}, para no revelar que existe`;
+  return (
+    `Lectura acotada (${read.block}.reads) de una hija: ${read.root} no es raíz, así que ningún adaptador la filtra. ` +
+    `Carga ${child.root} con ${call} y toma de ella la ${read.root} pedida; sin ella, su 404. Si ${child.admits} da falso ` +
+    `con su ${read.field} (${readScopeText(read)}${exempt.length ? `; ${scope} ya deja pasar ${exempt.join(', ')}` : ''}), ` +
+    `${miss}. Es una sola fila: compararla aquí no desvía ningún total.`
+  );
+}
+
 // ─── Lo que generan los cuatro, sobre el modelo ───────────────────────────────────────────────────────────────────
+
+/**
+ * G55: la lectura acotada de una HIJA del agregado, `{ root, child, relation, finder }`, o null si lo acotado es una raíz.
+ * La hija se carga por el puerto de su raíz con `findBy<Hija>Id` (el buscador que ya usan los plazos sobre una hija, G46).
+ */
+export function childScopedRead(model, read) {
+  if (!read) return null;
+  const entity = modelEntity(model, read.root);
+  if (!entity || entity.isAggregateRoot) return null;
+  const owner = deadlineOwner(model, entity);
+  return owner?.child ? Object.freeze({ ...owner, finder: rootByChildFinder(owner) }) : null;
+}
+
+/** Las hijas de la raíz `rootName` que su puerto busca por id para una lectura acotada (G55), una por hija. */
+export function childScopedOwners(model, rootName) {
+  const seen = new Set();
+  return scopedReadsOf(model)
+    .map((operation) => childScopedRead(model, operation.readScope))
+    .filter((owner) => owner && owner.root.name === rootName && !seen.has(owner.child.name) && seen.add(owner.child.name));
+}
+
 
 const TEXT_BASES = new Set(['string', 'text']);
 const decap = (name) => `${name[0].toLowerCase()}${name.slice(1)}`;
@@ -390,7 +432,10 @@ export function scopedReadsOf(model) {
 /** Las raíces cuyo adaptador gana el predicado del alcance, cada una con la lectura que lo define (una por raíz). */
 export function scopedRootsOf(model) {
   const roots = new Map();
-  for (const operation of scopedReadsOf(model)) if (!roots.has(operation.readScope.root)) roots.set(operation.readScope.root, operation.readScope);
+  for (const operation of scopedReadsOf(model)) {
+    if (childScopedRead(model, operation.readScope)) continue;
+    if (!roots.has(operation.readScope.root)) roots.set(operation.readScope.root, operation.readScope);
+  }
   return [...roots.entries()].map(([name, read]) => ({ entity: modelEntity(model, name), read }));
 }
 
@@ -413,6 +458,14 @@ export function readScopeGenerationErrors(model) {
     const at = `use-cases.${operation.name} (${read.block}.reads, lectura acotada, DSL 2.27)`;
     if (read.shape === 'single' && !scopedLoadOf(model, operation)) {
       errors.push(`${at}: carga la fila sin su id ni una clave natural de un campo, y la lectura acotada carga por una de las dos (loadScoped). Recibe el id de ${read.root} o su clave natural.`);
+    }
+    const child = childScopedRead(model, read);
+    if (child && (read.shape !== 'single' || read.relations.length > 0)) {
+      errors.push(
+        `${at}: acota una hija del agregado (${read.root}, de ${child.root.name}) ${read.shape !== 'single' ? 'en un listado' : 'por un camino a otra raíz'}; ` +
+          'de una hija solo se genera la lectura de UNA fila con un campo suyo, que el handler compara tras cargar la raíz. Acota la raíz o lee la hija por su id.'
+      );
+      continue;
     }
     if (read.shape !== 'single' && !operation.finder) {
       errors.push(

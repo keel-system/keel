@@ -18,7 +18,7 @@
 //     doc-check contra el adaptador.
 
 import { tokenContract } from '@keel-system/keel-core/gen/identity-providers';
-import { READ_SCOPE_KEY_CASES, readMissMessage, readScopeNote, readScopePath, readScopeText, scopedLoadOf, scopedReadsOf, scopedRootsOf } from '@keel-system/keel-core/gen/read-scope';
+import { READ_SCOPE_KEY_CASES, childScopedRead, readMissMessage, readScopeNote, readScopePath, readScopeText, scopedLoadOf, scopedReadsOf, scopedRootsOf } from '@keel-system/keel-core/gen/read-scope';
 import { operationError } from '@keel-system/keel-core/gen/declared-errors';
 import { documentShape } from '@keel-system/keel-core/gen/document';
 import { persistedMembers, snakeCase } from '@keel-system/keel-core/gen';
@@ -303,10 +303,22 @@ export function readScopeEndpointLines(model, operation, variable) {
 }
 
 /** La llamada que nombra la nota del handler en una lectura de una fila. */
+/**
+ * G55: la lectura acotada de una HIJA se carga por el puerto de su raíz (`findBy<Hija>Id`) y la compara el handler; esto es
+ * lo que la nota neutral necesita del lenguaje: la raíz y cómo se pregunta al scope. Null si lo acotado es una raíz.
+ */
+export function readScopeChild(model, operation) {
+  const child = childScopedRead(model, operation.readScope);
+  const variable = operation.messageKind === 'query' ? 'query' : 'cmd';
+  return child ? { root: child.root.name, admits: `${variable}.${READ_SCOPE_FIELD}.Admits(…)` } : null;
+}
+
 export function readScopeHandlerCall(model, operation, finderCallText) {
   const load = scopedLoadOf(model, operation);
   if (!load) return finderCallText;
   const variable = operation.messageKind === 'query' ? 'query' : 'cmd';
+  const child = childScopedRead(model, operation.readScope);
+  if (child) return `h.${repositoryParam(child.root)}.FindBy${child.child.name}ID(ctx, ${variable}.${goExported(load.input)})`;
   const root = model.entities.find((entity) => entity.name === operation.readScope.root);
   return `h.${repositoryParam(root)}.${goExported(load.method)}(ctx, ${variable}.${goExported(load.input)}, ${variable}.${READ_SCOPE_FIELD})`;
 }
@@ -314,7 +326,11 @@ export function readScopeHandlerCall(model, operation, finderCallText) {
 /** La nota del handler: la neutral, con los nombres de Go. */
 export function readScopeHandlerNote(model, operation, finderCallText) {
   const variable = operation.messageKind === 'query' ? 'query' : 'cmd';
-  return readScopeNote(operation.readScope, { scope: `${variable}.${READ_SCOPE_FIELD}`, call: readScopeHandlerCall(model, operation, finderCallText) });
+  return readScopeNote(operation.readScope, {
+    scope: `${variable}.${READ_SCOPE_FIELD}`,
+    call: readScopeHandlerCall(model, operation, finderCallText),
+    child: readScopeChild(model, operation)
+  });
 }
 
 // ─── Los archivos ────────────────────────────────────────────────────────────────────────────────

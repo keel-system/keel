@@ -54,8 +54,8 @@ import { historyProbeBlock, historyProbeUsings } from './history-probes.js';
 import { batchFixtureRegistration, batchProbeBlock, batchProbeUsings, batchProjectReference } from './batch-probes.js';
 import { batchJobFixtureRegistration, batchJobProbeBlock, batchJobProbeClasses, batchJobProbeUsings } from './batch-job-probes.js';
 import { batchKeyFixtureRegistration, batchKeyProbeBlock, batchKeyProbeUsings } from './batch-key-probes.js';
-import { derivedColumn, derivedKey, invariantProbeBlock } from './invariant-probes.js';
-import { searchProbeBlock, searchProjectReference } from './search-probes.js';
+import { derivedColumn, derivedKey, invariantProbeBlock, invariantSubject } from './invariant-probes.js';
+import { searchProbeBlock, searchProjectReference, searchSubject } from './search-probes.js';
 import { claimOrderField, claimsForEntity, rescueProbes, screamingSnake, snakeCase, sweepClaims, sweepConfig } from '@keel-system/keel-core/gen';
 import { guardClaimsFor, storedState, usesSweepClaims } from '../../src/scaffold/claim.js';
 import { usesReconciliationClaims, usesReconciliationSettings } from '../../src/scaffold/reconciliation-claim.js';
@@ -466,6 +466,36 @@ export function childReliefProbes(model, root, { state, first, port, id }) {
  * ¿Hace cumplir la entidad la cota de ese campo (DSL 2.31, D25)? Entonces el Save la rechaza con INVARIANT_VIOLATED antes
  * de escribir nada y el texto largo no llega al motor; la longitud de la columna la mide la comparación con el catálogo.
  */
+/**
+ * El campo con el que la sonda de G54 mide los dos guardados en una petición: un texto obligatorio de la raíz que no es el
+ * id, ni una lista, ni la versión declarada, ni de autoría (lo pone la persistencia). Solo con bloqueo optimista: la sonda
+ * guarda sobre la versión que leería. Null si la raíz no tiene ninguno.
+ */
+// Un sujeto con bloque exclusivo (catalog-invariants, catalog-search) solo ejecuta sus vectores: no lleva las sondas comunes
+// de cada raíz, tampoco la de G54, y su veredicto de save-stale-tracked no espera ninguna.
+export function exclusiveProbeSubject(model) {
+  return Boolean(invariantSubject(model) || searchSubject(model));
+}
+
+export function trackedProbeMember(model, root) {
+  if (!root.usesOptimisticLocking) return null;
+  // Ni de autoría (la pone la persistencia) ni de una clave: un campo descriptivo, sin unicidad ni plegado.
+  const excluded = new Set(['createdBy', 'updatedBy', ...(root.naturalKey ?? []), ...(root.indexes ?? []).flatMap((index) => index.fields ?? [])]);
+  return (
+    domainMembers(model, root).find(
+      (member) =>
+        member.kind === 'field' &&
+        !member.declaredLock &&
+        !member.field.isId &&
+        !member.field.list &&
+        !member.field.unique &&
+        member.field.required &&
+        member.field.csType === 'string' &&
+        !excluded.has(member.name)
+    ) ?? null
+  );
+}
+
 function guardedBound(entity, field) {
   return (entity.invariantPlan?.bounds ?? []).some((bound) => bound.field === field.name && !bound.element);
 }
@@ -537,7 +567,9 @@ function probesCs(model, namespace, harness = null) {
     const beforePaymentSweep = beforeReadScope + readScopeSampleCount(model, root);
     // Y las del relevo de un índice condicionado sobre una hija (G12), las últimas de todas.
     const beforeRelief = beforePaymentSweep + paymentSweepSampleCount(model, root);
-    const total = beforeRelief + childReliefSampleCount(model, root);
+    // Y las de los dos guardados en una petición (G54), las últimas de todas.
+    const beforeTracked = beforeRelief + childReliefSampleCount(model, root);
+    const total = beforeTracked + (trackedProbeMember(model, root) ? 2 : 0);
     for (let n = 1; n <= total; n++) states.push(sampleState(model, root, ctx, `${root.name.toLowerCase()}${n}`));
     const refs = [...ctx.refs];
     for (const ref of refsBefore) ctx.refs.add(ref);
@@ -616,6 +648,39 @@ function probesCs(model, namespace, harness = null) {
     const members = domainMembers(model, root);
     const allNames = [...members.map((m) => m.name), ...(root.usesOptimisticLocking && !root.declaresLockVersion ? [LOCK_VERSION.field] : [])];
     const memberOf = (key) => members.find((m) => m.name === key || m.relation?.name === key)?.name;
+    // G54 (corrida room-bookings-dotnet): dos guardados del mismo agregado en UNA petición, con otra confirmando entretanto.
+    // Save releía el grafo con la consulta rastreada y EF devolvía la fila del primer guardado, con sus valores: el campo que
+    // vuelve a su valor de entonces no se escribía y se quedaba el de la otra (sabotaje save-stale-tracked).
+    const tracked = trackedProbeMember(model, root);
+    if (tracked) {
+      const field = csMember(tracked.name);
+      const version = members.find((member) => member.declaredLock)?.name ?? LOCK_VERSION.field;
+      const from = (source, overrides) => allNames.map((name) => `${csMember(name)} = ${overrides[name] ?? `${source}.${csMember(name)}`},`).join('\n                ');
+      tests.push(`    [Fact]
+    public async Task ${root.name}_GuardarDosVecesEnUnaPeticionNoPierdeLoConfirmadoEntretanto() =>
+        await InScope(async services =>
+        {
+            var one = ${state(beforeTracked + 1)};
+            var two = ${state(beforeTracked + 2)};
+            await ${repo}.Save(new ${root.name}(one), Cancel);
+            // Otra petición confirma otro valor entretanto: la versión pasa a 1.
+            var theirs = new ${root.name}State
+            {
+                ${from('one', { [tracked.name]: `two.${field}`, [version]: '0' })}
+            };
+            await InScope(other => other.GetRequiredService<${port}>().Save(new ${root.name}(theirs), Cancel));
+            // Esta petición, que ya guardó el agregado, vuelve a poner el valor de antes sobre la versión 1 que leería.
+            var mine = new ${root.name}State
+            {
+                ${from('one', { [version]: '1' })}
+            };
+            await ${repo}.Save(new ${root.name}(mine), Cancel);
+            var read = await InScope(other => other.GetRequiredService<${port}>().FindById(one.${id}, Cancel));
+            Assert.NotNull(read);
+            Assert.NotEqual(one.${field}, two.${field});
+            Assert.Equal(one.${field}, read.${field});
+        });`);
+    }
     const clashTest = (title, keys, entry, { both = {}, onClash = {}, samples = [4, 5], precondition = null } = {}) => {
       const keyMembers = new Set(keys.map(memberOf).filter(Boolean));
       const build = (source, overrides) =>

@@ -45,7 +45,7 @@ import { deadlineNotes } from './timer.js';
 import * as history from './history.js';
 import { BATCH_ITEM_COMPONENT } from './batch.js';
 import { batchNote } from '@keel-system/keel-core/gen/batch';
-import { scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
+import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { cacheHandlerNote } from './cache.js';
 import { uploadHandlerNotes } from './storage.js';
 import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
@@ -580,6 +580,9 @@ function handlerNotes(model, operation) {
   // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
   const outcome = callOutcomeNote(operation, (constant) => `domain.CallOutcome${constant.charAt(0).toUpperCase()}${constant.slice(1)}`);
   if (outcome) notes.push(outcome);
+  // G53: el endpoint de un barrido sobre el cronómetro adelanta su tick; este handler solo lo ejecuta el cronómetro.
+  const trigger = manualTriggerNote(model, operation.name);
+  if (trigger) notes.push(trigger);
   for (const eventName of operation.emits ?? []) {
     const event = (model.events ?? []).find((e) => e.name === eventName);
     const emitters = [...new Set((event?.emittedBy ?? []).filter((e) => e.operation === operation.name && e.aggregate).map((e) => e.aggregate))];

@@ -15,6 +15,7 @@
 //     motor si el MISMO predicado la admite. Fuera: vacío con `not-found`, el error declarado con `forbidden`.
 
 import {
+  childScopedRead,
   readMissMessage,
   readScopePath,
   readScopeText,
@@ -431,9 +432,20 @@ function methodsIncludeBean(model) {
 }
 
 /** La nota del handler, la de keel-core, con los nombres de Java. */
+/**
+ * G55: la lectura acotada de una HIJA se carga por el puerto de su raíz (`findBy<Hija>Id`) y la compara el handler; esto es
+ * lo que la nota neutral necesita del lenguaje: la raíz y cómo se pregunta al scope. Null si lo acotado es una raíz.
+ */
+export function readScopeChild(model, operation) {
+  const child = childScopedRead(model, operation.readScope);
+  return child ? { root: child.root.name, admits: `query.${READ_SCOPE}().admits(…)` } : null;
+}
+
 export function readScopeHandlerCall(model, operation, finderCallText) {
   const load = scopedLoadOf(model, operation);
   if (!load) return finderCallText;
+  const child = childScopedRead(model, operation.readScope);
+  if (child) return `${child.root.name[0].toLowerCase()}${child.root.name.slice(1)}Repository.${child.finder}(query.${load.input}())`;
   const repository = `${operation.readScope.root[0].toLowerCase()}${operation.readScope.root.slice(1)}Repository`;
   return `${repository}.${load.method}(query.${load.input}(), query.${READ_SCOPE}())`;
 }

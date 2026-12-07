@@ -30,6 +30,8 @@ import { controllerBatchCall, atomicTransaction } from './batch.js';
 import { batchSuccessStatus } from '@keel-system/keel-core/gen/batch';
 import { controllerBatchJobMethods, controllerKeyedBatchMethod, usesAsyncBatchJobs, usesBatchJobs, usesKeyedBatches } from './batch-jobs.js';
 import { TRANSACTION_CONTEXT_TS } from './repositories.js';
+import { TIMER_KINDS_TS, TIMER_STORE_TS, scheduleKindConstant } from './timer.js';
+import { manualTriggerOf } from '@keel-system/keel-core/gen/timer-plan';
 
 export const VALUE_READERS_TS = 'src/infrastructure/rest/value-readers.ts';
 export const PAGEABLE_READING_TS = 'src/infrastructure/rest/pageable-reading.ts';
@@ -228,7 +230,9 @@ function renderController(model, service, routed) {
     // Los lotes asíncronos (DSL 2.30, fase B): el alta y las rutas del trabajo.
     ...(routed.some((operation) => isAsyncBatch(model, operation)) ? ['@Inject(BatchJobs) private readonly batchJobs: BatchJobs'] : []),
     // Los lotes síncronos con clave (DSL 2.30, D15).
-    ...(routed.some((operation) => isKeyedBatch(model, operation)) ? ['@Inject(KeyedBatches) private readonly keyedBatches: KeyedBatches'] : [])
+    ...(routed.some((operation) => isKeyedBatch(model, operation)) ? ['@Inject(KeyedBatches) private readonly keyedBatches: KeyedBatches'] : []),
+    // El disparo manual de un barrido (G53).
+    ...(routed.some((operation) => manualTriggerOf(model, operation.name)) ? ['@Inject(TimerStore) private readonly timerStore: TimerStore'] : [])
   ];
   const constructor = injected.length === 1 ? `  constructor(${injected[0]}) {}` : `  constructor(\n    ${injected.join(',\n    ')}\n  ) {}`;
   const body = `${tsdoc(`Operaciones HTTP de ${service.controllerClass.replace(/V1Controller$/, '')}. Solo traduce: lee la petición, despacha el caso de uso y devuelve su resultado.`)}@Controller(${tsString(model.api.routeBase.replace(/^\//, ''))})
@@ -245,6 +249,21 @@ ${readers.join('\n\n')}`;
 function renderMethod(model, operation, imports, readers) {
   const route = operation.route;
   const decorator = DECORATOR_BY_METHOD[route.method];
+  // G53: el endpoint de un barrido sobre el cronómetro no lo despacha; adelanta su tick (keel-core, timer-plan.js).
+  if (manualTriggerOf(model, operation.name)) {
+    imports.push(
+      { symbol: decorator, from: '@nestjs/common' },
+      { symbol: 'TimerStore', from: TIMER_STORE_TS },
+      { symbol: 'TimerKinds', from: TIMER_KINDS_TS }
+    );
+    return `${tsdoc(operation.description, '  ')}  @${decorator}(${tsString(nestPath(route.path))})
+  @HttpCode(${route.status})
+  async ${operation.name}(): Promise<void> {
+    // Disparo manual: el tick vence ya y lo ejecuta UNA réplica, sin esperarlo aquí; si ya corre una pasada, no arranca
+    // otra (el mismo arriendo que el reloj).
+    await this.timerStore.trigger(TimerKinds.${scheduleKindConstant(operation.name)});
+  }`;
+  }
   imports.push({ symbol: decorator, from: '@nestjs/common' }, { symbol: operation.messageClass, from: messagePath(operation) });
   const resultType = returnTypeOf(operation);
   if (operation.responseDto && !operation.batch) imports.push({ symbol: operation.responseDto.name, from: classPath(DIRS.dtos, operation.responseDto.name), type: true });

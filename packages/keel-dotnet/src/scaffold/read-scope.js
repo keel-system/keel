@@ -16,7 +16,7 @@
 //   · `ReadScopeTests`: la clave de caché (RS-9), ReadScopes desde un principal (RS-10) y el 403 del cable (RS-11), las
 //     tres sin base; RS-1 a RS-8 las miden db-check y doc-check contra el adaptador.
 
-import { readMissMessage, readScopePath, readScopeText, scopedLoadOf, scopedReadsOf, scopedRootsOf, READ_SCOPE_KEY_CASES } from '@keel-system/keel-core/gen/read-scope';
+import { childScopedRead, readMissMessage, readScopePath, readScopeText, scopedLoadOf, scopedReadsOf, scopedRootsOf, READ_SCOPE_KEY_CASES } from '@keel-system/keel-core/gen/read-scope';
 import { operationError } from '@keel-system/keel-core/gen/declared-errors';
 import { persistedMembers } from '@keel-system/keel-core/gen/relational';
 import { documentShape, DOCUMENT_ID } from '@keel-system/keel-core/gen/document';
@@ -386,9 +386,20 @@ export function readScopeStamp(operation, resolvedIdentity = null) {
 }
 
 /** La llamada que nombra la nota del handler en una lectura de una fila. */
+/**
+ * G55: la lectura acotada de una HIJA se carga por el puerto de su raíz (`findBy<Hija>Id`) y la compara el handler; esto es
+ * lo que la nota neutral necesita del lenguaje: la raíz y cómo se pregunta al scope. Null si lo acotado es una raíz.
+ */
+export function readScopeChild(model, operation) {
+  const child = childScopedRead(model, operation.readScope);
+  return child ? { root: child.root.name, admits: `query.${READ_SCOPE_PROPERTY}.Admits(…)` } : null;
+}
+
 export function readScopeHandlerCall(model, operation, finderCallText) {
   const load = scopedLoadOf(model, operation);
   if (!load) return finderCallText;
+  const child = childScopedRead(model, operation.readScope);
+  if (child) return `await ${csLocal(child.root.name)}Repository.${csMember(child.finder)}(query.${csMember(load.input)}, cancellationToken)`;
   return `await ${csLocal(operation.readScope.root)}Repository.${csMember(load.method)}(query.${csMember(load.input)}, query.${READ_SCOPE_PROPERTY}, cancellationToken)`;
 }
 

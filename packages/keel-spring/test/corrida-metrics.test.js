@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
 import { scaffoldService } from '../src/scaffold/index.js';
-import { audit, footprint, footprintOf, keepsEveryLine, loadDigestViews, byDirectory, parseCorrida, series, verdict } from '../src/lib/corrida-metrics.js';
+import { audit, extendsAtMemberLevel, footprint, footprintOf, keepsEveryLine, loadDigestViews, byDirectory, parseCorrida, series, verdict } from '../src/lib/corrida-metrics.js';
 import { AGENT_HOLE, GENERATOR_GAPS_FILE } from '@keel-system/keel-core/gen/footprint-gate';
 import { scaffoldService as scaffoldGo } from '../../keel-go/src/scaffold/index.js';
 import { tmpDir } from './helpers/tmp.js';
@@ -267,4 +267,24 @@ test('ampliar es conservar cada línea de build en orden, sin contar los imports
     keepsEveryLine('package domain\n\ntype Q interface{}\n', 'package domain\n\nimport (\n\t"context"\n)\n\ntype Q interface {\n\tFind(ctx context.Context) error\n}\n'),
     true
   );
+});
+
+test('ampliar es añadir MIEMBROS: una línea dentro de un método de build lo reforma, aunque no borre nada (G54)', () => {
+  // La corrida room-bookings-dotnet: un ChangeTracker.Clear() dentro del Save generado pasaba por «ampliado».
+  const save = 'public sealed class RoomRepository\n{\n    public async Task Save(Room room)\n    {\n        var row = await Load();\n        Apply(row);\n    }\n}\n';
+  assert.equal(extendsAtMemberLevel(save, save.replace('        var row', '        db.ChangeTracker.Clear();\n        var row')), false);
+  assert.equal(extendsAtMemberLevel(save, save.replace('    }\n}', '    }\n\n    public Task<int> Count()\n    {\n        return Task.FromResult(0);\n    }\n}')), true);
+  // Un javadoc con {@code x} no abre ningún bloque: el método nuevo del puerto sigue siendo un miembro.
+  const port = 'public interface RoomRepository {\n    /** Carga por {@code id}. */\n    Room load(UUID id);\n}\n';
+  assert.equal(extendsAtMemberLevel(port, port.replace('}\n', '\n    /** Las de {@code from}. */\n    List<Room> since(Instant from);\n}\n')), true);
+  // Go: un método más en la interfaz es un miembro; una línea en el cuerpo de una función de build, no.
+  const go = 'package domain\n\ntype Q interface {\n\tFind(ctx context.Context) error\n}\n\nfunc load() error {\n\treturn nil\n}\n';
+  assert.equal(extendsAtMemberLevel(go, go.replace('\tFind(ctx context.Context) error\n', '\tFind(ctx context.Context) error\n\tCount(ctx context.Context) int\n')), true);
+  assert.equal(extendsAtMemberLevel(go, go.replace('\treturn nil\n', '\tlog.Print("x")\n\treturn nil\n')), false);
+  // TypeScript: un campo en la clase es un miembro; una asignación en el constructor de build, no.
+  const ts = 'export class Dto {\n  readonly id: string;\n  constructor(props: { readonly id: string }) {\n    this.id = props.id;\n  }\n}\n';
+  assert.equal(extendsAtMemberLevel(ts, ts.replace('  readonly id: string;\n', '  readonly id: string;\n  readonly roomId: string;\n')), true);
+  assert.equal(extendsAtMemberLevel(ts, ts.replace('    this.id = props.id;\n', '    this.id = props.id;\n    this.roomId = props.id;\n')), false);
+  // Lo que no es código (el README) no tiene bloques: todo lo añadido es ampliar.
+  assert.equal(extendsAtMemberLevel('# Servicio\n\nTexto.\n', '# Servicio\n\nTexto.\n\n## Más\n'), true);
 });

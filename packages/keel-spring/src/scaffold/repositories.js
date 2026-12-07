@@ -21,6 +21,7 @@ import * as conditionalUniqueness from './conditional-uniqueness.js';
 import { textFoldImport } from './text-fold.js';
 import { entityFinders, finderFields, jpaFinderMethods, likePatternHelper, portFinderMethods } from './finders.js';
 import { isScopedRoot, readScopeJpaMethods, readScopePortMethods } from './read-scope.js';
+import { childScopedOwners } from '@keel-system/keel-core/gen/read-scope';
 import { listsUnscoped } from '@keel-system/keel-core/gen/features';
 import { partialUniqueIndexes } from './persistence-members.js';
 import { collectInternalEntities, keyShadow, naturalKeyBatchReason, naturalKeyIsIdentity, uniqueFields } from '@keel-system/keel-core/gen/relational';
@@ -306,8 +307,8 @@ export function internalUniqueFinders(model, entity) {
 export function childDeadlineFinders(model, entity) {
   if (!entity.isAggregateRoot) return [];
   const seen = new Set();
-  return modelDeadlines(model)
-    .map(({ entity: owned }) => deadlineOwner(model, owned))
+  // Las hijas con un plazo (G46) y las que se leen acotadas (G55): las dos se cargan por la raíz con el id de la hija.
+  return [...modelDeadlines(model).map(({ entity: owned }) => deadlineOwner(model, owned)), ...childScopedOwners(model, entity.name)]
     .filter((owner) => owner?.child && owner.root.name === entity.name && !seen.has(owner.child.name) && seen.add(owner.child.name))
     .map((owner) => ({
       owner,
@@ -432,8 +433,8 @@ export function renderPort(model, entity, paginated, batchLookup) {
   for (const child of childDeadlineFinders(model, entity)) {
     imports.add('java.util.Optional');
     methods.push(`    /**
-     * El ${entity.name} que contiene el ${child.owner.child.name} con este id: lo usa el cronómetro, que solo tiene el id
-     * de la hija para despachar su plazo.
+     * El ${entity.name} que contiene el ${child.owner.child.name} con este id: lo usan el plazo de la hija (el cronómetro
+     * solo tiene su id) y la lectura acotada de la hija, que la carga por la raíz.
      */
     Optional<${entity.name}> ${child.name}(${child.javaType} ${child.param});`);
   }

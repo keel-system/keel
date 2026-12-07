@@ -42,7 +42,7 @@ import { deadlineHandlerNote, lateTransitionNote } from '@keel-system/keel-core/
 import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
 import { clockDependencies, lateTransitionHint } from './timer.js';
 import { relievingOperations, idempotencyOutcomeCode, scheduleDispatch, dispatchNote, carriesEntryGate, entryGateNote, usesEntryGate, ownershipNotes } from '@keel-system/keel-core/gen';
-import { scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
+import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { COMMAND_DISPATCHER_TS } from './mediator.js';
 import { OPERATION_CACHE_TS } from './cache.js';
 import { cacheNote } from '@keel-system/keel-core/gen/cache-plan';
@@ -72,7 +72,7 @@ import { portPath as clientPortPath } from './http-clients.js';
 import { projectorPath, readerPath, replicaBatchFinder, replicas } from './projections.js';
 import { repositoryOf, isPartialUpdate } from '@keel-system/keel-core/gen/features';
 import { VERSIONED_TS, carriesExpectedVersions, conditionalHandlerNote, returnsVersioned, versionedType } from './conditional-writes.js';
-import { readScopeHandlerCall, readScopeImport } from './read-scope.js';
+import { readScopeChild, readScopeHandlerCall, readScopeImport } from './read-scope.js';
 import { readScopeNote, optionalIdentityNote } from '@keel-system/keel-core/gen/read-scope';
 import { compensationNote } from '@keel-system/keel-core/gen/compensation';
 export { isPartialUpdate };
@@ -618,7 +618,8 @@ function handlerNotes(model, operation) {
   // La lectura acotada (DSL 2.27): el adaptador ya filtra; la nota neutral dice qué pasar y que no se filtre a mano.
   const scopedRead = readScopeNote(operation.readScope, {
     scope: `${ownerParam}.readScope`,
-    call: readScopeHandlerCall(model, operation, operation.finder ? finderCall(operation.finder) : '')
+    call: readScopeHandlerCall(model, operation, operation.finder ? finderCall(operation.finder) : ''),
+    child: readScopeChild(model, operation)
   });
   if (scopedRead) notes.push(scopedRead);
   // La identidad opcional (DSL 2.27, R3c): null es «anónimo», el token roto ya fue un 401 en el borde.
@@ -651,6 +652,9 @@ function handlerNotes(model, operation) {
   // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
   const outcome = callOutcomeNote(operation, (constant) => `CallOutcome.${constant.toUpperCase()}`);
   if (outcome) notes.push(outcome);
+  // G53: el endpoint de un barrido sobre el cronómetro adelanta su tick; este handler solo lo ejecuta el cronómetro.
+  const trigger = manualTriggerNote(model, operation.name);
+  if (trigger) notes.push(trigger);
   for (const { dependency, need } of operation.dependencyNeeds ?? []) notes.push(needNote(dependency, need, operation, model));
   for (const note of projectionNotes(model, operation)) notes.push(note);
   for (const eventName of operation.emits ?? []) {

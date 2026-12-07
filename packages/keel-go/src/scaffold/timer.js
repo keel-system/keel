@@ -70,8 +70,10 @@ import { tablePurges } from './purge.js';
 import { retentionKindRows, retentionWiring } from './data-lifecycle.js';
 import { agingSweeps } from '@keel-system/keel-core/gen/aging-targets';
 import { DRAIN_CASES, claimDrains, clusterRecurrings, scheduledByTimer, timerPurges, timerSchedules, usesTimer } from '@keel-system/keel-core/gen/timer-plan';
+
 import { pascalCase } from '@keel-system/keel-core/gen';
 import { BATCH_JOB } from '@keel-system/keel-core/gen/batch-store';
+import { SCHEDULE_TRIGGER_BODY, usesManualTriggers } from './schedule-trigger.js';
 import { batchJobTimerWiring, batchKindRows, usesAsyncBatchJobs } from './batch-jobs.js';
 
 export { usesDeadlines, usesTimer, deadlineHandlerNote, lateTransitionNote, deadlineOf };
@@ -454,6 +456,7 @@ export function generate(model) {
           { path: `${application.dir}/clock.go`, content: packageFile(model, application, { imports: ['time'], body: CLOCK_BODY }) }
         ]
       : []),
+    ...(usesManualTriggers(model) ? [{ path: `${domain.dir}/schedule_trigger.go`, content: packageFile(model, domain, { imports: ['context'], body: SCHEDULE_TRIGGER_BODY }) }] : []),
     file('doc', [], '', { doc: PACKAGE_DOC }),
     file('kinds', [], kindsBody(model)),
     file('timer', ['context', 'fmt', 'strconv', 'strings', 'time', 'github.com/google/uuid', 'internal/platform/config'], timerBody()),
@@ -1665,7 +1668,7 @@ const CRON_CASES_ROWS = CRON_UTC_CASES.map(([spec, from, next]) => `\t\t{${goStr
 // ─── El almacén relacional: las sentencias de keel-core, tal cual ────────────────────────────────
 
 /** Las sentencias que el almacén usa, por su nombre de keel-core, y la constante Go de cada una. */
-export const TIMER_STATEMENT_NAMES = ['dbNow', 'arm', 'ensureRecurring', 'claimLock', 'claimMark', 'claimed', 'complete', 'reschedule', 'fail', 'nextDueMs', 'parkedCount', 'lagMs', 'purge'];
+export const TIMER_STATEMENT_NAMES = ['dbNow', 'arm', 'ensureRecurring', 'claimLock', 'claimMark', 'claimed', 'complete', 'reschedule', 'fail', 'nextDueMs', 'parkedCount', 'lagMs', 'purge', 'trigger'];
 export const statementConstant = (name) => `timer${cap(name).replace(/^Db/, 'DB')}`;
 
 function relationalStoreBody(model) {
@@ -1954,6 +1957,23 @@ func (s *TimerStore) Purge(ctx context.Context, retentionDays int) (int64, error
 		return err
 	})
 	return purged, err
+}
+
+// Trigger es el disparo manual de un barrido (G53): su recurrente vence ya y el sondeador de esta réplica despierta.
+func (s *TimerStore) Trigger(ctx context.Context, kind string) (bool, error) {
+	var fired int64
+	err := s.tx.write(ctx, func(q DBTX) error {
+		var err error
+		fired, err = timerExec(ctx, q, timerTrigger, map[string]any{"kind": kind})
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	if fired > 0 && s.tx.timerArmed != nil {
+		s.tx.timerArmed(time.Now())
+	}
+	return fired > 0, nil
 }
 
 // anyOf es una lista de textos como lista de argumentos.
@@ -2301,6 +2321,33 @@ func (s *TimerStore) Purge(ctx context.Context, retentionDays int) (int64, error
 		return 0, err
 	}
 	return result.DeletedCount, nil
+}
+
+// Trigger es el disparo manual de un barrido (G53): su recurrente vence ya si no está arrendado, aparcado ni vencido
+// (KEEL_TIMER_DOCUMENT.triggerFilter de keel-core), y el sondeador de esta réplica despierta.
+func (s *TimerStore) Trigger(ctx context.Context, kind string) (bool, error) {
+	timers, err := s.timers()
+	if err != nil {
+		return false, err
+	}
+	free := bson.A{
+		bson.D{{Key: "$eq", Value: bson.A{"$claimed_until", nil}}},
+		bson.D{{Key: "$lt", Value: bson.A{"$claimed_until", "$$NOW"}}},
+	}
+	filter := bson.D{
+		{Key: "kind", Value: kind},
+		{Key: "parked_at", Value: nil},
+		{Key: "$expr", Value: bson.D{{Key: "$and", Value: bson.A{bson.D{{Key: "$gt", Value: bson.A{"$due_at", "$$NOW"}}}, bson.D{{Key: "$or", Value: free}}}}}},
+	}
+	result, err := timers.UpdateOne(ctx, filter, bson.A{bson.D{{Key: "$set", Value: bson.D{{Key: "due_at", Value: "$$NOW"}}}}})
+	if err != nil {
+		return false, err
+	}
+	fired := result.ModifiedCount > 0
+	if fired && s.tx.timerArmed != nil {
+		s.tx.timerArmed(time.Now())
+	}
+	return fired, nil
 }
 `;
 }

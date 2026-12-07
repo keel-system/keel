@@ -17,7 +17,7 @@
 // Y las de los LOTES ASÍNCRONOS (DSL 2.30, fase B, gen/batch-store.js): el alta con su clave y su ventana (D13), la valla
 // del cursor (D9), la página de resultados, el final de una sola vez y la purga de lo terminado (D10).
 //
-// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished]
+// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease]
 //   (podman o docker; ~1 min). Con sabotaje, verde = el sabotaje cae en exactamente sus casos.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -39,6 +39,8 @@ const SABOTAGES = {
   // El retraso sin el filtro de kinds (inc. 11): cuenta un kind que ninguna réplica conoce, y la alerta saltaría tras cada
   // despliegue que retire uno.
   'lag-all-kinds': { breaks: ['retraso'], apply: (s) => ({ ...s, lagMs: s.lagMs.replace('kind IN (:kinds) AND ', '') }) },
+  // El disparo manual sin respetar el arriendo (G53): adelanta un barrido que ya corre y otra réplica arranca otra pasada.
+  'trigger-steals-lease': { breaks: ['disparo manual'], apply: (s) => ({ ...s, trigger: s.trigger.replace(/ AND \(claimed_until IS NULL OR claimed_until < [^)]*\)\)?$/, '') }) },
   'no-fence': { breaks: ['valla'], apply: (s) => ({ ...s, complete: s.complete.replace(' AND claim_token = :token', '') }) },
   // La página del historial sin el desempate del id (DSL 2.29): a igual hora el orden lo decide el motor.
   'history-order': { breaks: ['historial-orden'], apply: (s) => s, history: (h) => ({ ...h, pageTail: h.pageTail.replace(', h.id DESC', ', h.id ASC') }) },
@@ -306,6 +308,16 @@ async function check(engine) {
     run(S.arm, { id: uuid(), kind: KIND, entityId: ids[0], spec: null, dueAt: ahead(3600) });
     run(S.fire, { kind: KIND });
     step(engine, 'arnés (age y fire)', aged && claim(uuid()).length === 1);
+
+    // El disparo manual (G53): el recurrente libre vence ya; el arrendado (corre una pasada) y el aparcado, no.
+    reset();
+    const recurringRow = (kind) => run(S.arm, { id: uuid(), kind, entityId: NIL_ENTITY_ID, spec: '* * * * *', dueAt: ahead(3600) });
+    ['schedule:free', 'schedule:running', 'schedule:parked'].forEach(recurringRow);
+    sql(engine, name, `UPDATE keel_timer SET claimed_until = ${literal(engine, ahead(600))} WHERE kind = 'schedule:running';`);
+    sql(engine, name, `UPDATE keel_timer SET parked_at = ${literal(engine, ago(1))} WHERE kind = 'schedule:parked';`);
+    for (const kind of ['schedule:free', 'schedule:running', 'schedule:parked']) run(S.trigger, { kind });
+    const triggered = sql(engine, name, `SELECT kind FROM keel_timer WHERE due_at <= ${literal(engine, ahead(5))} ORDER BY kind;`).map(([kind]) => kind);
+    step(engine, 'disparo manual', triggered.join(',') === 'schedule:free', `vencieron ${triggered.join(', ') || 'ninguno'}`);
 
     // SKIP LOCKED: una sesión tiene bloqueado el primer candidato; la otra, a la vez, toma el siguiente sin esperarla.
     reset();

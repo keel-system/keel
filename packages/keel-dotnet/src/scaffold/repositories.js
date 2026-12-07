@@ -35,6 +35,7 @@ import { loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './condi
 import { filterRecordFiles, finderEnums, needsOrdering, portFinderMethods, relationalFinderMethods, sortConstants } from './finders.js';
 import { domainMembers } from './entities.js';
 import { readScopePortMethods, readScopeRelationalMethods, scopedLoadsOf } from './read-scope.js';
+import { childScopedOwners } from '@keel-system/keel-core/gen/read-scope';
 import { listsUnscoped } from '@keel-system/keel-core/gen/features';
 import { childDeadlinesOf, relationalArming, timerDependencies } from './timer.js';
 import { childIdDocumentPath } from '@keel-system/keel-core/gen/internal-unique';
@@ -247,8 +248,8 @@ export function uniqueFieldFinders(model, entity) {
  */
 export function childDeadlineFinders(model, entity) {
   const seen = new Set();
-  return childDeadlinesOf(model, entity)
-    .map(({ owner }) => owner)
+  // Las hijas con un plazo (G46) y las que se leen acotadas (G55): las dos se cargan por la raíz con el id de la hija.
+  return [...childDeadlinesOf(model, entity).map(({ owner }) => owner), ...childScopedOwners(model, entity.name)]
     .filter((owner) => !seen.has(owner.child.name) && seen.add(owner.child.name))
     .map((owner) => ({
       owner,
@@ -397,8 +398,8 @@ function renderPort(model, entity) {
     methods.push(
       `${xmlDoc(
         [
-          `El ${entity.name} que contiene el ${child.owner.child.name} con este id: lo usa el cronómetro, que solo tiene el id`,
-          'de la hija para despachar su plazo.'
+          `El ${entity.name} que contiene el ${child.owner.child.name} con este id: lo usan el plazo de la hija (el cronómetro`,
+          'solo tiene su id) y la lectura acotada de la hija, que la carga por la raíz.'
         ],
         '    '
       )}    Task<${entity.name}?> ${child.name}(${child.type} ${child.local}, CancellationToken cancellationToken = default);`
@@ -504,6 +505,9 @@ function renderAdapter(model, entity) {
   const involved = collectInternalEntities(model, entity).filter((candidate) => candidate.persisted);
   const usings = [
     'Microsoft.EntityFrameworkCore',
+    // ForgetTracked (G54): las entradas del rastreador y sus navegaciones.
+    'Microsoft.EntityFrameworkCore.ChangeTracking',
+    'Microsoft.EntityFrameworkCore.Metadata',
     repositoriesNamespace(model),
     persistenceNamespace(model),
     rowsNamespace(model),
@@ -682,7 +686,8 @@ ${history.historyRecordLine(entity, 'deleted', idName, '                    ')} 
     ...sortConstants(model, entity),
     '    // El agregado entero: lo que se carga con la raíz y se borra con ella. Las colecciones van en consultas',
     '    // aparte (QuerySplittingBehavior.SplitQuery): con un JOIN, cada hija multiplicaría las filas de la página.',
-    `    private IQueryable<${row}> Graph() => db.Set<${row}>()${includes};`
+    `    private IQueryable<${row}> Graph() => db.Set<${row}>()${includes};`,
+    FORGET_TRACKED(row)
   ];
   const body = `${xmlDoc([
     `Adaptador del puerto ${portClass(entity)} sobre EF Core. Usa el DbContext del ámbito, el de la transacción que abrió`,
@@ -703,6 +708,53 @@ ${mappers.join('\n\n')}
   if (body.includes('SweepPass.Claimed(')) usings.push(sweepPassNamespace(model));
   return { path, content: csFile({ namespace, usings, body }) };
 }
+
+/**
+ * G54 (corrida room-bookings-dotnet, 2026-12-06): Save relee el grafo con una consulta RASTREADA, y si la misma petición ya
+ * lo había cargado EF devuelve esas instancias con los valores de entonces (no las pisa con lo que lee) y compara contra
+ * ellos. Un campo que vuelve a su valor viejo no se escribe, y lo que otra escritura confirmó entretanto se pierde. Antes de
+ * releer se sueltan del rastreador la raíz y su grafo SIN cambios pendientes: lo añadido y aún sin guardar no se toca (no
+ * es `ChangeTracker.Clear()`). El grafo se recorre por los metadatos de EF, sin la navegación de vuelta al padre.
+ */
+const FORGET_TRACKED = (row) => `
+    /// <summary>
+    /// Suelta del rastreador la raíz que casa y su grafo, si la misma petición ya los cargó y no tienen cambios pendientes:
+    /// sin esto Save compararía contra los valores de entonces y perdería lo que otra escritura confirmó entretanto (G54).
+    /// </summary>
+    private void ForgetTracked(Func<${row}, bool> match)
+    {
+        var tracked = db.ChangeTracker.Entries<${row}>().FirstOrDefault(e => match(e.Entity));
+        if (tracked is not null)
+        {
+            Forget(tracked, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        }
+    }
+
+    private static void Forget(EntityEntry entry, HashSet<object> seen)
+    {
+        if (!seen.Add(entry.Entity))
+        {
+            return;
+        }
+        foreach (var collection in entry.Collections)
+        {
+            foreach (var child in collection.CurrentValue?.Cast<object>().ToList() ?? [])
+            {
+                Forget(entry.Context.Entry(child), seen);
+            }
+        }
+        foreach (var reference in entry.References)
+        {
+            if (reference.TargetEntry is { } target && reference.Metadata is INavigation { IsOnDependent: false })
+            {
+                Forget(target, seen);
+            }
+        }
+        if (entry.State == EntityState.Unchanged)
+        {
+            entry.State = EntityState.Detached;
+        }
+    }`;
 
 function sortableBlock(model, entity) {
   const row = rowClass(entity.name);
@@ -828,6 +880,7 @@ function saveMethodBody(model, entity, helpers) {
                 {
                     // La versión que el agregado LEYÓ es el valor original del token: EF escribe
                     // UPDATE … WHERE lock_version = @leída, y cero filas es otra escritura que ganó (o la borró).
+                    ForgetTracked(r => r.${idProp} == entity.${idProp});
                     row = await Graph().SingleOrDefaultAsync(r => r.${idProp} == entity.${idProp}, cancellationToken)
                         ?? throw new OptimisticLockConflict(${csString(entity.name)}, entity.${idProp}.ToString());${arming ? `\n                    ${arming.capture}` : ''}${snapshotBefore}
                     Apply(row, entity);
@@ -835,7 +888,8 @@ function saveMethodBody(model, entity, helpers) {
                     row.${versionProp} = expected + 1;
                 }`);
   } else {
-    lines.push(`                var row = await Graph().SingleOrDefaultAsync(r => r.${idProp} == entity.${idProp}, cancellationToken);
+    lines.push(`                ForgetTracked(r => r.${idProp} == entity.${idProp});
+                var row = await Graph().SingleOrDefaultAsync(r => r.${idProp} == entity.${idProp}, cancellationToken);
                 if (row is null)
                 {
                     row = new ${row} { ${idProp} = entity.${idProp} };

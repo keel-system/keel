@@ -104,7 +104,7 @@ ${indent}SweepPass.Claimed(${size}, ${batch});
 export const sweepPassNamespace = (model) => namespaceOf(model, 'appSupport');
 
 /** Las sentencias del almacén relacional, en el orden en que se emiten: los nombres son los de `timerStatements`. */
-export const TIMER_STATEMENTS = Object.freeze(['dbNow', 'arm', 'ensureRecurring', 'claimLock', 'claimMark', 'claimed', 'complete', 'reschedule', 'fail', 'nextDueMs', 'parkedCount', 'lagMs', 'purge']);
+export const TIMER_STATEMENTS = Object.freeze(['dbNow', 'arm', 'ensureRecurring', 'claimLock', 'claimMark', 'claimed', 'complete', 'reschedule', 'fail', 'nextDueMs', 'parkedCount', 'lagMs', 'purge', 'trigger']);
 
 /** El nombre de la constante C# de una sentencia: `claimLock` → `ClaimLockSql`. */
 export const statementConstant = (name) => `${name[0].toUpperCase()}${name.slice(1)}Sql`;
@@ -708,6 +708,12 @@ public interface ITimerStore
 
     /// <summary>La purga de la tabla: vencido hace más de la retención y sin reclamar (R4, R7).</summary>
     Task<int> Purge(int retentionDays, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// El disparo manual de un barrido (G53): su recurrente vence ya y el sondeador de esta réplica despierta. No toca una fila
+    /// arrendada (corre una pasada, aquí o en otra réplica: no se arranca otra), aparcada ni ya vencida.
+    /// </summary>
+    Task<bool> Trigger(string kind, CancellationToken cancellationToken = default);
 }`;
 }
 
@@ -963,6 +969,16 @@ ${constants}
 
     public Task<int> Purge(int retentionDays, CancellationToken cancellationToken = default) =>
         Execute(db, PurgeSql, new() { ["retentionDays"] = retentionDays }, cancellationToken);
+
+    public async Task<bool> Trigger(string kind, CancellationToken cancellationToken = default)
+    {
+        var fired = await Execute(db, TriggerSql, new() { ["kind"] = kind }, cancellationToken) > 0;
+        if (fired)
+        {
+            wakeup.Notify(DateTimeOffset.UtcNow);
+        }
+        return fired;
+    }
 
     // ─── La conexión y los marcadores ───────────────────────────────────────────────────────────
 
@@ -1372,6 +1388,35 @@ public sealed class TimerStore(DocumentDatabase database, PersistenceTransaction
         };
         var result = await Collection.DeleteManyAsync(filter, cancellationToken);
         return (int)result.DeletedCount;
+    }
+
+    public async Task<bool> Trigger(string kind, CancellationToken cancellationToken = default)
+    {
+        // KEEL_TIMER_DOCUMENT.triggerFilter de keel-core: vence ya si no está arrendado, aparcado ni vencido.
+        var filter = new BsonDocument
+        {
+            { "kind", kind },
+            { "parked_at", BsonNull.Value },
+            {
+                "$expr",
+                new BsonDocument("$and", new BsonArray
+                {
+                    new BsonDocument("$gt", new BsonArray { "$due_at", "$$NOW" }),
+                    new BsonDocument("$or", new BsonArray
+                    {
+                        new BsonDocument("$eq", new BsonArray { "$claimed_until", BsonNull.Value }),
+                        new BsonDocument("$lt", new BsonArray { "$claimed_until", "$$NOW" })
+                    })
+                })
+            }
+        };
+        var result = await Collection.UpdateOneAsync(filter, Pipeline(new BsonDocument("due_at", "$$NOW")), cancellationToken: cancellationToken);
+        var fired = result.ModifiedCount > 0;
+        if (fired)
+        {
+            wakeup.Notify(DateTimeOffset.UtcNow);
+        }
+        return fired;
     }
 }`;
 }

@@ -38,6 +38,8 @@ import { EXPECTED_VERSIONS, carriesExpectedVersions, endpointPrelude, returnsVer
 import { readScopeEndpointLines } from './read-scope.js';
 import { BATCH_ITEM_COMPONENT } from './batch.js';
 import { batchJobEndpoints, batchJobRouteRows, isKeyedBatch, keyedBatchSpecLiteral, missingKeyGuard } from './batch-jobs.js';
+import { SCHEDULE_TRIGGER } from './schedule-trigger.js';
+import { manualTriggerOf } from '@keel-system/keel-core/gen/timer-plan';
 import { batchSuccessStatus } from '@keel-system/keel-core/gen/batch';
 
 /** ¿Resuelve esta operación la identidad del llamante contra las credenciales del recurso (resolvedBy)? */
@@ -121,7 +123,10 @@ export function apiPlan(model) {
   for (const service of model.services ?? []) {
     const served = (service.operations ?? []).filter(servedOperation);
     if (served.length === 0) continue;
-    const body = served.flatMap((operation) => [renderEndpoint(model, operation, plan), renderReader(model, operation, plan)]).join('\n\n');
+    // G53: el disparo manual de un barrido no lee nada ni despacha: no lleva lector.
+    const body = served
+      .flatMap((operation) => (manualTriggerOf(model, operation.name) ? [renderEndpoint(model, operation, plan)] : [renderEndpoint(model, operation, plan), renderReader(model, operation, plan)]))
+      .join('\n\n');
     plan.files.push({ path: endpointsFile(model, service), content: packageFile(model, layout(model).httpapi, { imports: ENDPOINT_IMPORTS, body: `\n${body}\n` }) });
   }
   plan.files.push(routesFile(model));
@@ -135,6 +140,21 @@ export function generate(model) {
 // ─── Endpoints ──────────────────────────────────────────────────────────────────────────────────
 
 function renderEndpoint(model, operation, plan) {
+  // G53: el endpoint de un barrido sobre el cronómetro no lo despacha; adelanta su tick (keel-core, timer-plan.js).
+  const trigger = manualTriggerOf(model, operation.name);
+  if (trigger) {
+    const { method, path, status } = operation.route;
+    return `// ${endpointName(operation)} atiende ${method} ${model.api.routeBase}${path} (${operation.name}): el disparo manual del barrido.
+// No lo despacha: el tick vence ya y lo ejecuta UNA réplica, sin esperarlo aquí; si ya corre una pasada, no arranca otra
+// (el mismo arriendo que el reloj).
+func (a *api) ${endpointName(operation)}(w http.ResponseWriter, r *http.Request) error {
+	if _, err := a.useCases.${SCHEDULE_TRIGGER.field}().Trigger(r.Context(), ${goString(trigger.kind)}); err != nil {
+		return err
+	}
+	w.WriteHeader(${statusOf(status)})
+	return nil
+}`;
+  }
   // Un lote (DSL 2.30) responde BatchResponse (o el error del culpable), no el resultado del caso de uso.
   if (operation.batch?.execution === 'async') return batchJobEndpoints(model, operation, plan);
   if (operation.batch) return renderBatchEndpoint(model, operation, plan);

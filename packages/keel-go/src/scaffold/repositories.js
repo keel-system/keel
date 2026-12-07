@@ -39,6 +39,7 @@ import {
 import { SYSTEM_ACTOR } from '@keel-system/keel-core/gen/relational';
 import { listsUnscoped, repositoryRoots, resolvedByOf, usesPersistence, usesRelational } from '@keel-system/keel-core/gen/features';
 import { readScopePortMethods, readScopeRelationalMethods } from './read-scope.js';
+import { childScopedOwners } from '@keel-system/keel-core/gen/read-scope';
 import { enumConstant, goExported, goUnexported, GO_PROJECTION } from '../lib/go-projection.js';
 import { alignRows, goString } from '../lib/go-source.js';
 import { sqlDialect, storeDir } from '../lib/relational-engine.js';
@@ -235,8 +236,8 @@ export function internalUniqueFinders(model, entity) {
  */
 export function childDeadlineFinders(model, entity) {
   const seen = new Set();
-  return childDeadlinesOf(model, entity)
-    .map(({ owner }) => owner)
+  // Las hijas con un plazo (G46) y las que se leen acotadas (G55): las dos se cargan por la raíz con el id de la hija.
+  return [...childDeadlinesOf(model, entity).map(({ owner }) => owner), ...childScopedOwners(model, entity.name)]
     .filter((owner) => !seen.has(owner.child.name) && seen.add(owner.child.name))
     .map((owner) => ({
       owner,
@@ -331,7 +332,7 @@ function portBody(model, entity) {
   }
   for (const child of childDeadlineFinders(model, entity)) {
     method(
-      `el ${name} que contiene el ${child.owner.child.name} con ese id: lo usa el cronómetro, que solo tiene el uuid de la hija para despachar su plazo. found es false si no es de ninguno.`,
+      `el ${name} que contiene el ${child.owner.child.name} con ese id: lo usan el plazo de la hija (el cronómetro solo tiene su uuid) y la lectura acotada de la hija, que la carga por la raíz. found es false si no es de ninguno.`,
       `${child.name}(ctx context.Context, ${child.local} uuid.UUID) (*${name}, bool, error)`
     );
   }

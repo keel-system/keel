@@ -45,6 +45,7 @@ import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
 import { MANAGEMENT_LISTEN, MANAGEMENT_SERVER, MANAGEMENT_SHUTDOWN, TELEMETRY_FLUSH, TELEMETRY_START } from './telemetry.js';
 import { usesRelational } from '@keel-system/keel-core/gen/features';
 import { purgedByTimer } from '@keel-system/keel-core/gen/timer-plan';
+import { SCHEDULE_TRIGGER, usesManualTriggers } from './schedule-trigger.js';
 import { BATCH_JOBS, BATCH_JOB_STORE_VAR, batchJobStoreWiring, usesBatchJobs } from './batch-jobs.js';
 import { CLOCK, DEADLINES, DEADLINES_VAR, TIMER_IMPORT, TIMER_WORKER, deadlinesReadParameters, deadlinesWiring, timerWiring, usesDeadlines, usesTimer, usesTimerSchedules } from './timer.js';
 
@@ -312,6 +313,8 @@ ${usesApi(model) ? `\tuseCases := ${newUseCasesCall(model, 'logger', undefined, 
   if (usesRequestIdempotency(model)) repositories.push({ indent: '\t\t', cells: [`${IDEMPOTENCY_STORE.field}:`, `${store.name}.NewIdempotencyStore(transactions),`] });
   // Los lotes asíncronos (DSL 2.30): el almacén de los trabajos, el mismo que limpia su purga.
   if (usesBatchJobs(model)) repositories.push({ indent: '\t\t', cells: [`${BATCH_JOBS.field}:`, `${BATCH_JOB_STORE_VAR},`] });
+  // G53: el disparo manual. Otro TimerStore sobre las mismas transacciones: el despertar del sondeador va por ellas.
+  if (usesManualTriggers(model)) repositories.push({ indent: '\t\t', cells: [`${SCHEDULE_TRIGGER.field}:`, `${store.name}.NewTimerStore(transactions),`] });
   const clients = usesGoHttpClients(model) && dispatchesUseCases(model);
   if (clients) {
     for (const client of model.httpClients) repositories.push({ indent: '\t\t', cells: [`${clientField(client)}:`, `${clientParam(client)},`] });

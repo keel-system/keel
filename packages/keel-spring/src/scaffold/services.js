@@ -36,7 +36,7 @@ import { usesCorrelation, correlationImport } from './correlation.js';
 import { deadlineHandlerNote, lateTransitionNote } from '@keel-system/keel-core/gen/deadlines';
 import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
 import { deadlinesClass, scheduleTimerClass } from './timer.js';
-import { scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
+import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { claimMechanism } from './claim.js';
 import { cacheNote } from '@keel-system/keel-core/gen/cache-plan';
 import { naturalKeyBatchFinder, naturalKeyFinder } from './repositories.js';
@@ -55,7 +55,7 @@ import { CURRENCY_NOTE_NAMES } from './payments.js';
 import { storedInNote } from '@keel-system/keel-core/gen/natural-key-guard';
 import { rawJsonAnnotations } from './jackson.js';
 import { readScopeNote, optionalIdentityNote } from '@keel-system/keel-core/gen/read-scope';
-import { readScopeComponent, readScopeHandlerCall } from './read-scope.js';
+import { readScopeChild, readScopeComponent, readScopeHandlerCall } from './read-scope.js';
 import {
   carriesExpectedVersions,
   conditionalHandlerNote,
@@ -726,7 +726,8 @@ function renderHandler(model, service, operation) {
   // La lectura acotada (DSL 2.27): el adaptador ya filtra; la nota neutral dice qué pasar y que no se filtre a mano.
   const scopedRead = readScopeNote(operation.readScope, {
     scope: `${ownerParam}.readScope()`,
-    call: readScopeHandlerCall(model, operation, operation.finder ? finderCall(operation.finder) : '')
+    call: readScopeHandlerCall(model, operation, operation.finder ? finderCall(operation.finder) : ''),
+    child: readScopeChild(model, operation)
   });
   if (scopedRead) notes.push(scopedRead);
   // La identidad opcional (DSL 2.27, R3c): null es «anónimo», el token roto ya fue un 401 en el borde.
@@ -958,6 +959,9 @@ function renderHandler(model, service, operation) {
   // G50: la activación degradada devuelve su desenlace; qué hacer con cada uno es de este handler.
   const outcome = callOutcomeNote(operation, (constant) => `CallOutcome.${constant.toUpperCase()}`);
   if (outcome) notes.push(outcome);
+  // G53: el endpoint de un barrido sobre el cronómetro adelanta su tick; este handler solo lo ejecuta el cronómetro.
+  const trigger = manualTriggerNote(model, operation.name);
+  if (trigger) notes.push(trigger);
   // Orden de los efectos. Solo se dice cuando hay las dos cosas, porque solo entonces
   // se puede equivocar: una llamada saliente NO participa de la transacción, así que
   // si sale antes de la guarda de estado y la guarda rechaza, el rollback deshace la

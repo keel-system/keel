@@ -621,13 +621,19 @@ export abstract class TimerStore {
 
   /** La purga de la tabla: vencido hace más de la retención y sin reclamar (R4, R7). */
   abstract purge(retentionDays: number): Promise<number>;
+
+  /**
+   * El disparo manual de un barrido (G53): su recurrente vence ya y el sondeador de esta réplica despierta. No toca una fila
+   * arrendada (corre una pasada, aquí o en otra réplica: no se arranca otra), aparcada ni ya vencida.
+   */
+  abstract trigger(kind: string): Promise<boolean>;
 }`
   );
 }
 
 // ─── El almacén relacional: las sentencias de keel-core, tal cual ────────────
 
-const STATEMENT_NAMES = ['dbNow', 'arm', 'ensureRecurring', 'claimLock', 'claimMark', 'claimed', 'complete', 'reschedule', 'fail', 'nextDueMs', 'parkedCount', 'lagMs', 'purge'];
+const STATEMENT_NAMES = ['dbNow', 'arm', 'ensureRecurring', 'claimLock', 'claimMark', 'claimed', 'complete', 'reschedule', 'fail', 'nextDueMs', 'parkedCount', 'lagMs', 'purge', 'trigger'];
 
 function sqlTimerStoreFile(model) {
   const engine = engineOf(model);
@@ -801,6 +807,12 @@ export class SqlTimerStore extends TimerStore {
 
   async purge(retentionDays: number): Promise<number> {
     return (await this.exec(SQL.purge, { retentionDays })).affected;
+  }
+
+  async trigger(kind: string): Promise<boolean> {
+    const fired = (await this.exec(SQL.trigger, { kind })).affected > 0;
+    if (fired) this.signal.armed(new Date());
+    return fired;
   }
 }`
   );
@@ -1026,6 +1038,21 @@ export class MongoTimerStore extends TimerStore {
       $expr: { $lt: ['$due_at', { $subtract: ['$$NOW', retentionDays * 86_400_000] }] }
     });
     return result.deletedCount;
+  }
+
+  async trigger(kind: string): Promise<boolean> {
+    // KEEL_TIMER_DOCUMENT.triggerFilter de keel-core: vence ya si no está arrendado, aparcado ni vencido.
+    const result = await this.timers.updateOne(
+      {
+        kind,
+        parked_at: null,
+        $expr: { $and: [{ $gt: ['$due_at', '$$NOW'] }, { $or: [{ $eq: ['$claimed_until', null] }, { $lt: ['$claimed_until', '$$NOW'] }] }] }
+      },
+      [{ $set: { due_at: '$$NOW' } }]
+    );
+    const fired = result.modifiedCount > 0;
+    if (fired) this.signal.armed(new Date());
+    return fired;
   }
 }`
   );

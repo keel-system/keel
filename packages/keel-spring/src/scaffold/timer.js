@@ -132,6 +132,15 @@ export function purgeTimerClass(table) {
 function scheduleKindConstant(operationName) {
   return `SCHEDULE_${operationName.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()}`;
 }
+/**
+ * G53: la llamada del endpoint de un barrido con disparo manual (keel-core, `manualTriggerOf`): adelanta su recurrente en
+ * vez de despachar la operación. Suma los imports y devuelve la sentencia.
+ */
+export function manualTriggerCall(operationName, model, imports) {
+  imports.add(timerImport(model, 'TimerStore'));
+  imports.add(timerImport(model, 'TimerKinds'));
+  return `timerStore.trigger(TimerKinds.${scheduleKindConstant(operationName)});`;
+}
 /** `DispatchJobsScheduleTimer`: el recurrente que dispara el `schedule` de una operación (incremento 8). */
 export function scheduleTimerClass(operationName) {
   return `${cap(operationName)}ScheduleTimer`;
@@ -621,6 +630,12 @@ public interface TimerStore {
 
     /** La purga de la tabla: vencido hace más de la retención y sin reclamar (R4, R7). */
     int purge(int retentionDays);
+
+    /**
+     * El disparo manual de un barrido (G53): su recurrente vence ya y el sondeador de esta réplica despierta. No toca una
+     * fila arrendada (corre una pasada, aquí o en otra réplica: no se arranca otra), aparcada ni ya vencida.
+     */
+    boolean trigger(String kind);
 }`;
 }
 
@@ -634,7 +649,7 @@ function jdbcTimerStore(model) {
   const engine = model.stack.database;
   const sql = timerStatements(engine);
   const mysql = engine === 'mysql';
-  const constants = ['dbNow', 'arm', 'ensureRecurring', 'claimLock', 'claimMark', 'claimed', 'complete', 'reschedule', 'fail', 'nextDueMs', 'parkedCount', 'lagMs', 'purge']
+  const constants = ['dbNow', 'arm', 'ensureRecurring', 'claimLock', 'claimMark', 'claimed', 'complete', 'reschedule', 'fail', 'nextDueMs', 'parkedCount', 'lagMs', 'purge', 'trigger']
     .map((name) => `    private static final String ${name.replace(/([A-Z])/g, '_$1').toUpperCase()} = ${javaText(sql[name])};`)
     .join('\n');
   // La forma del uuid y de la hora en el cable de JDBC: la que deja Hibernate en la misma columna.
@@ -834,6 +849,15 @@ ${constants}
         return jdbc.sql(PURGE).param("retentionDays", retentionDays).update();
     }
 
+    @Override
+    public boolean trigger(String kind) {
+        boolean fired = jdbc.sql(TRIGGER).param("kind", kind).update() > 0;
+        if (fired) {
+            events.publishEvent(new TimerArmed(Instant.now()));
+        }
+        return fired;
+    }
+
 ${binding}
 }`;
   return { path: javaPath(model, TIMER_PKG, 'JdbcTimerStore'), content: javaFile(subPackage(model, TIMER_PKG), imports, body) };
@@ -996,6 +1020,25 @@ public class MongoTimerStore implements TimerStore {
                 new Document("_id", documentId(kind, TimerKinds.NIL_ENTITY_ID)),
                 List.of(new Document("$set", set)),
                 new UpdateOptions().upsert(true));
+    }
+
+    @Override
+    public boolean trigger(String kind) {
+        // KEEL_TIMER_DOCUMENT.triggerFilter de keel-core: vence ya si no está arrendado, aparcado ni vencido.
+        Document filter = new Document("kind", kind)
+                .append("parked_at", null)
+                .append("$expr", new Document("$and", List.of(
+                        new Document("$gt", List.of("$due_at", "$$NOW")),
+                        new Document("$or", List.of(
+                                new Document("$eq", Arrays.asList("$claimed_until", null)),
+                                new Document("$lt", List.of("$claimed_until", "$$NOW")))))));
+        boolean fired = mongo.getCollection(COLLECTION)
+                .updateOne(filter, List.of(new Document("$set", new Document("due_at", "$$NOW"))))
+                .getModifiedCount() > 0;
+        if (fired) {
+            events.publishEvent(new TimerArmed(Instant.now()));
+        }
+        return fired;
     }
 
     @Override

@@ -12,6 +12,8 @@ import { batchRequestClass, controllerBatchCall, BATCH_ITEM_COMPONENT } from './
 import { controllerBatchJobMethods, controllerKeyedBatchCall } from './batch-jobs.js';
 import { usesPersonalData } from '@keel-system/keel-core/gen/personal-data';
 import { commitsBeforeOutbound } from '@keel-system/keel-core/gen/outbound-boundary';
+import { manualTriggerOf } from '@keel-system/keel-core/gen/timer-plan';
+import { manualTriggerCall } from './timer.js';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { DOMAIN_ERROR_RESPONSES as DOMAIN, FRAMEWORK_RESPONSES as FW } from '@keel-system/keel-core/gen/api-errors';
 import { callerResolution } from './security.js';
@@ -171,7 +173,9 @@ function renderController(model, service) {
     // Los lotes asíncronos (DSL 2.30, fase B): el alta y las rutas del trabajo.
     ...(methods.some((method) => method.includes('batchJobs.')) ? [['BatchJobs', 'batchJobs']] : []),
     // Los lotes síncronos con clave (DSL 2.30, D15).
-    ...(methods.some((method) => method.includes('keyedBatches.')) ? [['KeyedBatches', 'keyedBatches']] : [])
+    ...(methods.some((method) => method.includes('keyedBatches.')) ? [['KeyedBatches', 'keyedBatches']] : []),
+    // El disparo manual de un barrido (G53).
+    ...(methods.some((method) => method.includes('timerStore.trigger(')) ? [['TimerStore', 'timerStore']] : [])
   ];
 
   const body = `@RestController
@@ -313,6 +317,18 @@ function renderMethod(model, operation, imports) {
     annotations.push(
       `    @ResponseStatus(${constant ? `HttpStatus.${constant}` : `HttpStatus.valueOf(${route.status})`})`
     );
+  }
+
+  // G53: el endpoint de un barrido sobre el cronómetro no lo despacha; adelanta su tick (keel-core, timer-plan.js).
+  if (manualTriggerOf(model, operation.name)) {
+    imports.delete(`${subPackage(model, messagePackage(operation))}.${operation.messageClass}`);
+    const call = manualTriggerCall(operation.name, model, imports);
+    return `${javadoc(operation.description, '    ')}${annotations.join('\n')}
+    public void ${operation.name}() {
+        // Disparo manual: el tick vence ya y lo ejecuta UNA réplica, sin esperarlo aquí; si ya corre una pasada, no
+        // arranca otra (el mismo arriendo que el reloj).
+        ${call}
+    }`;
   }
 
   const components = messageComponents(model, operation);

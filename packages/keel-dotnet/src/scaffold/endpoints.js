@@ -32,6 +32,8 @@ import { READ_SCOPE_PROPERTY, readScopeStamp } from './read-scope.js';
 import { BATCH_ITEM_COMPONENT } from './batch.js';
 import { batchJobEndpoints, batchJobRouteRows, isAsyncBatch, isKeyedBatch, missingKeyGuard } from './batch-jobs.js';
 import { batchSuccessStatus } from '@keel-system/keel-core/gen/batch';
+import { scheduleKindConstant, timerNamespace } from './timer.js';
+import { manualTriggerOf } from '@keel-system/keel-core/gen/timer-plan';
 
 // Los tipos base que en C# son tipos de VALOR: un ausente se escribe `T?` (Nullable<T>), no una referencia nula.
 const VALUE_BASES = new Set(['int', 'long', 'decimal', 'boolean', 'uuid', 'date', 'timestamp', 'json']);
@@ -201,7 +203,10 @@ function renderEndpoints(model, service, served) {
     namespaceOf(model, 'appSupport'),
     namespaceOf(model, 'abstractions')
   ];
-  const members = served.flatMap((operation) => [renderEndpoint(model, operation, usings), renderReader(model, operation, usings)]);
+  // G53: el disparo manual de un barrido no lee nada ni despacha: no lleva lector.
+  const members = served.flatMap((operation) =>
+    manualTriggerOf(model, operation.name) ? [renderEndpoint(model, operation, usings)] : [renderEndpoint(model, operation, usings), renderReader(model, operation, usings)]
+  );
   const group = service.controllerClass.replace(/V1Controller$/, '');
   const body = `/// <summary>
 /// Operaciones HTTP de ${group}. Solo traducen: leen la petición, despachan el caso de uso y escriben su resultado.
@@ -217,6 +222,17 @@ ${members.join('\n\n')}
 }
 
 function renderEndpoint(model, operation, usings) {
+  // G53: el endpoint de un barrido sobre el cronómetro no lo despacha; adelanta su tick (keel-core, timer-plan.js).
+  if (manualTriggerOf(model, operation.name)) {
+    usings.push(timerNamespace(model));
+    return `${xmlDoc([`${operation.route.method} ${operation.route.path} (${operation.name}).`, operation.description], '    ')}    public static async Task ${csMember(operation.name)}(HttpContext http)
+    {
+        // Disparo manual: el tick vence ya y lo ejecuta UNA réplica, sin esperarlo aquí; si ya corre una pasada, no arranca
+        // otra (el mismo arriendo que el reloj).
+        await http.RequestServices.GetRequiredService<ITimerStore>().Trigger(TimerKinds.${scheduleKindConstant(operation.name)}, http.RequestAborted);
+        HttpReply.Status(http, ${operation.route.status});
+    }`;
+  }
   usings.push(messageNamespace(model, operation));
   const { asBody } = shapeOf(operation);
   // resolvedBy: la identidad del llamante se resuelve al recurso DESPUÉS de leer y validar la entrada (como keel-nest):

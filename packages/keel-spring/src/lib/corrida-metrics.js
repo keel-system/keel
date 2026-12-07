@@ -111,7 +111,9 @@ export const AUDIT_GROUPS = ['sealed', 'reshaped', 'extended', 'withHoles', 'unj
  *   · `sealed`    — build lo dejó completo y no es ampliable: ROJO salvo que esté en generator-gaps.yaml
  *                   (`declared`). Es lo que tapó G34: un módulo de build editado y contado como «decisión»;
  *   · `reshaped`  — ampliable, pero el agente CAMBIÓ líneas de build en vez de solo añadir: ROJO;
- *   · `extended`  — ampliable y solo con líneas añadidas (los imports no cuentan): lo que mandan las convenciones;
+ *   · `extended`  — ampliable y solo con líneas añadidas (los imports no cuentan), y a nivel de MIEMBRO: un método nuevo en
+ *                   el puerto o en el adaptador, no una línea dentro de un método de build (G54, corrida
+ *                   room-bookings-dotnet: un arreglo dentro del `Save` pasaba por ampliado). Lo que mandan las convenciones;
  *   · `withHoles` — build le dejó `TODO (agente)`: su trabajo, que se revisa handler a handler;
  *   · `unjudged`  — la regeneración de hoy no da la huella del manifiesto (el generador cambió desde la corrida):
  *                   sin la versión de build no se juzga; `holesToday` dice si hoy la llevaría.
@@ -154,7 +156,9 @@ export async function audit(projectDir, { generator = null, views = undefined, w
     if (holes) return { group: 'withHoles', item: relative };
     if (!extensibleRule(relative, extensible)) return { group: 'sealed', item: { path: relative, declared: declared.has(relative) } };
     const current = path.join(projectDir, relative);
-    const additive = text != null && fs.existsSync(current) && keepsEveryLine(text, fs.readFileSync(current, 'utf8'));
+    const after = text != null && fs.existsSync(current) ? fs.readFileSync(current, 'utf8') : null;
+    // Ampliar es AÑADIR miembros: conservar todas las líneas de build y no meter ninguna dentro de un cuerpo suyo (G54).
+    const additive = after != null && keepsEveryLine(text, after) && extendsAtMemberLevel(text, after);
     return additive ? { group: 'extended', item: relative } : { group: 'reshaped', item: { path: relative, declared: declared.has(relative) } };
   };
   const classify = (paths) => {
@@ -192,6 +196,56 @@ export function keepsEveryLine(before, after) {
     if (next < wanted.length && line === wanted[next]) next += 1;
   }
   return next === wanted.length;
+}
+
+// El bloque de un TIPO (o de un espacio de nombres): dentro de él, añadir es declarar un miembro. Cualquier otro bloque es el
+// cuerpo de algo que build escribió (un método, un if, un literal), y una línea nueva ahí cambia lo que hace.
+const TYPE_BLOCK = /\b(class|interface|record|struct|enum|namespace|module)\b/;
+
+/**
+ * Las llaves de una línea, EN ORDEN (`{` abre, `}` cierra), sin las de sus cadenas ni las de sus comentarios: una línea de
+ * comentario de bloque (`*`, `/**`) no tiene ninguna, aunque cite `{@code x}`.
+ */
+function braces(line) {
+  const trimmed = line.trim();
+  if (trimmed.startsWith('*') || trimmed.startsWith('/*') || trimmed.startsWith('//')) return '';
+  const code = line
+    .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`/g, '""')
+    .replace(/\/\*.*?\*\//g, '')
+    .replace(/\/\/.*$/, '');
+  return code.replace(/[^{}]/g, '');
+}
+
+/**
+ * Si cada línea que `after` añade a `before` cae a nivel de MIEMBRO: fuera de todo bloque, o dentro del bloque de un tipo.
+ * Una línea añadida dentro del cuerpo de un método de build lo cambia, aunque no borre nada (G54). Las líneas en blanco no
+ * cuentan. El bloque se reconoce por la línea que lo abre (o la anterior, si la llave va sola, como en C#).
+ */
+export function extendsAtMemberLevel(before, after) {
+  const wanted = extensionLines(before);
+  // La pila de bloques abiertos tras cada línea de `before`: su línea de apertura.
+  const stacks = [];
+  const stack = [];
+  wanted.forEach((line, index) => {
+    const opener = line.trim() === '{' ? (wanted.slice(0, index).reverse().find((previous) => previous.trim() !== '') ?? '') : line;
+    for (const brace of braces(line)) {
+      if (brace === '{') stack.push(opener);
+      else stack.pop();
+    }
+    stacks.push([...stack]);
+  });
+  let next = 0;
+  for (const line of extensionLines(after)) {
+    if (next < wanted.length && line === wanted[next]) {
+      next += 1;
+      continue;
+    }
+    if (line.trim() === '') continue;
+    const enclosing = next === 0 ? [] : stacks[next - 1];
+    const innermost = enclosing.at(-1);
+    if (innermost !== undefined && !TYPE_BLOCK.test(innermost)) return false;
+  }
+  return true;
 }
 
 /** Los reescritos agrupados por directorio, para leerlos de un vistazo: dónde decidió el agente. */

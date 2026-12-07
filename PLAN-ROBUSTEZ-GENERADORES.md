@@ -508,7 +508,39 @@ Arreglos del inc. 7:
   Sin el error declarado nada cambia. Sujeto `catalog-key-required`, paridad en `keel-go/test/key-required-parity.test.js`
   (falsada), `test/idempotency-key.test.js` en keel-core, y las cuatro redes de tipos en verde (go-check 284/284).
 
-**Para retomar:** arreglar G53–G55 en el orden de la tabla, cada uno con su prueba, su sabotaje y su red, como en el inc. 6b.
-G53 pide decidir antes si el DSL tiene que poder declarar el disparo manual asíncrono y su exclusión con el tick.
-Después, repetir la corrida de keel-go desde un `build` limpio como control (y las demás si algún arreglo toca lo que ya
-puntuó).
+- **G53** (hecho, sin tocar el DSL): un barrido con `schedule` y endpoint, sin entrada ni salida, tiene sobre el cronómetro
+  un DISPARO MANUAL. El endpoint no despacha la operación: adelanta su recurrente con la sentencia `trigger` de keel-core,
+  que no toca una fila arrendada, aparcada ni ya vencida, despierta al sondeador y responde en el acto. Así el disparo es
+  asíncrono, no se solapa nunca con un tick (el mismo arriendo, también entre réplicas) y no arranca una segunda pasada.
+  No es una decisión que el diseño pueda tomar de otra forma: un disparo síncrono o sin exclusión no tiene uso legítimo, y
+  el barrido que devuelve algo sigue despachándose. Lo neutral en `gen/timer-plan.js` (`manualTriggers`,
+  `manualTriggerNote`) y `gen/timer-store.js` (`trigger`, `KEEL_TIMER_DOCUMENT.triggerFilter`); en keel-go, el puerto
+  `domain.ScheduleTrigger` por las Dependencies, porque la API no ve el cronómetro (`src/scaffold/schedule-trigger.js`).
+  Sujetos `dispatch-manual-trigger[-mongo]`, paridad en `keel-go/test/manual-trigger-parity.test.js` (falsada),
+  `timer-sql-check` con `--sabotage=trigger-steals-lease`, y documentado en `docs/dsl/use-cases.md` § `schedule`.
+
+- **G54** (hecho, las dos mitades). keel-dotnet: el `Save` de una raíz relee el grafo con una consulta RASTREADA, y si
+  la misma petición ya lo había cargado EF devolvía esas instancias con los valores de entonces y comparaba contra ellos;
+  un campo que vuelve a su valor viejo no se escribía y se perdía lo que otra escritura confirmó entretanto. Antes de
+  releer, `ForgetTracked` suelta del rastreador la raíz y su grafo SIN cambios pendientes (no `ChangeTracker.Clear()`, que
+  soltaría lo añadido y aún sin guardar). Prueba `keel-dotnet/test/save-tracked.test.js` (falsada) y la sonda
+  `_GuardarDosVecesEnUnaPeticionNoPierdeLoConfirmadoEntretanto` de `db-check`, con `--sabotage=save-stale-tracked`. Los
+  otros tres no lo sufren: no tienen un rastreador que sobreviva al guardado. Y el agujero de la puerta: `audit` daba
+  por «ampliado» cualquier archivo ampliable que conservara todas sus líneas; ahora además cada línea añadida tiene que
+  caer a nivel de MIEMBRO (fuera de todo bloque o dentro del de un tipo), y una dentro del cuerpo de un método de build
+  lo reforma (`extendsAtMemberLevel` en `keel-spring/src/lib/corrida-metrics.js`, con su prueba falsada). Medido sobre
+  las cuatro corridas room-bookings: el `RoomRepository.cs` de dotnet pasa a reformado; los puertos y adaptadores que
+  se ampliaron siguen ampliados.
+
+- **G55** (hecho): la lectura acotada (`ownership`/`scoping` `reads`) de una HIJA del agregado. Las cuatro notas
+  mandaban a un `loadScoped` de la hija, que no existe porque no es raíz, y decían que el adaptador filtraba. Ahora la
+  hija se carga por el puerto de su raíz con `findBy<Hija>Id`, el buscador que ya traían los plazos de G46 y que ahora
+  emiten también para esto, y el handler compara el campo de la hija con `admits` del scope, respondiendo según
+  `readMiss`. Es una sola fila: no hay total que se desvíe. Un listado acotado de una hija, o un camino a otra raíz,
+  lo rechaza la frontera neutral con su motivo. Lo neutral en `gen/read-scope.js` (`childScopedRead`,
+  `childScopedOwners` y la nota); sujetos `inbox-child-scoped[-mongo]`, `keel-core/test/child-read-scope.test.js` y
+  la paridad `keel-go/test/child-read-scope-parity.test.js`, las dos falsadas.
+
+**Para retomar:** los once huecos del inc. 7 (G45 a G55) están arreglados. Siguiente: que room-bookings evolucione
+(declarar `dependencies` del calendario, G47) y repetir la corrida de keel-go desde un `build` limpio como control, y las
+demás si algún arreglo toca lo que ya puntuó. Después, los designGaps del DSL.
