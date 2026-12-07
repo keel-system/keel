@@ -535,7 +535,7 @@ ${contractDoc(model, sub)}/// </remarks>
 public sealed record ${sub.messageRecord}(
     ${params.join(',\n    ')})
 {
-    /// <summary>
+${admittedPublishersCs(sub)}    /// <summary>
     /// Lee el payload del cable${sub.fields.some((f) => f.wireName) ? ' (con los nombres de la fuente: wireName)' : ''}. Un valor que no es de su tipo incumple el contrato y no se
     /// reintenta. ${sub.unknownFields === 'fail' ? 'Un campo de más también (unknownFields: fail).' : 'Los campos de más se ignoran (unknownFields: ignore).'} La PRESENCIA no se comprueba aquí: la comprueba
     /// RequireContract(), después de filtrar.
@@ -559,6 +559,23 @@ ${reads.join(',\n')});
     }${requireContract}
 }`;
   return { path, content: csFile({ namespace, usings, body }) };
+}
+
+// G61 (corrida notifications-spring, 2026-12-07): con `identity.resolvesTo: serviceClient` los emisores admitidos van como DATO
+// en el mensaje, no solo en la nota: el agente los copiaba a una constante propia.
+function admittedPublishersCs(sub) {
+  const admitted = sub.identity?.admittedPublishers;
+  if (!admitted) return '';
+  return `    /// <summary>
+    /// Los clientes máquina que resuelven como emisor (identity.resolvesTo: serviceClient): los de security.serviceClients con
+    /// los scopes de la regla de acceso de la operación. Los deriva build del diseño.
+    /// </summary>
+    public static readonly IReadOnlySet<string> AdmittedPublishers = new HashSet<string>(StringComparer.Ordinal) { ${admitted.map((name) => csString(name)).join(', ')} };
+
+    /// <summary>¿Resuelve este emisor? Si no, es el caso de onUnresolved.</summary>
+    public static bool AdmitsPublisher(string? source) => source is not null && AdmittedPublishers.Contains(source);
+
+`;
 }
 
 function wrappedEnvelopeBody(sub) {
@@ -678,7 +695,7 @@ function contractDoc(model, sub) {
   if (sub.identity) {
     lines.push(
       `Identidad del emisor: resuelve ${sub.identity.field} desde ${sub.identity.from.location === 'header' ? `el header '${sub.identity.from.name}'` : `el campo '${sub.identity.from.name}' del mensaje`}, y pásala YA RESUELTA a la operación. No la leas del payload.` +
-        (publisherResolutionNote(sub.identity) ?? (sub.identity.resolvedBy ? resolvedByNote(resolvedByOf(sub.identity.resolvedBy)) : ' Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.'))
+        (publisherResolutionNote(sub.identity, `${sub.messageRecord}.AdmitsPublisher(source)`) ?? (sub.identity.resolvedBy ? resolvedByNote(resolvedByOf(sub.identity.resolvedBy)) : ' Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.'))
     );
     lines.push(
       sub.identity.onUnresolved === 'deadLetter'

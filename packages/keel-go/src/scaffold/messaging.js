@@ -964,7 +964,7 @@ function messageFieldType(field) {
 }
 
 function messageImports(sub) {
-  return ['encoding/json/jsontext', 'encoding/json/v2', 'fmt', 'strings', 'internal/domain', 'internal/platform/wire', 'github.com/google/uuid', 'time', ...sub.fields.flatMap(fieldImports)];
+  return ['encoding/json/jsontext', 'encoding/json/v2', 'fmt', 'strings', 'internal/domain', 'internal/platform/wire', 'github.com/google/uuid', 'time', ...(sub.identity?.admittedPublishers ? ['slices'] : []), ...sub.fields.flatMap(fieldImports)];
 }
 
 function messageBody(model, sub, plan) {
@@ -1032,6 +1032,24 @@ func ${readerFunc(sub)}(data jsontext.Value) (${name}, error) {
 // descarte SIN reintentos.
 func (m ${name}) RequireContract() error {
 ${contract.length > 0 ? `${contract.join('\n')}\n` : ''}	return nil
+}
+${admittedPublishersGo(sub)}`;
+}
+
+// G61 (corrida notifications-spring, 2026-12-07): con `identity.resolvesTo: serviceClient` los emisores admitidos van como DATO
+// junto al mensaje, no solo en la nota: el agente los copiaba a una constante propia.
+function admittedPublishersGo(sub) {
+  const admitted = sub.identity?.admittedPublishers;
+  if (!admitted) return '';
+  const name = messageStruct(sub);
+  return `
+// ${name}Publishers son los clientes máquina que resuelven como emisor de ${sub.name} (identity.resolvesTo: serviceClient):
+// los de security.serviceClients con los scopes de la regla de acceso de la operación. Los deriva build del diseño.
+var ${name.charAt(0).toLowerCase()}${name.slice(1)}Publishers = []string{${admitted.map(goString).join(', ')}}
+
+// Admits${name}Publisher dice si source resuelve como emisor de ${sub.name}. Si no, es el caso de onUnresolved.
+func Admits${name}Publisher(source string) bool {
+	return slices.Contains(${name.charAt(0).toLowerCase()}${name.slice(1)}Publishers, source)
 }
 `;
 }
@@ -1136,7 +1154,7 @@ function contractDoc(model, sub) {
   if (sub.identity) {
     lines.push(
       `Identidad del emisor: resuelve ${sub.identity.field} desde ${sub.identity.from.location === 'header' ? `el header '${sub.identity.from.name}'` : `el campo '${sub.identity.from.name}' del mensaje`}, y pásala YA RESUELTA a la operación. No la leas del payload.` +
-        (publisherResolutionNote(sub.identity) ?? ' Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.')
+        (publisherResolutionNote(sub.identity, `Admits${messageStruct(sub)}Publisher(source)`) ?? ' Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.')
     );
     lines.push(
       sub.identity.onUnresolved === 'deadLetter'

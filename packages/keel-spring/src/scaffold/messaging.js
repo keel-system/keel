@@ -455,11 +455,31 @@ function renderSubscriptionMessage(model, sub) {
  * Payload del evento ${sub.name}${sub.source ? ` (fuente: ${sub.source})` : ''}.
 ${contractJavadoc(sub, model)} */
 ${annotations.map((a) => `${a}\n`).join('')}public record ${sub.messageRecord}(${components}) {
-${bounded ? '\n    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();\n' : ''}${requireContractMethod(sub)}}`;
+${bounded ? '\n    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();\n' : ''}${admittedPublishersMembers(sub, imports)}${requireContractMethod(sub)}}`;
   return {
     path: javaPath(model, SUBSCRIPTIONS_PKG, sub.messageRecord),
     content: javaFile(subPackage(model, SUBSCRIPTIONS_PKG), [...imports], body)
   };
+}
+
+// G61 (corrida notifications-spring, 2026-12-07): con `identity.resolvesTo: serviceClient` los emisores admitidos van como DATO
+// en el mensaje, no solo en la nota: el agente los copiaba a una constante propia.
+function admittedPublishersMembers(sub, imports) {
+  const admitted = sub.identity?.admittedPublishers;
+  if (!admitted) return '';
+  imports.add('java.util.Set');
+  return `
+    /**
+     * Los clientes máquina que resuelven como emisor (identity.resolvesTo: serviceClient): los de security.serviceClients
+     * con los scopes de la regla de acceso de la operación. Los deriva build del diseño.
+     */
+    public static final Set<String> ADMITTED_PUBLISHERS = Set.of(${admitted.map((name) => JSON.stringify(name)).join(', ')});
+
+    /** ¿Resuelve este emisor? Si no, es el caso de onUnresolved. */
+    public static boolean admitsPublisher(String source) {
+        return source != null && ADMITTED_PUBLISHERS.contains(source);
+    }
+`;
 }
 
 // Envoltura propia de la fuente (envelope: wrapped): el payload cuelga de
@@ -594,7 +614,7 @@ function contractJavadoc(sub, model) {
   if (sub.identity) {
     lines.push(
       `Identidad del emisor: resuelve ${sub.identity.field} desde ${sub.identity.from.location === 'header' ? `el header '${sub.identity.from.name}'` : `el campo '${sub.identity.from.name}' del mensaje`}, y pásala YA RESUELTA a la operación. No la leas del payload: el DSL prohíbe que viaje ahí precisamente para que no haya dos versiones de la verdad.` +
-        resolutionNote(sub.identity)
+        resolutionNote(sub.identity, `${sub.messageRecord}.admitsPublisher(source)`)
     );
     lines.push(
       sub.identity.onUnresolved === 'deadLetter'
@@ -693,8 +713,8 @@ function contractJavadoc(sub, model) {
 // ya generó en el puerto. Sin nombrarlo aquí, el camino de menor resistencia era buscar por la clave
 // natural, y un emisor registrado con otra credencial acababa en la cola de descartes (hallazgo 1 de
 // R9).
-function resolutionNote(identity) {
-  const publishers = publisherResolutionNote(identity);
+function resolutionNote(identity, check = null) {
+  const publishers = publisherResolutionNote(identity, check);
   if (publishers) return publishers;
   if (!identity.resolvedBy) {
     return ' Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.';

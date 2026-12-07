@@ -31,8 +31,11 @@ export function admittedPublishers(layers, subscription) {
     .map(([name]) => name);
 }
 
-/** La nota del listener: qué valores resuelven y qué recibe la operación. `field` es el campo de la identidad. */
-export function publisherResolutionNote(identity) {
+/**
+ * La nota del listener: qué valores resuelven y qué recibe la operación. `check` es cómo nombra el generador la comprobación
+ * que emite junto al mensaje (G61: la lista va como DATO en el código, no solo en la nota; el agente la copiaba).
+ */
+export function publisherResolutionNote(identity, check = null) {
   const admitted = identity?.admittedPublishers;
   if (!admitted) return null;
   const list = admitted.length > 0 ? admitted.map((name) => `'${name}'`).join(', ') : 'ninguno';
@@ -40,6 +43,6 @@ export function publisherResolutionNote(identity) {
     ` El valor es el NOMBRE de un cliente máquina de security.serviceClients (resolvesTo: serviceClient), no la clave de un recurso: ` +
     `resuelve solo si es uno de ${list} —los que tienen los scopes que exige la regla de acceso de la operación, los mismos que ` +
     `podrían llamarla por HTTP—, y a la operación se le pasa ese mismo nombre, que es lo que le pasa la puerta HTTP. La lista la ` +
-    `deriva build del diseño: no la copies de otro sitio. Cualquier otro valor es el caso de onUnresolved, no un error que reintentar.`
+    `deriva build del diseño${check ? ` y la emite como dato: compruébalo con ${check}, no la copies` : ': no la copies de otro sitio'}. Cualquier otro valor es el caso de onUnresolved, no un error que reintentar.`
   );
 }

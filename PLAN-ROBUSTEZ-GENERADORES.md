@@ -607,4 +607,9 @@ huella 35, sin designGaps. Los marcadores y el 404 de la suscripción ya no los 
 sigue copiando, ahora de la nota de build (G61: emitirla como dato). Y G60, el listado paginado de una hija por su raíz,
 que dos corridas escribieron a mano.
 
-**Para retomar:** G60 y G61.
+- **G61** (hecho, 2026-12-07): con `resolvesTo: serviceClient` la lista de emisores va como DATO junto al mensaje (Java y TS
+  `ADMITTED_PUBLISHERS` + `admitsPublisher`, C# `AdmittedPublishers` + `AdmitsPublisher`, Go `Admits<Mensaje>Publisher`) y la
+  nota la nombra. Sujeto `mailer-service-client` (`keel-core/test/helpers/publisher-designs.js`), compilado por los cuatro;
+  paridad en `keel-go/test/subscription-publishers-parity.test.js`, falsada.
+
+**Para retomar:** G60.

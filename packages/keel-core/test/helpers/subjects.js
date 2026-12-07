@@ -9,6 +9,7 @@
 // directorio y falla con cualquier lista de sujetos que el índice no tenga. La matriz de formas (`shape-matrix.js`) entra
 // igual: sus diseños son sujetos, generados en vez de escritos a mano.
 
+import { PUBLISHER_DESIGNS } from './publisher-designs.js';
 import { MARKER_DESIGNS } from './marker-designs.js';
 import { AGENT_SEARCH_DESIGNS } from './agent-search-designs.js';
 import { CHILD_DEADLINE_DESIGNS } from './child-deadline-designs.js';
@@ -40,6 +41,7 @@ export const SUBJECT_LISTS = Object.freeze({
   DEGRADE_ACTIVATION_DESIGNS,
   KEY_REQUIRED_DESIGNS,
   MARKER_DESIGNS,
+  PUBLISHER_DESIGNS,
   MANUAL_TRIGGER_DESIGNS,
   CHILD_READ_SCOPE_DESIGNS,
   BATCH_DESIGNS,
