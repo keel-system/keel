@@ -35,6 +35,7 @@ subscriptions:
       orderId: orderId
     onFailure:
       retry: { maxAttempts: 5, backoff: exponential, initialDelayMs: 500, maxDelayMs: 15000 }
+      retryNotFound: true
       deadLetter: true
 
   StockCountAdjusted:
@@ -79,4 +80,5 @@ subscriptions:
     # absorben esa carrera solos; la DLQ es la red.
     onFailure:
       retry: { maxAttempts: 5, backoff: exponential, initialDelayMs: 500, maxDelayMs: 15000 }
+      retryNotFound: true
       deadLetter: true

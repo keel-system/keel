@@ -59,4 +59,5 @@ subscriptions:
     # reintentos absorben esa carrera solos; la DLQ es la red por si no se resuelve.
     onFailure:
       retry: { maxAttempts: 5, backoff: exponential, initialDelayMs: 500, maxDelayMs: 30000 }
+      retryNotFound: true
       deadLetter: true

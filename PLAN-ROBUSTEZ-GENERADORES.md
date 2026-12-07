@@ -574,3 +574,14 @@ Con el refresh (v0.3.1) la corrida terminó **28/28**, huella 19, 0 sellados cam
 (`docs/corridas/2026-12-07-room-bookings-go.md`). G47, G48, G53 y los demás arreglos del inc. 7 no volvieron a salir.
 
 **Para retomar:** los huecos del inc. 7 (G45 a G59) están arreglados. Siguiente: los designGaps del DSL.
+
+### Los designGaps del DSL que se repiten
+
+- **`subscription-business-rejection`** (hecho, 2026-12-07): la suscripción de notifications decía en prosa que un rechazo
+  de negocio no gasta reintentos, y build reintentaba el «no existe» por la heurística de la carrera de orden
+  (`retriesMissingTarget`, `gen/dead-letter.js`). Ahora `onFailure.retryNotFound: true | false` (DSL 2.33, aditivo) manda
+  sobre la heurística en los cuatro generadores (todos leen `missingTargetRetryDestinations`), con
+  `CHK-MSG-RETRY-NOT-FOUND-UNDECIDED` (decisión sin tomar, solo donde cambia el código: retry, guarda y un 404 de la
+  operación) y `CHK-MSG-RETRY-NOT-FOUND-UNUSABLE`. Las cuatro fixtures que lo disparaban declaran lo que ya hacía la
+  heurística (`true`): `corpus-snapshot` dio 0 diferencias. Falta que notifications (keel-registry) declare `false`.
+- `subscription-identity-resolution` y `templating-marker-grammar`: pendientes.

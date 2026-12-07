@@ -3299,6 +3299,35 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
       );
     }
 
+    // El «no existe» de la operación disparada (DSL 2.33): ¿la carrera de orden que el reintento resuelve, o un rechazo permanente?
+    // El generador lo reintentaba por una heurística y el diseño solo podía contradecirla en prosa (designGap
+    // subscription-business-rejection, corridas notifications de spring y nest, 2026-12-05). Solo se pregunta donde la
+    // respuesta cambia el código: con retry de más de un intento, una guarda en el dominio y un 404 declarado por la operación.
+    {
+      const triggerOp = operations[sub.triggers];
+      const notFound = (triggerOp?.errors ?? []).filter((error) => error && typeof error === 'object' && error.http === 404).map((error) => error.code);
+      const guarded = domainGuardKind(sub.triggers, triggerOp, naturalKeyOfTarget(triggerOp, persistence), layers) !== null;
+      const declared = sub.onFailure?.retryNotFound;
+      if (declared === undefined && maxAttempts > 1 && guarded && notFound.length > 0) {
+        warnIn(scopeOf(where), 'CHK-MSG-RETRY-NOT-FOUND-UNDECIDED',
+          `${where}: reintenta (maxAttempts: ${maxAttempts}) y '${sub.triggers}' declara ${notFound.join(', ')} (404): ¿es la carrera de ` +
+            'orden que el reintento resuelve (el hecho aún no ha llegado) o un rechazo permanente que no debe gastar reintentos? ' +
+            'Decláralo con onFailure.retryNotFound (true o false); sin decirlo, build lo reintenta'
+        );
+      }
+      if (declared === true && (maxAttempts <= 1 || !guarded || notFound.length === 0)) {
+        warn('CHK-MSG-RETRY-NOT-FOUND-UNUSABLE',
+          `${where}.onFailure.retryNotFound: true no reintenta nada — ` +
+            (notFound.length === 0
+              ? `'${sub.triggers}' no declara ningún error 404`
+              : maxAttempts <= 1
+                ? 'la suscripción no declara un retry de más de un intento'
+                : `'${sub.triggers}' no tiene guarda en el dominio, así que el listener reclama antes y el reintento perdería el mensaje`) +
+            ' — quita retryNotFound o declara lo que falta'
+        );
+      }
+    }
+
     // La identidad de quien pide el trabajo: no viene del payload, así que ni cuenta
     // como campo mapeado ni puede estar además en `input`. Que el dato de identidad
     // esté en un solo sitio es lo que impide que dos versiones de la verdad se

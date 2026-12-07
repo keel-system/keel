@@ -146,6 +146,8 @@ function withCompensation(d) {
     input: { ticketId: 'ticketId' },
     onFailure: {
       retry: { maxAttempts: 3, backoff: 'exponential', initialDelayMs: 500, maxDelayMs: 5000 },
+      // El rechazo puede llegar antes que el ticket: la carrera de orden que el reintento resuelve.
+      retryNotFound: true,
       deadLetter: true
     }
   };
@@ -1291,6 +1293,25 @@ export const MUTATIONS = [
       };
     },
     expect: ['CHK-MSG-RETRY-AFTER-CLAIM']
+  },
+  // DSL 2.33 (designGap subscription-business-rejection): ¿se reintenta el «no existe» de la operación disparada?
+  {
+    id: 'M-MSG-RETRY-NOT-FOUND-UNDECIDED',
+    title: 'una suscripción con retry y guarda que dispara una operación con un 404, sin decir si lo reintenta',
+    mutate: (d) => {
+      const sub = d.layers.messaging.subscriptions.TicketEscalated;
+      sub.onFailure.retry = { maxAttempts: 3, backoff: 'exponential', initialDelayMs: 500, maxDelayMs: 5000 };
+      d.layers['use-cases'].operations.noteEscalation.transitions = [{ entity: 'Ticket', from: ['open'], to: 'closed' }];
+    },
+    expect: ['CHK-MSG-RETRY-NOT-FOUND-UNDECIDED']
+  },
+  {
+    id: 'M-MSG-RETRY-NOT-FOUND-UNUSABLE',
+    title: 'retryNotFound: true en una suscripción sin retry',
+    mutate: (d) => {
+      d.layers.messaging.subscriptions.TicketEscalated.onFailure.retryNotFound = true;
+    },
+    expect: ['CHK-MSG-RETRY-NOT-FOUND-UNUSABLE']
   },
   {
     id: 'M-MSG-NO-SCHEMAREF',

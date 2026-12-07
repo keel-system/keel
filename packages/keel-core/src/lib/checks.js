@@ -965,6 +965,20 @@ export const CHECKS = {
     title: 'una suscripción reintenta sobre una operación sin guarda en el dominio: el listener reclama antes y el reintento no ejecuta nada',
     closes: 'declarar la guarda (transición o idempotency payload-field con storedIn), aceptar la pérdida en decisions.yaml o quitar el retry'
   },
+  'CHK-MSG-RETRY-NOT-FOUND-UNDECIDED': {
+    layer: 'messaging',
+    severity: 'warning',
+    nature: 'undecided',
+    title: 'una suscripción con retry dispara una operación que declara un 404 sin decir si ese «no existe» se reintenta',
+    closes: 'declarar onFailure.retryNotFound (true: carrera de orden; false: rechazo permanente) o aceptar el default (se reintenta)'
+  },
+  'CHK-MSG-RETRY-NOT-FOUND-UNUSABLE': {
+    layer: 'messaging',
+    severity: 'warning',
+    nature: 'incoherence',
+    title: 'retryNotFound: true en una suscripción que no puede reintentar el «no existe»',
+    closes: 'quitar retryNotFound, o declarar el retry, la guarda en el dominio o el 404 de la operación'
+  },
   'CHK-MSG-NO-SCHEMAREF': {
     layer: 'messaging',
     severity: 'warning',

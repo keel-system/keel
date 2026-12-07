@@ -34,6 +34,7 @@ subscriptions:
       orderId: orderId
     onFailure:
       retry: { maxAttempts: 5, backoff: exponential, initialDelayMs: 500, maxDelayMs: 15000 }
+      retryNotFound: true
       deadLetter: true
 
   StockCountAdjusted:
@@ -79,4 +80,5 @@ subscriptions:
     # reintentos son para el fallo pasajero; la DLQ, para lo que no se puede procesar.
     onFailure:
       retry: { maxAttempts: 5, backoff: exponential, initialDelayMs: 500, maxDelayMs: 15000 }
+      retryNotFound: true
       deadLetter: true

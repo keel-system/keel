@@ -93,3 +93,31 @@ for (const fixture of ['notification-mailer', 'notification-mailer-mongo']) {
     }
   });
 }
+
+// DSL 2.33 (designGap subscription-business-rejection, corridas notifications de spring y nest, 2026-12-05): el diseño lo
+// decide con `onFailure.retryNotFound`. `false` no reintenta aunque la heurística lo haría; `true` reintenta donde se puede
+// sin perder el mensaje, también sobre un 404 redeclarado.
+test('retryNotFound declarado manda sobre la heurística', () => {
+  const base = { triggerHasDomainGuard: true, retry: RETRY };
+  assert.equal(retriesMissingTarget(sub('A', 't', { ...base, retryNotFound: false })), false);
+  assert.equal(retriesMissingTarget(sub('A', 't', { ...base, retryNotFound: true })), true);
+  // true no puede reintentar donde se perdería el mensaje, ni sin retry.
+  assert.equal(retriesMissingTarget(sub('A', 't', { triggerHasDomainGuard: false, retry: RETRY, retryNotFound: true })), false);
+  assert.equal(retriesMissingTarget(sub('A', 't', { triggerHasDomainGuard: true, retryNotFound: true })), false);
+  // Sobre un 404 redeclarado 422 la heurística no reintenta; si el diseño lo pide, sí.
+  const redeclared = guardedModel(422);
+  assert.equal(retriesMissingTarget(redeclared.subscriptions[0], redeclared), false);
+  assert.equal(retriesMissingTarget({ ...redeclared.subscriptions[0], retryNotFound: true }, redeclared), true);
+});
+
+test('el modelo lleva retryNotFound de la suscripción, y null si el diseño no lo dice', () => {
+  const service = loadService(path.join(FIXTURES_DIR, 'stock-reservation'));
+  const built = buildModel({ manifest: service.manifest, layers: service.layers, stack: { ...STACK_DEFAULTS, broker: 'rabbitmq' }, projection: PROBE });
+  const byName = Object.fromEntries(built.subscriptions.map((s) => [s.name, s]));
+  assert.equal(byName.StockReserved.retryNotFound, true);
+  assert.equal(byName.StockCountAdjusted.retryNotFound, null);
+  const layers = structuredClone(service.layers);
+  layers.messaging.subscriptions.StockReserved.onFailure.retryNotFound = false;
+  const flipped = buildModel({ manifest: service.manifest, layers, stack: { ...STACK_DEFAULTS, broker: 'rabbitmq' }, projection: PROBE });
+  assert.ok(!missingTargetRetryDestinations(flipped, 'rabbitmq').includes(subscriptionDestination('rabbitmq', flipped, flipped.subscriptions.find((s) => s.name === 'StockReserved'))));
+});

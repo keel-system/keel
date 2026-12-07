@@ -243,9 +243,18 @@ export function kafkaListenerRetry(model) {
 // pero si ESTA operación lo declara 422 —la plantilla que no existe por clave, que no va a aparecer—, su
 // contrato es un rechazo a la primera, y reintentarlo cinco veces contradiría al diseño (FL-EVT-002).
 
+// Y desde el DSL 2.33 lo decide el DISEÑO cuando lo declara (`onFailure.retryNotFound`): las corridas notifications
+// (2026-12-05, spring y nest) tenían una suscripción cuyo «no existe» (la plantilla, el remitente) no va a aparecer, y lo
+// decían solo en prosa; build lo reintentaba y los dos agentes lo rodearon a mano. `false` no lo reintenta; `true` lo
+// reintenta donde se puede sin perder el mensaje (la guarda y un retry de más de un intento, que CHK-MSG-RETRY-NOT-FOUND-
+// UNUSABLE exige). Sin declararlo, la heurística de siempre, y CHK-MSG-RETRY-NOT-FOUND-UNDECIDED lo pregunta.
+
 /** ¿Reintenta esta suscripción el «no existe» del caso de uso que dispara? Sin `model` no mira los `code`. */
 export function retriesMissingTarget(sub, model = null) {
-  return Boolean(sub.triggerHasDomainGuard) && (sub.retry?.maxAttempts ?? 1) > 1 && !redeclaresMissingTarget(model, sub.trigger);
+  const possible = Boolean(sub.triggerHasDomainGuard) && (sub.retry?.maxAttempts ?? 1) > 1;
+  if (sub.retryNotFound === false) return false;
+  if (sub.retryNotFound === true) return possible;
+  return possible && !redeclaresMissingTarget(model, sub.trigger);
 }
 
 /** ¿Declara la operación con un `http` distinto de 404 algún `code` que en `model.errors` es de la clase 404? */

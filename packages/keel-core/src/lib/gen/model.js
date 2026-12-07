@@ -3114,6 +3114,9 @@ function collectSubscriptions(layers, services, domainTypes, inlineEnumName, war
       fields,
       retry: def.onFailure?.retry ?? null,
       deadLetter: Boolean(def.onFailure?.deadLetter),
+      // ¿Reintenta el «no existe»? Lo decide el diseño (DSL 2.33, designGap subscription-business-rejection); sin decirlo, null:
+      // la heurística de la carrera de orden de dead-letter.js.
+      retryNotFound: typeof def.onFailure?.retryNotFound === 'boolean' ? def.onFailure.retryNotFound : null,
       // Los rechazos de negocio con los que el mensaje se da por atendido (DSL 2.20).
       acknowledgeOn: def.onFailure?.acknowledgeOn ?? []
     };

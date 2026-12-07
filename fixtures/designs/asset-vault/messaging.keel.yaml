@@ -74,6 +74,7 @@ subscriptions:
       reason: reason
     onFailure:
       retry: { maxAttempts: 5, backoff: exponential, initialDelayMs: 500, maxDelayMs: 15000 }
+      retryNotFound: true
       deadLetter: true
 
   ThumbnailDelivered:

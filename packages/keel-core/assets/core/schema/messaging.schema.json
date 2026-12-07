@@ -210,6 +210,10 @@
                 "default": false,
                 "description": "Tras agotar reintentos, el mensaje va a una cola de mensajes muertos."
               },
+              "retryNotFound": {
+                "type": "boolean",
+                "description": "¿Reintenta la suscripción un «no existe» (un error 404 de la operación que dispara)? true: es la carrera de ORDEN —el hecho que se busca aún no ha llegado— y esperar la resuelve; agotados los intentos va al descarte. false: es un rechazo permanente, como los demás errores de negocio, y no gasta reintentos. Solo con retry de más de un intento y una guarda en el dominio que haga el reintento seguro."
+              },
               "acknowledgeOn": {
                 "type": "array",
                 "uniqueItems": true,
