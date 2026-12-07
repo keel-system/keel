@@ -563,5 +563,11 @@ arrancó desde un `build` limpio. El agente de código paró en la fase 1 con tr
   y `retireRoom` también lo usa, así que el agente escribe `time.Now()`. Se deja para después de la corrida: cambiar
   la firma de esos handlers chocaría con el código que el agente ya escribió.
 
-**Para retomar:** el usuario declara `appliedOn: [404]` en `cancelEvent` (room-bookings 0.3.1), `keel-go build --refresh`
-en el proyecto y retoma `/keel-generate-go`. Después, audit y registro de la corrida; G58; y los designGaps del DSL.
+- **G59** (pendiente): `build --refresh` deja las versiones nuevas de los conflictos (`.go`) en `build/keel-refresh/`,
+  DENTRO del módulo de Go: `go build ./...` y `score-scenarios.sh` fallaban mientras existían, y el orquestador las sacó
+  del módulo a mano. El directorio es neutral (`gen/evolution.js`); solo Go compila todo directorio del módulo.
+
+Con el refresh (v0.3.1) la corrida terminó **28/28**, huella 19, 0 sellados cambiados y `audit` 0 sin declarar
+(`docs/corridas/2026-12-07-room-bookings-go.md`). G47, G48, G53 y los demás arreglos del inc. 7 no volvieron a salir.
+
+**Para retomar:** G58 y G59; después, los designGaps del DSL.
