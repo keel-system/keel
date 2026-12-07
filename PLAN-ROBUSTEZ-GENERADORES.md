@@ -601,3 +601,10 @@ Con el refresh (v0.3.1) la corrida terminó **28/28**, huella 19, 0 sellados cam
   en `go-check`, y falsado con tres sabotajes en los cuatro. notifications (keel-registry, 0.4.1) lo declara.
 
 Con esto los tres designGaps repetidos del DSL están cerrados.
+
+**Corrida de control** (notifications 0.4.1 con keel-spring, `docs/corridas/2026-12-07-notifications-spring.md`): 86/86,
+huella 35, sin designGaps. Los marcadores y el 404 de la suscripción ya no los escribe el agente; la lista de emisores la
+sigue copiando, ahora de la nota de build (G61: emitirla como dato). Y G60, el listado paginado de una hija por su raíz,
+que dos corridas escribieron a mano.
+
+**Para retomar:** G60 y G61.
