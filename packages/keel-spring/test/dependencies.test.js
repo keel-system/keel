@@ -1135,3 +1135,23 @@ test('una activación y un need por la misma llamada: build no elige entre las d
   assert.ok(adapter.includes('notifications.sendOrderConfirmation (activación, onFailure: ignore)'), adapter);
   assert.ok(adapter.includes('throw new UnsupportedOperationException("TODO: fallback getProductsByIds")'));
 });
+
+// G51 (corrida room-bookings-spring, 2026-12-06): el RestClient saliente sale del Builder de Boot, con los conversores del
+// JsonMapper de la aplicación; el estático `RestClient.builder()` usaba Jackson por defecto y los instantes no hablaban el
+// contrato del cable. El módulo que lo autoconfigura va en main.
+test('el RestClient de cada cliente sale del Builder de Boot y spring-boot-restclient va en main (G51)', async () => {
+  const model = modelFrom(baseLayers());
+  const config = generateHttpClients(model).find((file) => file.path.endsWith('Config.java') && file.content.includes('RestClient'));
+  assert.ok(config, 'no se emitió la configuración del RestClient');
+  assert.match(config.content, /RestClient\.Builder restClientBuilder/);
+  assert.match(config.content, /return restClientBuilder\s+\.baseUrl\(baseUrl\)/);
+  assert.doesNotMatch(config.content, /RestClient\.builder\(\)/);
+  const { planService } = await import('../src/scaffold/index.js');
+  const { loadService } = await import('@keel-system/keel-core');
+  const { FIXTURES_DIR } = await import('./helpers/workspace.js');
+  const path = await import('node:path');
+  const service = loadService(path.join(FIXTURES_DIR, 'stock-reservation'));
+  const { files } = planService({ ...service, workspace: FIXTURES_DIR, stack: { database: 'postgresql' }, acceptUnready: true });
+  const gradle = files.find((file) => file.path === 'build.gradle');
+  assert.match(gradle.content, /implementation 'org\.springframework\.boot:spring-boot-restclient'/);
+});

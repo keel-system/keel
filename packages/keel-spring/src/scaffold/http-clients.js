@@ -101,7 +101,15 @@ function renderConfig(model, client) {
     'org.springframework.web.client.RestClient'
   ]);
 
-  const beanParams = [`@Value("\${${client.baseUrlProperty}}") String baseUrl`, `${OUTBOUND_POLICY_CLASS} outboundAddressPolicy`];
+  // G51: el Builder de Boot (prototype, uno por inyección) y no `RestClient.builder()`: trae los conversores con el JsonMapper
+  // de la aplicación, así que el cuerpo saliente y la respuesta hablan el contrato del cable (los instantes, los decimales,
+  // los nulos). Con el builder estático, Jackson por defecto: en la corrida room-bookings-spring (2026-12-06) los instantes
+  // salían en otro formato y el agente lo arregló a mano en un archivo sellado.
+  const beanParams = [
+    `@Value("\${${client.baseUrlProperty}}") String baseUrl`,
+    `${OUTBOUND_POLICY_CLASS} outboundAddressPolicy`,
+    'RestClient.Builder restClientBuilder'
+  ];
   const builderSteps = [];
   const preamble = [];
   const auth = client.auth;
@@ -133,8 +141,8 @@ function renderConfig(model, client) {
 
   // Con telemetría, el cliente es una observación: span CLIENT por llamada, su timer y —lo que
   // más importa— la cabecera `traceparent` hacia el proveedor, que es lo que une su traza a la
-  // nuestra. `RestClient.builder()` a secas no está instrumentado (el que sí lo está es el
-  // Builder que inyecta Boot), así que el registro se pasa explícito.
+  // nuestra. El Builder de Boot ya lo trae con el actuator; se pasa explícito para no depender
+  // de que su customizer esté en el classpath.
   if (usesTelemetry(model)) {
     imports.add('io.micrometer.observation.ObservationRegistry');
     imports.add('org.springframework.beans.factory.ObjectProvider');
@@ -155,7 +163,7 @@ public class ${client.configClass} {
         HttpClient httpClient = outboundAddressPolicy.httpClient(Duration.ofSeconds(5));
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(Duration.ofMillis(${client.readTimeoutMs}));
-${preamble.length > 0 ? preamble.join('\n') + '\n' : ''}        return RestClient.builder()
+${preamble.length > 0 ? preamble.join('\n') + '\n' : ''}        return restClientBuilder
                 .baseUrl(baseUrl)
 ${builderSteps.map((s) => `                ${s}`).join('\n')}${builderSteps.length > 0 ? '\n' : ''}                .requestFactory(requestFactory)
                 .build();

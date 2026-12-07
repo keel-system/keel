@@ -115,6 +115,9 @@ export function generate(model) {
     if (model.httpClients?.some((client) => client.auth?.type === 'oauth2-client-credentials')) {
       dependencies.push("implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'");
     }
+    // El RestClient.Builder de Boot (RestClientAutoConfiguration), con los conversores del JsonMapper de la aplicación
+    // (G51). Hasta entonces este módulo iba solo en test.
+    dependencies.push("implementation 'org.springframework.boot:spring-boot-restclient'");
   }
   if (usesOutboundPolicy(model)) {
     // InetAddressFilter y JdkHttpClientBuilder (OutboundAddressPolicy, el filtro anti-SSRF de los
@@ -172,7 +175,7 @@ export function generate(model) {
     // El de test de webmvc trae `spring-boot-starter-test` y el módulo del TestRestTemplate con el
     // que AbstractFlowIT habla con el servidor (en Boot 4 ya no viene en `spring-boot-test`). Su
     // autoconfiguración lo construye con el RestTemplateBuilder de `spring-boot-restclient`, que
-    // va solo en test: el código de main construye sus RestClient sin el Builder de Boot.
+    // con clientes HTTP va también en main (G51): sus RestClient salen del Builder de Boot.
     "testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'",
     "testImplementation 'org.springframework.boot:spring-boot-restclient'",
     "testRuntimeOnly 'org.junit.platform:junit-platform-launcher'"
