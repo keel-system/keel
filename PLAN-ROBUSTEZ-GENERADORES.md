@@ -645,4 +645,11 @@ cerrado; G60 lo usa, pero el agente reformó el `listVersions` de build para car
   y la del elemento lo es. La relación del elemento con un dueño que no es raíz va anulable (la columna sigue NOT NULL: es
   la clave primaria). En notifications no se veía porque la versión declara su vuelta a la plantilla.
 
-**Para retomar:** los controles de keel-dotnet y keel-go, regenerados con G62.
+**Control en keel-dotnet** (`docs/corridas/2026-12-08-notifications-dotnet-control.md`): 40/40, huella 33, `audit` sin
+reformados ni candidatos. G60, G61 y G62 cerrados: nadie tocó el `ListVersions` de build. Un designGap que no es del diseño:
+
+- **G64** (pendiente): `sweep.<operación>.batch-size` es el lote del RESCATE cuando el único reclamo de build en esa
+  operación es el rescate, pero su clave y su comentario no lo dicen; el agente lo leyó como el lote del barrido entero y
+  reportó una contradicción con el «hasta 200 queued» del diseño (que es otra lectura, la de la cola).
+
+**Para retomar:** el control de keel-go (regenerado con G62) y G64.
