@@ -78,6 +78,8 @@ import { freshIdLiteral, idFieldOf, sampleEntity, sampleValue, PROBE_HELPERS } f
 import { finderBlock } from './lib/finder-probes.js';
 import { FINDER_DESIGNS, SEARCH_DESIGNS } from '../../keel-core/test/helpers/finder-designs.js';
 import { SEARCH_SABOTAGE_SPECS, isSearchSabotage, searchBlock, searchCases, searchSabotageVerdict } from './lib/search-probes.js';
+import { CHILD_PAGE_SABOTAGE_SPECS, childPageBlock, childPageCases, childPageSabotageVerdict, isChildPageSabotage } from './lib/child-page-probes.js';
+import { CHILD_PAGE_DESIGNS } from '../../keel-core/test/helpers/child-page-designs.js';
 import { makeWorkspace, mountDesign, runCommand, FIXTURES_DIR, NEST_READY_DESIGN, declaredAuthorship } from '../test/helpers/workspace.js';
 import { SECURITY_CONTEXT_TS, usesHttpSecurity } from '../src/scaffold/security.js';
 import { CORRELATION_TS, usesApi, usesCorrelation } from '../src/scaffold/rest-support.js';
@@ -174,6 +176,8 @@ const SABOTAGES = {
   // La búsqueda de 2.32: con --subject=catalog-search, cada uno cae en exactamente sus casos FS/SO (order-collation, solo
   // en MySQL).
   ...Object.fromEntries(Object.entries(SEARCH_SABOTAGE_SPECS).filter(([, specs]) => specs.relational).map(([id, specs]) => [id, specs.relational])),
+  // La página de las hijas (G60): con --subject=mailer-child-page, cada uno cae en exactamente sus casos CL.
+  ...Object.fromEntries(Object.entries(CHILD_PAGE_SABOTAGE_SPECS).map(([id, specs]) => [id, specs.relational])),
   // El reclamo del barrido de pagos (G11 de PLAN-CORRIDAS-GELSA.md): con --subject=payment-checkout, cada uno cae en
   // exactamente sus casos PS (PAYMENT_SWEEP_SABOTAGE_CASES).
   // El relevo de un índice condicionado sobre una HIJA (corrida payment-nest): con --subject=mailer-child-conditional caen
@@ -214,7 +218,7 @@ const only = args.find((arg) => arg.startsWith('--database='))?.split('=')[1] ??
 const onlySubject = args.find((arg) => arg.startsWith('--subject='))?.split('=')[1] ?? null;
 const ENGINES = (only ? [only] : ['postgresql', 'mysql']).filter((engine) => DATABASES[engine]);
 // Las formas del esquema que cubre cada sujeto (ver la cabecera).
-const SUBJECTS = ['product-catalog', 'job-dispatch', 'job-dispatch-cycles', 'payout-runs', 'notification-mailer', 'catalog-extended', 'stock-reservation', 'product-catalog-finder', 'product-catalog-authorship', 'mailer-author', 'shop-api', 'catalog-conditional', 'verification-codes', 'vault-scoped', 'shop-scoped', 'cards-logical', 'codes-anonymize', 'codes-delete', 'vault-logical-scoped', 'cards-history', 'cards-history-anonymize', 'vault-history-scoped', 'catalog-batch', 'catalog-batch-atomic', 'catalog-batch-async', 'catalog-batch-keyed', 'catalog-batch-atomic-keyed', 'catalog-invariants', 'catalog-search', 'payment-checkout', 'mailer-child-conditional', 'mailer-child-conditional-enum', 'mailer-optional-vo', 'inbox-child-deadline'];
+const SUBJECTS = ['product-catalog', 'job-dispatch', 'job-dispatch-cycles', 'payout-runs', 'notification-mailer', 'catalog-extended', 'stock-reservation', 'product-catalog-finder', 'product-catalog-authorship', 'mailer-author', 'shop-api', 'catalog-conditional', 'verification-codes', 'vault-scoped', 'shop-scoped', 'cards-logical', 'codes-anonymize', 'codes-delete', 'vault-logical-scoped', 'cards-history', 'cards-history-anonymize', 'vault-history-scoped', 'catalog-batch', 'catalog-batch-atomic', 'catalog-batch-async', 'catalog-batch-keyed', 'catalog-batch-atomic-keyed', 'catalog-invariants', 'catalog-search', 'payment-checkout', 'mailer-child-conditional', 'mailer-child-conditional-enum', 'mailer-optional-vo', 'inbox-child-deadline', 'mailer-child-page'];
 // Los sujetos DERIVADOS, por nombre: los finders de las búsquedas (DSL 2.22) en la forma de lista con un subcampo de value
 // object, el MISMO diseño que mide keel-dotnet (keel-core/test/helpers/finder-designs.js); y la autoría, que ninguna
 // fixture relacional declara: por política sobre product-catalog y DECLARADA sobre notification-mailer (raíz e hija),
@@ -253,7 +257,9 @@ const DERIVED = {
   // Un value object con campos opcionales: el MISMO diseño que miden keel-dotnet y keel-go.
   ...Object.fromEntries(OPTIONAL_VO_DESIGNS.filter((design) => design.name === 'mailer-optional-vo').map((design) => [design.name, design])),
   // El plazo sobre una hija (G46).
-  ...Object.fromEntries(CHILD_DEADLINE_DESIGNS.filter((design) => design.name === 'inbox-child-deadline').map((design) => [design.name, design]))
+  ...Object.fromEntries(CHILD_DEADLINE_DESIGNS.filter((design) => design.name === 'inbox-child-deadline').map((design) => [design.name, design])),
+  // La página de las hijas de una raíz (G60, CL-1 a CL-4).
+  ...Object.fromEntries(CHILD_PAGE_DESIGNS.filter((design) => !design.name.endsWith('-mongo')).map((design) => [design.name, design]))
 };
 const results = [];
 
@@ -416,6 +422,7 @@ function probeScript(model, engine, db, expected) {
   });
   // La búsqueda de 2.32, también antes de los imports.
   const searchCode = searchBlock(model, ctx, { sampleEntity, adapterOf: (owner) => `new ${adapterClass(owner)}(${adapterCtorArgs(model, owner, ctx)})` });
+  const childPageCode = childPageBlock(model, ctx, { sampleEntity, adapterOf: (owner) => `new ${adapterClass(owner)}(${adapterCtorArgs(model, owner, ctx)})` });
   const imports = [...ctx.imports].map((entry) => {
     const [symbol, file] = entry.split('|');
     return `import { ${symbol} } from '${distOf(file)}';`;
@@ -520,7 +527,7 @@ ${invariantCode
     // El sujeto de la búsqueda (DSL 2.32) solo mide sus casos: FS-9 cuenta las filas de la tabla, y el resto de
     // product-catalog ya lo mide su propio sujeto.
     ? searchCode
-    : [blocks.join('\n'), concurrencyBlock(model, engine, roots[0], ctx), idempotencyBlock(model, engine), messagingCode, claimCode, reconciliationCode, paymentSweepCode, timerCode, childTimerCode, purgeBlock(model), purgeTimerBlock(model), lifecycleCode, historyCode, batchCode, batchJobCode, batchKeyCode].join('\n')}
+    : [blocks.join('\n'), concurrencyBlock(model, engine, roots[0], ctx), idempotencyBlock(model, engine), messagingCode, claimCode, reconciliationCode, paymentSweepCode, timerCode, childTimerCode, purgeBlock(model), purgeTimerBlock(model), lifecycleCode, historyCode, batchCode, batchJobCode, batchKeyCode, childPageCode].join('\n')}
 
 await dataSource.destroy();
 console.log('@@RESULTS@@' + JSON.stringify(results));
@@ -1977,6 +1984,11 @@ for (const engine of ENGINES) {
         const verdict = invariantSabotageVerdict(checks, sabotage, model, { document: false });
         for (const check of checks.filter((entry) => !entry.ok && /^(IC|CP)-\d+:/.test(entry.name))) console.log(`        ✘ ${check.name}${check.detail ? ` — ${check.detail}` : ''}`);
         step(`${engine} · ${subject}: sabotaje ${sabotage} cae en exactamente sus casos`, verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]${verdict.masked.length > 0 ? `; enmascarados: ${verdict.masked.join(', ')} (save transaccional${verdict.masked.includes('CP-4') ? ', Decimal128' : ''})` : ''}`);
+        continue;
+      }
+      if (isChildPageSabotage(sabotage) && childPageCases(model).length > 0) {
+        const verdict = childPageSabotageVerdict(checks, sabotage, model);
+        step(`${engine} · ${subject}: sabotaje ${sabotage} cae en exactamente sus casos`, verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
         continue;
       }
       // La búsqueda de 2.32: verde si caen EXACTAMENTE sus casos FS/SO (order-collation: FS-3 y FS-9 solo en MySQL).

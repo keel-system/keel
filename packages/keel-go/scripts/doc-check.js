@@ -38,6 +38,7 @@ import { BATCH_JOB_SABOTAGE_SPECS, BATCH_JOB_SUBJECTS, batchJobProbeFile, batchJ
 import { BATCH_KEY_SABOTAGE_SPECS, BATCH_KEY_SUBJECTS, batchKeyProbeFile, batchKeySabotageSubject, batchKeySabotageVerdict, isBatchKeySabotage } from './lib/batch-key-probes.js';
 import { HISTORY_ALSO, HISTORY_SABOTAGE_SPECS, HISTORY_SUBJECTS, historyProbeFile, historySabotageVerdict, isHistorySabotage } from './lib/history-probes.js';
 import { INVARIANT_RUN, INVARIANT_SABOTAGE_SPECS, INVARIANT_SUBJECTS, invariantProbeFile, invariantSabotageVerdict, isInvariantSabotage } from './lib/invariant-probes.js';
+import { CHILD_PAGE_SABOTAGE_SPECS, CHILD_PAGE_SUBJECTS, childPageProbeFile, childPageSabotageVerdict, isChildPageSabotage } from './lib/child-page-probes.js';
 import { SEARCH_RUN, SEARCH_SABOTAGE_SPECS, SEARCH_SORT_PACKAGE, SEARCH_SUBJECTS, isSearchSabotage, searchProbeFiles, searchSabotageVerdict } from './lib/search-probes.js';
 
 // Los del cronómetro y los plazos (DSL 2.26) caen en EXACTAMENTE sus casos DL (scripts/lib/timer-probes.js).
@@ -62,6 +63,8 @@ const SABOTAGES = {
   ...Object.fromEntries(Object.entries(BATCH_KEY_SABOTAGE_SPECS).filter(([id]) => id !== 'bk-keep-failed').map(([id, spec]) => [id, spec.document])),
   // Los de la guarda del agregado (DSL 2.31) caen en EXACTAMENTE sus casos IC y CP (scripts/lib/invariant-probes.js).
   ...Object.fromEntries(Object.entries(INVARIANT_SABOTAGE_SPECS).map(([id, spec]) => [id, spec.document])),
+  // Los de la página de las hijas (G60) caen en EXACTAMENTE sus casos CL (scripts/lib/child-page-probes.js).
+  ...Object.fromEntries(Object.entries(CHILD_PAGE_SABOTAGE_SPECS).map(([id, spec]) => [id, spec.document])),
   // Los de la búsqueda (DSL 2.32) caen en EXACTAMENTE sus casos FS y SO (scripts/lib/search-probes.js).
   ...Object.fromEntries(Object.entries(SEARCH_SABOTAGE_SPECS).filter(([, spec]) => spec.document).map(([id, spec]) => [id, spec.document]))
 };
@@ -124,6 +127,8 @@ try {
     ...UNCOVERED_BRANCHES.filter((design) => INVARIANT_SUBJECTS.document.includes(design.name)),
     // La búsqueda de 2.32 (FS-* y SO-*): el MISMO sujeto que miden los otros tres; solo ejecuta sus casos.
     ...UNCOVERED_BRANCHES.filter((design) => SEARCH_SUBJECTS.document.includes(design.name)),
+    // La página de las hijas de una raíz (G60): CL-1 a CL-4.
+    ...UNCOVERED_BRANCHES.filter((design) => CHILD_PAGE_SUBJECTS.document.includes(design.name)),
     // Los pagos sobre documentos (G11 de PLAN-CORRIDAS-GELSA.md): el reclamo del barrido de pagos, PS1 a PS7. El MISMO diseño
     // que miden los otros tres (keel-core/test/helpers/payment-designs.js).
     ...PAYMENT_DOCUMENT_DESIGNS.map((design) => ({ name: design.name, from: design.from, mutate: (manifest, layers) => design.mutate(layers, manifest) }))
@@ -135,6 +140,7 @@ try {
     .filter((design) => only || !isBatchJobSabotage(sabotage) || BATCH_JOB_SUBJECTS.document.includes(design.name))
     .filter((design) => only || !isBatchKeySabotage(sabotage) || BATCH_KEY_SUBJECTS.document.includes(design.name))
     .filter((design) => only || !isInvariantSabotage(sabotage) || INVARIANT_SUBJECTS.document.includes(design.name))
+    .filter((design) => only || !isChildPageSabotage(sabotage) || CHILD_PAGE_SUBJECTS.document.includes(design.name))
     // Los de la búsqueda, solo en su sujeto; y su sujeto, solo con ellos (sus casos no son las sondas de los demás).
     .filter((design) => only || (isSearchSabotage(sabotage) ? SEARCH_SUBJECTS.document.includes(design.name) : !sabotage || !SEARCH_SUBJECTS.document.includes(design.name)));
   for (const { name, from, mutate } of designs) {
@@ -175,11 +181,13 @@ try {
     const invariantProbe = invariantProbeFile(plan.model);
     // La búsqueda (DSL 2.32): FS-* en el paquete del almacén y SO-* en internal/httpapi.
     const searchProbes = searchProbeFiles(plan.model);
+    // La página de las hijas de una raíz (G60): CL-1 a CL-4, también en el paquete del almacén.
+    const childPageProbe = childPageProbeFile(plan.model);
     // El sujeto de la búsqueda sale de product-catalog, que declara lotes con seguridad: sus sondas (por el http.Handler,
     // sin token) son de los sujetos de los lotes, como en db-check.
     const searched = searchProbes.length > 0;
     const dir = path.join(root, name);
-    for (const file of [...files, probe, ...searchProbes, ...(invariantProbe ? [invariantProbe] : []), ...(timerProbe ? [timerProbe] : []), ...(purgeTimerProbe ? [purgeTimerProbe] : []), ...(lifecycleProbe ? [lifecycleProbe] : []), ...(historyProbe ? [historyProbe] : []), ...(batchProbe && !searched ? [batchProbe] : []), ...(batchJobProbe && !searched ? [batchJobProbe] : []), ...(batchKeyProbe && !searched ? [batchKeyProbe] : [])]) {
+    for (const file of [...files, probe, ...searchProbes, ...(childPageProbe ? [childPageProbe] : []), ...(invariantProbe ? [invariantProbe] : []), ...(timerProbe ? [timerProbe] : []), ...(purgeTimerProbe ? [purgeTimerProbe] : []), ...(lifecycleProbe ? [lifecycleProbe] : []), ...(historyProbe ? [historyProbe] : []), ...(batchProbe && !searched ? [batchProbe] : []), ...(batchJobProbe && !searched ? [batchJobProbe] : []), ...(batchKeyProbe && !searched ? [batchKeyProbe] : [])]) {
       const target = path.join(dir, file.path);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, file.content);
@@ -222,6 +230,18 @@ try {
       const verdict = searchSabotageVerdict(failed, sabotage, model);
       // Y ninguna otra sonda: el sabotaje rompe la búsqueda, no el resto del adaptador.
       const stray = failed.filter((test) => !/_(FS|SO)\d+_/.test(test));
+      step(
+        `falsado: ${sabotage} en ${name} cae en exactamente sus casos`,
+        ran > 0 && verdict.exact && stray.length === 0,
+        `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]${stray.length > 0 ? `; además ${stray.join(', ')}` : ''}`
+      );
+      if (verdict.exact && verdict.want.length > 0) results.at(-1).caught = true;
+      return;
+    }
+    if (isChildPageSabotage(sabotage)) {
+      const verdict = childPageSabotageVerdict(failed, sabotage, model);
+      // Y ninguna otra sonda: el sabotaje rompe la página de las hijas, no el resto del adaptador.
+      const stray = failed.filter((test) => !/_CL\d+_/.test(test));
       step(
         `falsado: ${sabotage} en ${name} cae en exactamente sus casos`,
         ran > 0 && verdict.exact && stray.length === 0,

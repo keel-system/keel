@@ -12,6 +12,7 @@ import { screamingSnake } from '@keel-system/keel-core/gen/naming';
 import { LOCK_VERSION } from '@keel-system/keel-core/gen/relational';
 import { domainMembers } from '../scaffold/entities.js';
 import { conexionPerezosa } from './claim-probes.js';
+import { childPages } from '@keel-system/keel-core/gen/child-pages';
 
 export const CLASS_NAME = 'FinderCheckTest';
 export const PACKAGE_LEAF = 'findercheck';
@@ -396,4 +397,170 @@ export function namedTypes(model) {
     entity.fields.filter((field) => field.name !== LOCK_VERSION.field || entity.declaresLockVersion).forEach(visit);
   }
   return [...names];
+}
+
+// ─── G60: la página de las hijas de una raíz ─────────────────────────────────
+
+export const CHILD_PAGE_CLASS = 'ChildPageCheckTest';
+
+/** Las raíces con página de hijas, y los tipos que nombra la sonda (raíz, hija y los de sus campos). */
+export function childPageTypes(model) {
+  const names = new Set();
+  const visit = (field) => {
+    if (field.kind === 'enum') names.add(field.namedType);
+    if (field.kind === 'composite') names.add(field.namedType);
+  };
+  for (const root of model.entities.filter((entity) => entity.isAggregateRoot && childPages(model, entity.name).length > 0)) {
+    names.add(root.name);
+    root.fields.forEach(visit);
+    for (const page of childPages(model, root.name)) {
+      names.add(page.owner.child.name);
+      page.owner.child.fields.forEach(visit);
+    }
+  }
+  return [...names];
+}
+
+/**
+ * La sonda de la página de las hijas (keel-core/gen/child-pages.js, CHILD_PAGE_CASES): tres raíces guardadas por el
+ * ADAPTADOR, A con cinco hijas en desorden, B con dos y C sin ninguna, y la página leída del puerto. CL-1 solo las de A,
+ * CL-2 en el orden del diseño, CL-3 el total y las páginas solo de A, CL-4 C da la página vacía.
+ */
+export function childPageTestClass(model, { packages, document, datasource }) {
+  const imports = new Set([
+    'java.math.BigDecimal',
+    'java.time.Instant',
+    'java.time.LocalDate',
+    'java.util.List',
+    'java.util.UUID',
+    'org.junit.jupiter.api.Test',
+    'org.springframework.beans.factory.annotation.Autowired',
+    'org.springframework.context.annotation.Import',
+    'org.springframework.data.domain.PageRequest',
+    'org.springframework.data.domain.Sort',
+    'static org.junit.jupiter.api.Assertions.assertEquals'
+  ]);
+  const use = {
+    enum: (name) => imports.add(`${packages.types[name]}.${name}`),
+    type: (name) => imports.add(`${packages.types[name]}.${name}`)
+  };
+  const roots = model.entities.filter((entity) => entity.isAggregateRoot && childPages(model, entity.name).length > 0);
+  const fields = [];
+  const tests = [];
+  let seed = 100;
+  for (const root of roots) {
+    const port = `${root.name[0].toLowerCase()}${root.name.slice(1)}Repository`;
+    imports.add(`${packages.types[root.name]}.${root.name}`);
+    imports.add(`${packages.port}.${root.name}Repository`);
+    fields.push(`    @Autowired\n    private ${root.name}Repository ${port};`);
+    for (const page of childPages(model, root.name)) {
+      const child = page.owner.child;
+      imports.add(`${packages.types[child.name]}.${child.name}`);
+      const [first] = page.sort;
+      const property = first?.property ?? 'id';
+      const direction = first?.direction ?? 'asc';
+      const order = `Sort.by(Sort.Order.${direction}(${java(property)}))`;
+      // Las hijas con el campo del orden forzado, en desorden; el orden esperado sale de ordenar esos textos.
+      const childOf = (text) => `new ${child.name}(${constructorArgs(model, child, seed++, { [property]: java(text) }, use).join(', ')})`;
+      const textsA = ['cl-d', 'cl-b', 'cl-e', 'cl-a', 'cl-c'];
+      const textsB = ['cl-z', 'cl-y'];
+      const expectedA = [...textsA].sort();
+      if (direction === 'desc') expectedA.reverse();
+      const rootWith = (texts) => `new ${root.name}(${constructorArgs(model, root, seed++, { [page.owner.relation.name]: `List.of(${texts.map(childOf).join(', ')})` }, use).join(', ')})`;
+      const getter = `get${capital(property)}()`;
+      const method = page.method;
+      tests.push(`
+    private static UUID rootA, rootB, rootC;
+
+    /** Las tres raíces, una vez por clase (JUnit crea una instancia por caso). */
+    private void seed() {
+        if (rootA != null) return;
+        rootA = ${port}.save(${rootWith(textsA)}).getId();
+        rootB = ${port}.save(${rootWith(textsB)}).getId();
+        rootC = ${port}.save(${rootWith([])}).getId();
+    }
+
+    private List<String> texts(UUID root, int page, int size) {
+        return ${port}.${method}(root, PageRequest.of(page, size, ${order})).getContent().stream().map(found -> String.valueOf(found.${getter})).toList();
+    }
+
+    /** CL-1: la página trae solo las hijas de su raíz. */
+    @Test
+    void CL_1() {
+        seed();
+        assertEquals(${textsA.length}, texts(rootA, 0, 50).stream().filter(${`List.of(${textsA.map(java).join(', ')})`}::contains).count());
+        assertEquals(${textsA.length}, texts(rootA, 0, 50).size());
+    }
+
+    /** CL-2: en el orden del diseño, con el desempate por id. */
+    @Test
+    void CL_2() {
+        seed();
+        assertEquals(List.of(${expectedA.map(java).join(', ')}), texts(rootA, 0, 50));
+    }
+
+    /** CL-3: el total y las páginas cuentan solo las de su raíz. */
+    @Test
+    void CL_3() {
+        seed();
+        var page = ${port}.${method}(rootA, PageRequest.of(0, 2, ${order}));
+        assertEquals(${textsA.length}L, page.getTotalElements());
+        assertEquals(${Math.ceil(textsA.length / 2)}, page.getTotalPages());
+        assertEquals(1, texts(rootA, 2, 2).size());
+    }
+
+    /** CL-4: una raíz sin hijas da la página vacía. */
+    @Test
+    void CL_4() {
+        seed();
+        var page = ${port}.${method}(rootC, PageRequest.of(0, 10, ${order}));
+        assertEquals(0L, page.getTotalElements());
+        assertEquals(List.of(), page.getContent());
+    }`);
+    }
+  }
+  const adapters = roots.map((entity) => `${entity.name}RepositoryImpl.class`).join(', ');
+  for (const entity of roots) imports.add(`${packages.adapters}.${entity.name}RepositoryImpl`);
+  const header = document
+    ? `@DataMongoTest(properties = {
+        ${java(`spring.mongodb.uri=${datasource.uri}`)},
+        "spring.profiles.active=local"
+})
+@ImportAutoConfiguration(exclude = EmbeddedMongoAutoConfiguration.class)
+@Import({ ${adapters} })`
+    : `@DataJpaTest(properties = {
+        ${java(`spring.datasource.url=${datasource.url}`)},
+        ${java(`spring.datasource.username=${datasource.username}`)},
+        ${java(`spring.datasource.password=${datasource.password ?? ''}`)},${conexionPerezosa(datasource).map((p) => `\n        ${p},`).join('')}
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.flyway.enabled=false"
+})
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import({ ${adapters} })
+@Transactional(propagation = Propagation.NOT_SUPPORTED)`;
+  if (document) {
+    imports.add('org.springframework.boot.data.mongodb.test.autoconfigure.DataMongoTest');
+    imports.add('org.springframework.boot.autoconfigure.ImportAutoConfiguration');
+    imports.add('de.flapdoodle.embed.mongo.spring.autoconfigure.EmbeddedMongoAutoConfiguration');
+  } else {
+    imports.add('org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest');
+    imports.add('org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase');
+    imports.add('org.springframework.transaction.annotation.Propagation');
+    imports.add('org.springframework.transaction.annotation.Transactional');
+  }
+  return `package ${model.service.basePackage}.${PACKAGE_LEAF};
+
+${[...imports].sort().map((entry) => `import ${entry};`).join('\n')}
+
+/**
+ * G60: la página de las hijas de una raíz, ejecutada contra el motor real que levanta infra/. La escribe
+ * scripts/finder-check.js desde src/lib/finder-probes.js: no es parte del proyecto generado.
+ */
+${header}
+class ${CHILD_PAGE_CLASS} {
+
+${fields.join('\n\n')}
+${tests.join('\n')}
+}
+`;
 }

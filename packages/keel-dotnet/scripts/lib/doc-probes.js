@@ -18,6 +18,7 @@
 // Las muestras son las de db-check (db-probes.js), con los value objects anidados y las hijas uno-a-uno que solo existen
 // en el documento.
 
+import { childPageProbeBlock } from './child-page-probes.js';
 import { constraintErrors, declaredConcurrencyError, LOCK_VERSION, partialUniqueIndexes, indexName, snakeCase } from '@keel-system/keel-core/gen';
 import { documentShape, documentValueObjects, valueObjectShape } from '@keel-system/keel-core/gen/document';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
@@ -591,6 +592,9 @@ ${lets ? `${lets}\n` : ''}        var sample = new ${name}(${stateText});
   // Las purgas en modo clúster (DSL 2.26, inc. 7): dos réplicas sobre la misma base, en ESTA clase.
   const purgeTimer = purgeTimerProbeBlock(model);
   if (purgeTimer && !exclusive) blocks.push(purgeTimer.methods);
+  // La página de las hijas de una raíz (G60): CL-1 a CL-4 en ESTA clase, que comparte la base.
+  const childPage = exclusive ? null : childPageProbeBlock(model, ctx, { sampleState });
+  if (childPage) blocks.push(childPage.methods);
   const usings = [
     ...timerProbeUsings(model),
     ...purgeTimerProbeUsings(model),

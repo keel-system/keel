@@ -25,6 +25,7 @@
 // Las muestras respetan las cotas y los patrones del diseño (el texto de un patrón lo da `sampleFor`, el mismo de las
 // sondas de keel-nest), y cada una es distinta: dos muestras no comparten clave natural.
 
+import { childPageProbeBlock } from './child-page-probes.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import { sampleBlanks } from '@keel-system/keel-core/gen/entity-checks';
 
@@ -890,6 +891,9 @@ ${lets ? `${lets}\n` : ''}        var sample = new ${name}(${stateText});
   // Las purgas en modo clúster (DSL 2.26, inc. 7): dos réplicas sobre la misma base, en ESTA clase.
   const purgeTimer = purgeTimerProbeBlock(model);
   if (purgeTimer && !exclusive) blocks.push(purgeTimer.methods);
+  // La página de las hijas de una raíz (G60): CL-1 a CL-4 en ESTA clase, que comparte la base.
+  const childPage = exclusive ? null : childPageProbeBlock(model, ctx, { sampleState });
+  if (childPage) blocks.push(childPage.methods);
   const usings = [
     ...timerProbeUsings(model),
     ...purgeTimerProbeUsings(model),

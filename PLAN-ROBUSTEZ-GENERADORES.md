@@ -616,8 +616,11 @@ que dos corridas escribieron a mano.
   decide qué query la usa (paginada, salida una hija hoja, sin `filter` ni `search`) y el puerto de la raíz gana
   `list<Relación>(<raíz>Id, pageable)` en los cuatro y en las dos ramas, con el orden del Pageable y el desempate por id.
   Sujetos `mailer-child-page[-mongo]`, paridad en `keel-go/test/child-page-parity.test.js` (falsada) y el compilador real
-  de los cuatro. **Sin red en vivo**: las consultas (Criteria, TypeORM, EF, agregaciones de Mongo) no se ejecutan contra un
-  motor; es lo que falta para darlo por medido. Fuera: los filtros sobre una hija (B).
+  de los cuatro. **Red en vivo** (2026-12-07): CL-1 a CL-4 (solo las de su raíz, el orden del diseño con desempate, el
+  total, la página vacía) contra PostgreSQL, MySQL y MongoDB en los cuatro, por el adaptador emitido: `finder-check` en
+  keel-spring y `db-check`/`doc-check` en los otros tres (`scripts/lib/child-page-probes.js`). Falsada con
+  `child-page-root` (caen las cuatro) y `child-page-order` (cae CL-2), exactos en los cuatro y los tres motores. CL-3 mide
+  el tamaño de la última página y no su contenido: con el orden ignorado su contenido depende de los uuid, y el sabotaje
+  caía o no por azar. Fuera: los filtros sobre una hija (B).
 
-**Para retomar:** la red en vivo de G60 (una sonda CL-* por generador en su db-check/doc-check o finder-check) y la
-corrida de control.
+**Para retomar:** la corrida de control de notifications con keel-spring, que mide G60 y G61.

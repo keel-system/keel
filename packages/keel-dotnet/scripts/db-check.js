@@ -112,6 +112,7 @@ import { BATCH_JOB_SABOTAGE_SPECS, BATCH_JOB_SUBJECTS, batchJobSabotageVerdict, 
 import { BATCH_KEY_SABOTAGE_SPECS, BATCH_KEY_SUBJECTS, batchKeySabotageVerdict, isBatchKeySabotage } from './lib/batch-key-probes.js';
 import { INVARIANT_SABOTAGE_SPECS, invariantCases, invariantSabotageVerdict, isInvariantSabotage } from './lib/invariant-probes.js';
 import { SEARCH_SABOTAGE_SPECS, isSearchSabotage, searchCases, searchSabotageVerdict } from './lib/search-probes.js';
+import { CHILD_PAGE_SABOTAGE_SPECS, childPageCases, childPageSabotageVerdict, isChildPageSabotage } from './lib/child-page-probes.js';
 import { orderedTextColumns } from '@keel-system/keel-core/gen/pagination';
 import { binaryCollationFor } from '@keel-system/keel-core/gen/infra-catalog';
 import { resolveRuntime, startDatabase, stopDatabase, run } from '../../keel-nest/scripts/lib/database-container.js';
@@ -241,7 +242,9 @@ const SABOTAGES = {
   // La guarda del agregado (DSL 2.31): sobre catalog-invariants, cada uno cae en exactamente sus casos IC y CP.
   ...Object.fromEntries(Object.entries(INVARIANT_SABOTAGE_SPECS).map(([id, spec]) => [id, spec.relational])),
   // La búsqueda de 2.32: sobre catalog-search, cada uno cae en exactamente sus casos FS y SO (order-collation, solo en MySQL).
-  ...Object.fromEntries(Object.entries(SEARCH_SABOTAGE_SPECS).filter(([, spec]) => spec.relational).map(([id, spec]) => [id, spec.relational]))
+  ...Object.fromEntries(Object.entries(SEARCH_SABOTAGE_SPECS).filter(([, spec]) => spec.relational).map(([id, spec]) => [id, spec.relational])),
+  // La página de las hijas (G60): sobre mailer-child-page, cada uno cae en exactamente sus casos CL.
+  ...Object.fromEntries(Object.entries(CHILD_PAGE_SABOTAGE_SPECS).map(([id, spec]) => [id, spec.relational]))
 };
 
 /** El sabotaje para un motor: [sufijo, texto, sustituto], o null si no aplica a ese motor. */
@@ -313,7 +316,9 @@ const DERIVED = {
   // Un value object con campos opcionales (keel-core/test/helpers/optional-vo-designs.js): el MISMO que mide keel-go.
   ...uncoveredBranch('mailer-optional-vo'),
   // El plazo sobre una HIJA (G46): DLC-1 a DLC-3 (scripts/lib/timer-probes.js, childTimer*).
-  ...uncoveredBranch('inbox-child-deadline')
+  ...uncoveredBranch('inbox-child-deadline'),
+  // La página de las hijas de una raíz (G60): CL-1 a CL-4 (scripts/lib/child-page-probes.js).
+  ...uncoveredBranch('mailer-child-page')
 };
 
 function uncoveredBranch(name) {
@@ -333,6 +338,8 @@ const SUBJECTS = only
     ? ['catalog-invariants']
   : isSearchSabotage(sabotage)
     ? ['catalog-search']
+  : isChildPageSabotage(sabotage)
+    ? ['mailer-child-page']
   : isHistorySabotage(sabotage)
     ? HISTORY_SUBJECTS.relational
     : isLifecycleSabotage(sabotage)
@@ -448,6 +455,11 @@ async function checkEngine(engine) {
       if (isInvariantSabotage(sabotage) && invariantCases(subject.model).length > 0) {
         const verdict = invariantSabotageVerdict(mine, sabotage, subject.model, { document: false });
         step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]${verdict.masked.length > 0 ? `; enmascarados: ${verdict.masked.join(', ')} (Save transaccional)` : ''}`);
+        continue;
+      }
+      if (isChildPageSabotage(sabotage) && childPageCases(subject.model).length > 0) {
+        const verdict = childPageSabotageVerdict(mine, sabotage, subject.model);
+        step(`${label} · ${subject.name}: sabotaje ${sabotage} cae en exactamente sus casos`, ran && verdict.exact, `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]`);
         continue;
       }
       if (isSearchSabotage(sabotage) && searchCases(subject.model).length > 0) {

@@ -33,7 +33,8 @@ import { tmpDir } from '../test/helpers/tmp.js';
 import { buildModel } from '../src/lib/model.js';
 import { scaffoldService } from '../src/scaffold/index.js';
 import { databaseHealthProbe } from '../src/lib/stack-catalog.js';
-import { CLASS_NAME, PACKAGE_LEAF, finderTestClass, namedTypes } from '../src/lib/finder-probes.js';
+import { CHILD_PAGE_CLASS, CLASS_NAME, PACKAGE_LEAF, childPageTestClass, childPageTypes, finderTestClass, namedTypes } from '../src/lib/finder-probes.js';
+import { CHILD_PAGE_DESIGNS } from '../../keel-core/test/helpers/child-page-designs.js';
 import { FINDER_DESIGNS, SEARCH_DESIGNS } from '../../keel-core/test/helpers/finder-designs.js';
 import { FINDER_SABOTAGES } from '@keel-system/keel-core/gen/query-filters';
 import { SO_SABOTAGES } from '@keel-system/keel-core/gen/pagination';
@@ -96,6 +97,17 @@ const SABOTAGES = {
   ])
 };
 
+// G60: la página de las hijas (sujetos mailer-child-page[-mongo]). Sin filtrar por la raíz caen los cuatro casos; sin el
+// orden pedido, solo el del orden.
+SABOTAGES['child-page-root'] = {
+  relational: ['RepositoryImpl.java', '                .where(cb.equal(root.get("id"), templateId))\n', '\n'],
+  document: ['RepositoryImpl.java', 'Criteria ofRoot = Criteria.where("_id").is(templateId);', 'Criteria ofRoot = new Criteria();']
+};
+SABOTAGES['child-page-order'] = {
+  relational: ['RepositoryImpl.java', /\.orderBy\(sort\.stream\(\)[^;]*\.toList\(\)\);/, '.orderBy(cb.asc(child.get("id")));'],
+  document: ['RepositoryImpl.java', 'Aggregation.sort(sort),', 'Aggregation.sort(Sort.by("_id")),']
+};
+
 function both(entry) {
   return { relational: entry, document: entry };
 }
@@ -108,6 +120,8 @@ SABOTAGES['order-collation'] = {
 
 /** Los casos que un sabotaje de 2.32 tiene que tumbar, y solo esos (keel-core); los de 2.22 no lo declaran. */
 const EXACT_BREAKS = {
+  'child-page-root': { breaks: ['CL-1', 'CL-2', 'CL-3', 'CL-4'] },
+  'child-page-order': { breaks: ['CL-2'] },
   ...FINDER_SABOTAGES,
   ...SO_SABOTAGES,
   ...(database === 'mysql' ? { 'order-collation': { breaks: ['FS-3', 'FS-9', 'FS-11'] } } : {})
@@ -155,7 +169,7 @@ function optionalPackageOf(projectDir, className) {
 function readResults(projectDir) {
   const dir = path.join(projectDir, 'build/test-results/test');
   if (!fs.existsSync(dir)) return [];
-  const file = fs.readdirSync(dir).find((name) => name.includes(CLASS_NAME) && name.endsWith('.xml'));
+  const file = fs.readdirSync(dir).find((name) => name.includes(childPage ? CHILD_PAGE_CLASS : CLASS_NAME) && name.endsWith('.xml'));
   if (!file) return [];
   const xml = fs.readFileSync(path.join(dir, file), 'utf8');
   const cases = [];
@@ -168,7 +182,9 @@ function readResults(projectDir) {
   return cases;
 }
 
-const DESIGNS = [...FINDER_DESIGNS, ...SEARCH_DESIGNS];
+const DESIGNS = [...FINDER_DESIGNS, ...SEARCH_DESIGNS, ...CHILD_PAGE_DESIGNS];
+const childPage = CHILD_PAGE_DESIGNS.some((candidate) => candidate.name === designName);
+const testClass = childPage ? CHILD_PAGE_CLASS : CLASS_NAME;
 const design = DESIGNS.find((candidate) => candidate.name === designName);
 if (!design) {
   console.error(`No hay ningún diseño '${designName}'. Los hay: ${DESIGNS.map((candidate) => candidate.name).join(', ')}.`);
@@ -224,18 +240,18 @@ if (sabotage) {
 const db = YAML.parse(fs.readFileSync(path.join(projectDir, 'src/main/resources/parameters/local/db.yaml'), 'utf8'));
 const datasource = document ? { uri: mongoUriOf(db) } : (db?.spring?.datasource ?? {});
 const roots = model.entities.filter((entity) => entity.persisted && entity.isAggregateRoot);
-const anyRoot = roots[0].name;
+const anyRoot = childPage ? 'Template' : roots[0].name;
 const packages = {
   port: packageOf(projectDir, `${anyRoot}Repository`),
   adapters: packageOf(projectDir, `${anyRoot}RepositoryImpl`),
   dtos: packageOf(projectDir, 'PagedResponse'),
   // Solo con un listado paginado leído de la query (siempre en los sujetos de 2.32).
   rest: optionalPackageOf(projectDir, 'QueryParameters'),
-  types: Object.fromEntries(namedTypes(model).map((name) => [name, packageOf(projectDir, name)]))
+  types: Object.fromEntries((childPage ? childPageTypes(model) : namedTypes(model)).map((name) => [name, packageOf(projectDir, name)]))
 };
-const testFile = path.join(projectDir, 'src/test/java', ...model.service.basePackage.split('.'), PACKAGE_LEAF, `${CLASS_NAME}.java`);
+const testFile = path.join(projectDir, 'src/test/java', ...model.service.basePackage.split('.'), PACKAGE_LEAF, `${testClass}.java`);
 fs.mkdirSync(path.dirname(testFile), { recursive: true });
-fs.writeFileSync(testFile, finderTestClass(model, { packages, document, datasource }), 'utf8');
+fs.writeFileSync(testFile, (childPage ? childPageTestClass : finderTestClass)(model, { packages, document, datasource }), 'utf8');
 
 console.log(`finder-check · ${designName} (${engine}) · ${runtime.runtime}`);
 const frontend = composeUp(runtime.frontends, projectDir);
@@ -255,7 +271,7 @@ try {
   if (!ready) {
     console.error('El motor no aceptó conexiones a tiempo.');
   } else {
-    const gradle = run('sh', ['gradlew', 'test', '--tests', `*${CLASS_NAME}`, '--console=plain', '--no-daemon'], { cwd: projectDir });
+    const gradle = run('sh', ['gradlew', 'test', '--tests', `*${testClass}`, '--console=plain', '--no-daemon'], { cwd: projectDir });
     const cases = readResults(projectDir);
     if (cases.length === 0) {
       console.error('La suite no llegó a ejecutarse. Salida de Gradle:');
