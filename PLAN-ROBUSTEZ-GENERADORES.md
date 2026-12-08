@@ -623,4 +623,11 @@ que dos corridas escribieron a mano.
   el tamaño de la última página y no su contenido: con el orden ignorado su contenido depende de los uuid, y el sabotaje
   caía o no por azar. Fuera: los filtros sobre una hija (B).
 
-**Para retomar:** la corrida de control de notifications con keel-spring, que mide G60 y G61.
+**Corrida de control de G60 y G61** (notifications 0.4.1 con keel-spring,
+`docs/corridas/2026-12-07-notifications-spring-control.md`): 40/40, huella 33, `audit` sin reformados ni candidatos,
+sin designGaps ni huecos del generador. El agente pide la página con `listVersions` sin tocar el repositorio de la raíz
+y el listener lee `admitsPublisher`: los dos cerrados. La matriz cuenta 40 y no 86 porque el agente escribió un `@Test`
+por flujo; las aserciones son las mismas (514 frente a 521).
+
+**Para retomar:** G60 y G61 medidos. Lo opcional: controles en keel-nest, keel-dotnet y keel-go, el alcance B de G60
+(filtros sobre una hija) y el cierre del plan.
