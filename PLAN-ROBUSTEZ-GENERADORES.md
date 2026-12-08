@@ -629,5 +629,13 @@ sin designGaps ni huecos del generador. El agente pide la página con `listVersi
 y el listener lee `admitsPublisher`: los dos cerrados. La matriz cuenta 40 y no 86 porque el agente escribió un `@Test`
 por flujo; las aserciones son las mismas (514 frente a 521).
 
-**Para retomar:** G60 y G61 medidos. Lo opcional: controles en keel-nest, keel-dotnet y keel-go, el alcance B de G60
-(filtros sobre una hija) y el cierre del plan.
+**Control en keel-nest** (`docs/corridas/2026-12-08-notifications-nest-control.md`): 40/40 tras un ciclo, huella 34. G61
+cerrado; G60 lo usa, pero el agente reformó el `listVersions` de build para cargar las `variables` de la versión:
+
+- **G62** (pendiente): la página de las hijas no carga las colecciones de la hija (aquí, la lista de value objects
+  `variables` en su tabla). Mismo defecto en keel-dotnet (sin `Include`) y keel-go (sin `load<Hija><Lista>`); keel-spring
+  no, porque la carga perezosa ocurre dentro de la transacción del adaptador. La red CL-* no lo ve: la hija del sujeto no
+  tiene colecciones.
+
+**Para retomar:** G62 en keel-nest, keel-dotnet y keel-go (con una colección en la hija del sujeto y su caso en la sonda)
+antes de lanzar los controles de keel-dotnet y keel-go, que están preparados y lo pisarían.
