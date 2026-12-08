@@ -28,7 +28,7 @@ import { configNamespace } from './config.js';
 import { usesPersistence } from './persistence.js';
 import { parametersClass, parametersNamespace } from './service-parameters.js';
 import { valueAlias } from './relational-engine.js';
-import { claimVersionColumn, guardClaimsFor } from '@keel-system/keel-core/gen/scheduling';
+import { claimVersionColumn, guardClaimsFor, sweepBatchComment } from '@keel-system/keel-core/gen/scheduling';
 import { DELETED_AT, isLogicallyDeleted } from '@keel-system/keel-core/gen/relational';
 
 /** La versión sube en la misma escritura que el estado (claimVersionColumn). */
@@ -62,7 +62,7 @@ export function sweepYaml(model, profile) {
     for (const entry of entries) {
       if (entry.kind === 'batch') {
         lines.push(
-          '    # Cota del lote por pasada: capacidad, no diseño; misma familia que outbox.relay.batch-size.',
+          ...sweepBatchComment(model, key).map((line) => `    # ${line}`),
           `    batch-size: ${envWithDefault(profile, entry.env, entry.default)}`
         );
       } else {

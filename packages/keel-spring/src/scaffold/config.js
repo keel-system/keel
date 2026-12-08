@@ -36,6 +36,7 @@ import { usesCorrelation } from './correlation.js';
 import { instrumentationFor, usesTelemetry } from './telemetry.js';
 import { METRICS_TRANSPORT, OBSERVATIONS } from '../lib/telemetry-probes.js';
 import { sweepClaims, sweepConfig } from '@keel-system/keel-core/gen';
+import { sweepBatchComment } from '@keel-system/keel-core/gen/scheduling';
 import { collectionBatchSize } from './persistence-entities.js';
 import { PAYMENT_TEST_SECRETS } from '@keel-system/keel-core/gen/payment-gateways';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
@@ -2122,10 +2123,9 @@ function sweepYaml(model, profile) {
     lines.push(`  ${key}:`);
     for (const entry of entries) {
       if (entry.kind === 'batch') {
+        // Qué reclamos acota lo dice keel-core (G64): la clave lleva el nombre de la operación, no el del reclamo.
         lines.push(
-          '    # Cota del lote por pasada: sin ella, una tanda con 50.000 filas atrasadas se procesa',
-          '    # entera de una vez. Del generador, no del diseño: es capacidad, y se ajusta con datos',
-          '    # de producción delante. Misma familia que outbox.relay.batch-size.',
+          ...sweepBatchComment(model, key).map((line) => `    # ${line}`),
           `    batch-size: ${envWithDefault(profile, entry.env, entry.default)}`
         );
       } else {

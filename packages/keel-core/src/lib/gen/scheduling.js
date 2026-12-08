@@ -223,6 +223,30 @@ export function sweepConfig(model) {
   return [...blocks].map(([key, entries]) => ({ key, entries }));
 }
 
+/**
+ * El comentario de `sweep.<operación>.batch-size`, el mismo en los cuatro generadores: QUÉ reclamos de build acota (la
+ * cola, el rescate o los dos), porque la clave lleva el nombre de la operación y no el del reclamo. G64 (corrida de
+ * control notifications-dotnet, 2026-12-08): con el rescate como único reclamo de build, el agente lo leyó como el lote del
+ * barrido entero y reportó una contradicción con el «toma hasta 200 queued» del diseño, que es otra lectura (la de la cola,
+ * que escribe él). Devuelve las líneas sin el `#`.
+ */
+export function sweepBatchComment(model, key) {
+  const claims = sweepClaims(model)
+    .filter(({ claim }) => claim.sweepKey === key)
+    .map(({ claim }) =>
+      claim.stalled
+        ? `- el rescate de los ${claim.entity} atascados en ${claim.stalled.state}`
+        : `- la cola de ${claim.entity} en ${(claim.from ?? []).join('/')}`
+    );
+  const operation = sweepClaims(model).find(({ claim }) => claim.sweepKey === key)?.operation.name ?? key;
+  return [
+    `Cota del lote por pasada de ${operation}, en ${claims.length > 1 ? 'los reclamos' : 'el reclamo'} que genera build:`,
+    ...claims,
+    'No acota lo que el handler lea por su cuenta ni lo que el diseño diga de una pasada. Del generador, no del',
+    'diseño: es capacidad, y se ajusta con datos de producción; misma familia que outbox.relay.batch-size.'
+  ];
+}
+
 
 // ─── Las sondas del rescate (el arnés de integración) ────────────────────────
 //

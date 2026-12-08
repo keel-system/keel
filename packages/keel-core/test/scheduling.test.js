@@ -17,6 +17,7 @@ import {
   SWEEP_BATCH_DEFAULT
 } from '../src/lib/gen/index.js';
 import { parameterDeployedValue, parameterProfileValue } from '../src/lib/gen/service-parameters.js';
+import { sweepBatchComment } from '../src/lib/gen/scheduling.js';
 
 const op = (name, extra = {}) => ({ name, schedule: { cron: '* * * * *' }, ...extra });
 const model = (operations, extra = {}) => ({ services: [{ operations }], entities: [], ...extra });
@@ -123,4 +124,16 @@ test('G11: fuera de los perfiles de prueba el respaldo es el default del diseño
   assert.equal(parameterDeployedValue(noDefault), 'EUR');
   const optional = { envVar: 'SVC_LIMIT', testValue: 3, default: null, requiredInProduction: false };
   assert.equal(parameterProfileValue(optional, 'production'), '${SVC_LIMIT:3}');
+});
+
+test('G64: el comentario del lote dice qué reclamos de build acota, la cola, el rescate o los dos', () => {
+  const queue = { entity: 'J', from: ['queued'], to: 'running', sweepKey: 'dispatch-jobs', suffix: 'DispatchJobsRunning' };
+  const rescue = { entity: 'J', from: ['running'], to: 'done', sweepKey: 'dispatch-jobs', suffix: 'StalledDispatchJobsDone', stalled: { state: 'running' } };
+  const both = sweepBatchComment(model([op('dispatchJobs', { claim: [queue, rescue] })]), 'dispatch-jobs');
+  assert.match(both[0], /de dispatchJobs, en los reclamos que genera build:/);
+  assert.deepEqual(both.slice(1, 3), ['- la cola de J en queued', '- el rescate de los J atascados en running']);
+  const onlyRescue = sweepBatchComment(model([op('dispatchJobs', { claim: [rescue] })]), 'dispatch-jobs');
+  assert.match(onlyRescue[0], /en el reclamo que genera build:/);
+  assert.deepEqual(onlyRescue.slice(1, 2), ['- el rescate de los J atascados en running']);
+  assert.ok(onlyRescue.some((line) => /No acota lo que el handler lea por su cuenta/.test(line)));
 });

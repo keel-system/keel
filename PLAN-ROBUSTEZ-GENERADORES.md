@@ -648,8 +648,11 @@ cerrado; G60 lo usa, pero el agente reformó el `listVersions` de build para car
 **Control en keel-dotnet** (`docs/corridas/2026-12-08-notifications-dotnet-control.md`): 40/40, huella 33, `audit` sin
 reformados ni candidatos. G60, G61 y G62 cerrados: nadie tocó el `ListVersions` de build. Un designGap que no es del diseño:
 
-- **G64** (pendiente): `sweep.<operación>.batch-size` es el lote del RESCATE cuando el único reclamo de build en esa
-  operación es el rescate, pero su clave y su comentario no lo dicen; el agente lo leyó como el lote del barrido entero y
-  reportó una contradicción con el «hasta 200 queued» del diseño (que es otra lectura, la de la cola).
+- **G64** (hecho, 2026-12-08): `sweep.<operación>.batch-size` es el lote del RESCATE cuando el único reclamo de build en
+  esa operación es el rescate, pero su clave y su comentario no lo decían; el agente lo leyó como el lote del barrido
+  entero y reportó una contradicción con el «hasta 200 queued» del diseño (que es otra lectura, la de la cola). Ahora el
+  comentario lo escribe `sweepBatchComment` de keel-core para los cuatro: qué reclamos acota (la cola, el rescate o los dos)
+  y que no acota lo que el handler lea por su cuenta. El `sweep.yaml` de keel-nest, keel-dotnet y keel-go sigue siendo el
+  mismo byte a byte (sus `claim.test.js`).
 
-**Para retomar:** el control de keel-go (regenerado con G62) y G64.
+**Para retomar:** el control de keel-go (regenerado con G62, sin G64: lo generó el commit anterior).

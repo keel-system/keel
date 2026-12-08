@@ -24,7 +24,7 @@
 // abierta en el contexto, porque se uniría a ella y el reclamo no existiría para nadie hasta el commit final.
 
 import { DELETED_AT, isLogicallyDeleted } from '@keel-system/keel-core/gen/relational';
-import { claimVersionColumn } from '@keel-system/keel-core/gen/scheduling';
+import { claimVersionColumn, sweepBatchComment } from '@keel-system/keel-core/gen/scheduling';
 import { claimOrderField, claimsForEntity, screamingSnake, snakeCase, sweepClaims, sweepConfig } from '@keel-system/keel-core/gen';
 import { envWithDefault } from '@keel-system/keel-core/gen/profile-values';
 import { usesPersistence, usesRelational } from '@keel-system/keel-core/gen/features';
@@ -75,7 +75,7 @@ export function sweepYaml(model, profile) {
     for (const entry of entries) {
       if (entry.kind === 'batch') {
         lines.push(
-          '    # Cota del lote por pasada: capacidad, no diseño; misma familia que outbox.relay.batch-size.',
+          ...sweepBatchComment(model, key).map((line) => `    # ${line}`),
           `    batch-size: ${envWithDefault(profile, entry.env, entry.default)}`
         );
       } else {

@@ -25,7 +25,7 @@ import { parametersClass, parametersPath } from './service-parameters.js';
 import { sweepPassImport, sweepPassSignal } from './timer.js';
 import { envWithDefault } from '@keel-system/keel-core/gen/profile-values';
 import { needsReadCommitted } from '@keel-system/keel-core/gen/infra-catalog';
-import { claimVersionColumn, guardClaimsFor } from '@keel-system/keel-core/gen/scheduling';
+import { claimVersionColumn, guardClaimsFor, sweepBatchComment } from '@keel-system/keel-core/gen/scheduling';
 
 /** La versión sube en la misma escritura que el estado (claimVersionColumn): es un @Column, TypeORM no la mueve solo. */
 const versionBump = (entity, claim) => {
@@ -58,7 +58,7 @@ function sweepYaml(model, profile) {
     for (const entry of entries) {
       if (entry.kind === 'batch') {
         lines.push(
-          '    # Cota del lote por pasada: capacidad, no diseño; misma familia que outbox.relay.batch-size.',
+          ...sweepBatchComment(model, key).map((line) => `    # ${line}`),
           `    batch-size: ${envWithDefault(profile, entry.env, entry.default)}`
         );
       } else {
