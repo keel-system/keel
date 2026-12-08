@@ -4,9 +4,10 @@
 //
 // Un [Fact] por caso (`ChildPage_CL1_…`), dentro de la clase de sondas. Tres raíces guardadas una vez por el ADAPTADOR emitido:
 // A con cinco hijas en desorden, B con dos y C sin ninguna. CL-1 la página de A trae solo las suyas, CL-2 en el orden del
-// diseño, CL-3 el total y las páginas solo de A, CL-4 C da la página vacía.
+// diseño, CL-3 el total y las páginas solo de A, CL-4 C da la página vacía, y CL-5 (G62), si la hija tiene listas, que
+// cada hija de la página las trae.
 
-import { childPages } from '@keel-system/keel-core/gen/child-pages';
+import { childPageLists, childPages } from '@keel-system/keel-core/gen/child-pages';
 import { domainMembers } from '../../src/scaffold/entities.js';
 import { portClass, repositoriesNamespace } from '../../src/scaffold/repositories.js';
 import { csMember, csString, entityPlace, namespaceOf } from '../../src/scaffold/render.js';
@@ -22,20 +23,28 @@ export const CHILD_PAGE_SABOTAGE_SPECS = {
   'child-page-order': {
     relational: [ADAPTER, 'foreach (var order in pageable.Sort)\n        {\n            if (!sortable.TryGetValue', 'foreach (var order in Array.Empty<SortOrder>())\n        {\n            if (!sortable.TryGetValue'],
     document: [ADAPTER, 'new BsonDocument("$sort", sort)', 'new BsonDocument("$sort", new BsonDocument("_id", 1))']
+  },
+  // G62: la página lee la fila de la hija sin sus listas (la lista del sujeto, `examples`, llega vacía).
+  'child-page-lists': {
+    relational: [ADAPTER, /(db\.Set<\w+Row>\(\))\.Include\("Examples"\)(\.AsNoTracking\(\)\.Where\(c => c\.\w+OwnerId == )/, '$1$2'],
+    document: [ADAPTER, 'new BsonDocument("$sort", sort)', 'new BsonDocument("$set", new BsonDocument("examples", new BsonArray())), new BsonDocument("$sort", sort)']
   }
 };
-const BREAKS = { 'child-page-root': ['CL-1', 'CL-2', 'CL-3', 'CL-4'], 'child-page-order': ['CL-2'] };
+const BREAKS = { 'child-page-root': ['CL-1', 'CL-2', 'CL-3', 'CL-4', 'CL-5'], 'child-page-order': ['CL-2'], 'child-page-lists': ['CL-5'] };
 
 export const isChildPageSabotage = (id) => Object.hasOwn(BREAKS, id);
 
 /** Los casos del sujeto, o [] si no tiene página de hijas. */
 export function childPageCases(model) {
-  return model.entities.some((entity) => entity.isAggregateRoot && childPages(model, entity.name).length > 0) ? ['CL-1', 'CL-2', 'CL-3', 'CL-4'] : [];
+  const root = model.entities.find((entity) => entity.isAggregateRoot && childPages(model, entity.name).length > 0);
+  if (!root) return [];
+  return ['CL-1', 'CL-2', 'CL-3', 'CL-4', ...(childPageLists(childPages(model, root.name)[0]).length > 0 ? ['CL-5'] : [])];
 }
 
 /** Lo que tiene que caer con un sabotaje: sus casos, y solo esos (los [Fact] llevan `_CL<n>_` en el nombre). */
 export function childPageSabotageVerdict(failures, id, model) {
-  const want = childPageCases(model).length > 0 ? [...BREAKS[id]].sort() : [];
+  const cases = childPageCases(model);
+  const want = BREAKS[id].filter((name) => cases.includes(name)).sort();
   const failed = [...new Set(failures.flatMap((line) => [...line.matchAll(/_CL(\d+)_/g)].map((match) => `CL-${match[1]}`)))].sort();
   return { exact: failed.length === want.length && failed.every((name, index) => name === want[index]), failed, want };
 }
@@ -57,6 +66,7 @@ export function childPageProbeBlock(model, ctx, { sampleState }) {
   const [first] = page.sort;
   const property = first?.property ?? 'id';
   const direction = first?.direction ?? 'asc';
+  const lists = childPageLists(page);
   const sortExpr = `new SortOrder[] { new SortOrder(${csString(property)}, ${namespaceOf(model, 'repositories')}.SortDirection.${direction === 'desc' ? 'Desc' : 'Asc'}) }`;
   const textsA = ['cl-d', 'cl-b', 'cl-e', 'cl-a', 'cl-c'];
   const textsB = ['cl-z', 'cl-y'];
@@ -102,7 +112,19 @@ export function childPageProbeBlock(model, ctx, { sampleState }) {
             Assert.Single(await ChildTexts(services, childPageA, 2, 2));`],
     ['CL-4', 'SinHijasEsLaPaginaVacia', `var empty = await InScope(other => other.GetRequiredService<${port}>().${method}(childPageC, new Pageable(0, 10, ${sortExpr}), Cancel));
             Assert.Equal(0L, empty.TotalElements);
-            Assert.Empty(empty.Items);`]
+            Assert.Empty(empty.Items);`],
+    ...(lists.length > 0
+      ? [
+          [
+            'CL-5',
+            'CadaHijaTraeSusListas',
+            `var got = await InScope(other => other.GetRequiredService<${port}>().${method}(childPageA, new Pageable(0, 50, ${sortExpr}), Cancel));
+            Assert.Equal(${textsA.length}, got.Items.Count);
+${lists.map((list) => `            Assert.True(childPageKept${csMember(list)} > 0, "la muestra no trae ${list}");
+            Assert.All(got.Items, item => Assert.Equal(childPageKept${csMember(list)}, item.${csMember(list)}.Count));`).join('\n')}`
+          ]
+        ]
+      : [])
   ].map(
     ([id, name, body]) => `    /// <summary>${id}: G60, la página de las ${child.name} de un ${root.name}.</summary>
     [Fact]
@@ -119,7 +141,7 @@ export function childPageProbeBlock(model, ctx, { sampleState }) {
 ${facts.join('\n\n')}
 
     private static ${root.idField?.csType ?? 'Guid'} childPageA, childPageC;
-    private static bool childPageSeeded;
+    private static bool childPageSeeded;${lists.map((list) => `\n    private static int childPageKept${csMember(list)};`).join('')}
 
     /** Las tres raíces, una sola vez: la clase comparte la base y los [Fact] corren uno tras otro. */
     private static async Task SeedChildPage(IServiceProvider services)
@@ -135,7 +157,8 @@ ${facts.join('\n\n')}
     private static async Task SeedChildPageWith(${params})
     {
         var childBase = ${childBase};
-        var baseA = ${bases[0]};
+${lists.map((list) => `        childPageKept${csMember(list)} = childBase.${csMember(list)}.Count;
+`).join('')}        var baseA = ${bases[0]};
         var baseB = ${bases[1]};
         var baseC = ${bases[2]};
         var a = ${rootWith('baseA', textsA)};

@@ -1,6 +1,7 @@
 // La página de las hijas de una raíz (G60, corridas notifications-spring del 2026-12-05 y del 2026-12-07): una query paginada
 // cuya salida es una hija del agregado, sin filtros. Ninguna fixture la tiene. El sujeto es el par del MVP con
-// `listTemplateVariables`, las variables de una plantilla (TemplateVariable, hija de Template), ordenadas por nombre.
+// `listTemplateVariables`, las variables de una plantilla (TemplateVariable, hija de Template), ordenadas por nombre, y con
+// una lista propia en la hija (G62).
 
 function listTemplateVariables(layers) {
   layers['use-cases'].operations.listTemplateVariables = {
@@ -22,6 +23,14 @@ function listTemplateVariables(layers) {
     errors: [{ code: 'TEMPLATE_NOT_FOUND', when: 'No existe ninguna plantilla con ese identificador para la aplicación del llamante.', http: 404 }]
   };
   layers.api.endpoints.listTemplateVariables = { method: 'GET', path: '/templates/{templateId}/variables' };
+  // G62 (corrida de control notifications-nest, 2026-12-08): la hija tiene una lista propia, en su tabla, que la página
+  // tiene que traer como la trae la carga de la raíz (`EmailTemplateVersion.variables` en notifications).
+  layers.domain.entities.TemplateVariable.fields.examples = {
+    type: 'TemplateVariableValue',
+    list: true,
+    constraints: { maxItems: 5 },
+    description: 'Valores de ejemplo de la variable.'
+  };
   layers.security.access.rules.listTemplateVariables = { level: 'service', scopes: ['template:write'] };
 }
 

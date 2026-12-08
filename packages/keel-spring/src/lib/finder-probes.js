@@ -12,7 +12,7 @@ import { screamingSnake } from '@keel-system/keel-core/gen/naming';
 import { LOCK_VERSION } from '@keel-system/keel-core/gen/relational';
 import { domainMembers } from '../scaffold/entities.js';
 import { conexionPerezosa } from './claim-probes.js';
-import { childPages } from '@keel-system/keel-core/gen/child-pages';
+import { childPageLists, childPages } from '@keel-system/keel-core/gen/child-pages';
 
 export const CLASS_NAME = 'FinderCheckTest';
 export const PACKAGE_LEAF = 'findercheck';
@@ -424,13 +424,15 @@ export function childPageTypes(model) {
 /**
  * La sonda de la página de las hijas (keel-core/gen/child-pages.js, CHILD_PAGE_CASES): tres raíces guardadas por el
  * ADAPTADOR, A con cinco hijas en desorden, B con dos y C sin ninguna, y la página leída del puerto. CL-1 solo las de A,
- * CL-2 en el orden del diseño, CL-3 el total y las páginas solo de A, CL-4 C da la página vacía.
+ * CL-2 en el orden del diseño, CL-3 el total y las páginas solo de A, CL-4 C da la página vacía, y CL-5 (G62), si la hija
+ * tiene listas, que cada hija de la página las trae como las guardó la raíz.
  */
 export function childPageTestClass(model, { packages, document, datasource }) {
   const imports = new Set([
     'java.math.BigDecimal',
     'java.time.Instant',
     'java.time.LocalDate',
+    'java.util.HashMap',
     'java.util.List',
     'java.util.UUID',
     'org.junit.jupiter.api.Test',
@@ -438,7 +440,8 @@ export function childPageTestClass(model, { packages, document, datasource }) {
     'org.springframework.context.annotation.Import',
     'org.springframework.data.domain.PageRequest',
     'org.springframework.data.domain.Sort',
-    'static org.junit.jupiter.api.Assertions.assertEquals'
+    'static org.junit.jupiter.api.Assertions.assertEquals',
+    'static org.junit.jupiter.api.Assertions.assertTrue'
   ]);
   const use = {
     enum: (name) => imports.add(`${packages.types[name]}.${name}`),
@@ -461,7 +464,19 @@ export function childPageTestClass(model, { packages, document, datasource }) {
       const direction = first?.direction ?? 'asc';
       const order = `Sort.by(Sort.Order.${direction}(${java(property)}))`;
       // Las hijas con el campo del orden forzado, en desorden; el orden esperado sale de ordenar esos textos.
-      const childOf = (text) => `new ${child.name}(${constructorArgs(model, child, seed++, { [property]: java(text) }, use).join(', ')})`;
+      // G62: las listas de la hija van con dos elementos (la muestra solo pone los de su mínimo), para que CL-5 mida algo.
+      const listed = (at) =>
+        Object.fromEntries(
+          childPageLists(page).map((name) => {
+            const element = { ...child.fields.find((candidate) => candidate.name === name), list: false };
+            element.inputRules = element.elementInputRules ?? [];
+            return [name, `List.of(${[1, 2].map((index) => sampleFor(model, element, at * 10 + index, use)).join(', ')})`];
+          })
+        );
+      const childOf = (text) => {
+        const at = seed++;
+        return `new ${child.name}(${constructorArgs(model, child, at, { ...listed(at), [property]: java(text) }, use).join(', ')})`;
+      };
       const textsA = ['cl-d', 'cl-b', 'cl-e', 'cl-a', 'cl-c'];
       const textsB = ['cl-z', 'cl-y'];
       const expectedA = [...textsA].sort();
@@ -471,11 +486,13 @@ export function childPageTestClass(model, { packages, document, datasource }) {
       const method = page.method;
       tests.push(`
     private static UUID rootA, rootB, rootC;
+    private static ${root.name} savedA;
 
     /** Las tres raíces, una vez por clase (JUnit crea una instancia por caso). */
     private void seed() {
         if (rootA != null) return;
-        rootA = ${port}.save(${rootWith(textsA)}).getId();
+        savedA = ${port}.save(${rootWith(textsA)});
+        rootA = savedA.getId();
         rootB = ${port}.save(${rootWith(textsB)}).getId();
         rootC = ${port}.save(${rootWith([])}).getId();
     }
@@ -516,6 +533,26 @@ export function childPageTestClass(model, { packages, document, datasource }) {
         var page = ${port}.${method}(rootC, PageRequest.of(0, 10, ${order}));
         assertEquals(0L, page.getTotalElements());
         assertEquals(List.of(), page.getContent());
+    }${
+      childPageLists(page).length === 0
+        ? ''
+        : `
+
+    /** CL-5: cada hija de la página trae sus listas, como las guardó la raíz (G62). */
+    @Test
+    void CL_5() {
+        seed();
+        var got = ${port}.${method}(rootA, PageRequest.of(0, 50, ${order})).getContent();${childPageLists(page)
+          .map(
+            (list) => `
+        var want${capital(list)} = new HashMap<Object, Integer>();
+        for (var saved : savedA.get${capital(page.owner.relation.name)}()) want${capital(list)}.put(saved.get${capital(child.idField?.name ?? 'id')}(), saved.get${capital(list)}().size());
+        assertTrue(want${capital(list)}.values().stream().mapToInt(Integer::intValue).sum() > 0, "la muestra no trae ${list}");
+        assertEquals(want${capital(list)}.size(), got.size());
+        for (var found : got) assertEquals(want${capital(list)}.get(found.get${capital(child.idField?.name ?? 'id')}()), found.get${capital(list)}().size());`
+          )
+          .join('')}
+    }`
     }`);
     }
   }

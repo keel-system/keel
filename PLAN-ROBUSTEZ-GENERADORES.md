@@ -632,10 +632,17 @@ por flujo; las aserciones son las mismas (514 frente a 521).
 **Control en keel-nest** (`docs/corridas/2026-12-08-notifications-nest-control.md`): 40/40 tras un ciclo, huella 34. G61
 cerrado; G60 lo usa, pero el agente reformó el `listVersions` de build para cargar las `variables` de la versión:
 
-- **G62** (pendiente): la página de las hijas no carga las colecciones de la hija (aquí, la lista de value objects
-  `variables` en su tabla). Mismo defecto en keel-dotnet (sin `Include`) y keel-go (sin `load<Hija><Lista>`); keel-spring
-  no, porque la carga perezosa ocurre dentro de la transacción del adaptador. La red CL-* no lo ve: la hija del sujeto no
-  tiene colecciones.
+- **G62** (hecho, 2026-12-08): la página de las hijas no cargaba las colecciones de la hija (aquí, la lista de value
+  objects `variables` en su tabla) en keel-nest, keel-dotnet y keel-go; keel-spring sí, porque la carga perezosa ocurre
+  dentro de la transacción del adaptador. Ahora la hija viene con lo suyo: `relations` de `relationsTree` en keel-nest, los
+  `Include` de `includePaths` en keel-dotnet y en keel-go `page<Hija>` lee los estados y aplica las cargas de
+  `query<Hija>ByParent` antes de rehidratar. La hija del sujeto `mailer-child-page[-mongo]` lleva la lista `examples`, y
+  CL-5 (`childPageLists` de keel-core) lo mide en los cuatro y los tres motores; `--sabotage=child-page-lists` cae en
+  exactamente CL-5 en keel-nest, keel-dotnet y keel-go (en keel-spring no hay carga que quitar), y `child-page-root` en los
+  cinco casos.
+- **G63** (hecho, 2026-12-08, keel-nest): lo destapó el sujeto nuevo. Con una lista en una hija de vuelta sintética
+  (anulable), TypeORM insertaba la hija antes que su raíz y la FK fallaba: ordena primero por las relaciones NO anulables,
+  y la del elemento lo es. La relación del elemento con un dueño que no es raíz va anulable (la columna sigue NOT NULL: es
+  la clave primaria). En notifications no se veía porque la versión declara su vuelta a la plantilla.
 
-**Para retomar:** G62 en keel-nest, keel-dotnet y keel-go (con una colección en la hija del sujeto y su caso en la sonda)
-antes de lanzar los controles de keel-dotnet y keel-go, que están preparados y lo pisarían.
+**Para retomar:** los controles de keel-dotnet y keel-go, regenerados con G62.

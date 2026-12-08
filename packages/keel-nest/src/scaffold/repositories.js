@@ -589,6 +589,10 @@ function renderAdapter(model, entity) {
     const fk = fkProperty(backReferenceTo(model, child, entity.name) ?? `${decapitalize(entity.name)}Owner`);
     const rootId = `${decapitalize(entity.name)}Id`;
     const idName = page.owner.child.idField?.name ?? 'id';
+    // G62: la hija viene con lo suyo (sus listas en sus tablas), como cuando se carga con la raíz.
+    const childTree = relationsTree(model, page.owner.child);
+    const childRelations = Object.keys(childTree).length > 0 ? `
+      relations: ${literal(childTree)},` : '';
     imports.push(
       { symbol: childOrm, from: ormPath(child) },
       { symbol: 'Page', from: PAGE_TS, type: true },
@@ -603,7 +607,7 @@ function renderAdapter(model, entity) {
     for (const { property, direction } of pageable.sort) order[property] ??= direction === 'desc' ? 'DESC' : 'ASC';
     order[${tsString(idName)}] ??= 'ASC';
     const [rows, total] = await this.manager.findAndCount(${childOrm}, {
-      where: { ${fk}: ${rootId} },
+      where: { ${fk}: ${rootId} },${childRelations}
       order: order as FindOptionsOrder<${childOrm}>,
       skip: pageable.page * pageable.size,
       take: pageable.size

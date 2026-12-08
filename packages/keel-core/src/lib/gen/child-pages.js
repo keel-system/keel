@@ -77,11 +77,22 @@ export function childPageNote(page, call) {
 /**
  * Los casos que ejecutan las redes de los cuatro: sobre una raíz con hijas y otra raíz con las suyas. `CL-1` la página
  * trae solo las hijas de su raíz, `CL-2` en el orden del diseño con el desempate por id, `CL-3` el total y el número de
- * páginas cuentan solo las suyas, `CL-4` una raíz sin hijas da la página vacía.
+ * páginas cuentan solo las suyas, `CL-4` una raíz sin hijas da la página vacía, y `CL-5`, si la hija tiene listas, que cada
+ * hija las trae.
  */
 export const CHILD_PAGE_CASES = Object.freeze([
   { id: 'CL-1', what: 'la página trae solo las hijas de su raíz' },
   { id: 'CL-2', what: 'en el orden del diseño, con el desempate por id' },
   { id: 'CL-3', what: 'el total cuenta solo las hijas de su raíz' },
-  { id: 'CL-4', what: 'una raíz sin hijas da la página vacía' }
+  { id: 'CL-4', what: 'una raíz sin hijas da la página vacía' },
+  { id: 'CL-5', what: 'cada hija de la página trae sus listas, como cuando se carga con la raíz' }
 ]);
+
+/**
+ * Las listas de la hija de una página (`list: true`, persistidas): lo que la página tiene que traer con cada hija (G62,
+ * corrida de control notifications-nest del 2026-12-08: `EmailTemplateVersion.variables` llegaba vacía en keel-nest,
+ * keel-dotnet y keel-go, que leían solo la fila de la hija). Con alguna, las redes ejecutan además `CL-5`.
+ */
+export function childPageLists(page) {
+  return (page.owner.child.fields ?? []).filter((field) => field.list && field.persisted !== false).map((field) => field.name);
+}

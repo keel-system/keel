@@ -598,6 +598,7 @@ ${locals.length > 0 ? `${locals.join('\n')}\n` : ''}        var found = await Gr
     const sortable = sortableProperties(model, child).map((name) => `            [${csString(name)}] = c => c.${csMember(name)},`).join('\n');
     usings.push(namespaceOf(model, 'entities'), 'System.Linq.Expressions');
     // G60: la página de las hijas en SU tabla, por la clave foránea de su raíz; el orden del Pageable más el desempate por id.
+    // G62: con lo suyo (sus listas en sus tablas), como cuando se carga con la raíz.
     methods.push(`    public async Task<Page<${child.name}>> ${csMember(page.method)}(${entity.idField?.csType ?? 'Guid'} ${rootId}, Pageable pageable, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pageable);
@@ -605,7 +606,7 @@ ${locals.length > 0 ? `${locals.join('\n')}\n` : ''}        var found = await Gr
         {
 ${sortable}
         };
-        var query = db.Set<${childRow}>().AsNoTracking().Where(c => c.${fk} == ${rootId});
+        var query = db.Set<${childRow}>()${includePaths(model, child).map((pathName) => `.Include(${csString(pathName)})`).join('')}.AsNoTracking().Where(c => c.${fk} == ${rootId});
         var total = await query.LongCountAsync(cancellationToken);
         IOrderedQueryable<${childRow}>? ordered = null;
         var seen = new HashSet<string>(StringComparer.Ordinal);

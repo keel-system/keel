@@ -1107,6 +1107,8 @@ ${collectIds}	byParent := make(map[${table.parentIdType}][]*domain.${name}, len(
     const rootEntity = (model.entities ?? []).find((candidate) => candidate.name === table.entity.rootEntity);
     if (rootEntity && childPages(model, rootEntity.name).some((page) => page.owner.child.name === name)) {
       const parentArg = writeValue(rootEntity.idField, 'parent', false);
+      // G62: la hija viene con lo suyo (sus listas y sus hijas), como cuando se carga con la raíz.
+      const pageLoads = collectIds.replaceAll('return nil, err', 'return nil, 0, err');
       out.push(`// page${name} lee una página de las ${name} de un padre: el orden ya traducido por orderBy, con su desempate, y el
 // total de las suyas.
 func page${name}(ctx context.Context, q DBTX, parent ${table.parentIdType}, order string, limit int32, offset int64) ([]*domain.${name}, int64, error) {
@@ -1118,17 +1120,21 @@ func page${name}(ctx context.Context, q DBTX, parent ${table.parentIdType}, orde
 	if err != nil {
 		return nil, 0, translate(err)
 	}
-	var found []*domain.${name}
+	var states []domain.${name}State
 	for rows.Next() {
 		_, state, err := scan${name}(rows)
 		if err != nil {
 			_ = rows.Close()
 			return nil, 0, err
 		}
-		found = append(found, domain.Rehydrate${name}(state))
+		states = append(states, state)
 	}
 	if err := closeRows(rows); err != nil {
 		return nil, 0, err
+	}
+${pageLoads}	found := make([]*domain.${name}, len(states))
+	for i, state := range states {
+		found[i] = domain.Rehydrate${name}(state)
 	}
 	return found, total, nil
 }`);

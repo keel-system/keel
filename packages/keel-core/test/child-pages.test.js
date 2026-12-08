@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadService } from '../src/index.js';
 import { buildModel } from '../src/lib/gen/model.js';
 import { STACK_DEFAULTS } from '../src/lib/gen/infra-catalog.js';
-import { childPageNote, childPageOf, childPages } from '../src/lib/gen/child-pages.js';
+import { CHILD_PAGE_CASES, childPageLists, childPageNote, childPageOf, childPages } from '../src/lib/gen/child-pages.js';
 import { CHILD_PAGE_DESIGNS } from './helpers/child-page-designs.js';
 import { PROBE } from './helpers/probe-projection.js';
 
@@ -55,4 +55,11 @@ test('la nota nombra la llamada y manda cargar antes la raíz', () => {
   const note = childPageNote(page, 'templateRepository.listVariables(templateId, pageable)');
   assert.match(note, /salen de templateRepository\.listVariables\(templateId, pageable\), que build ya generó/);
   assert.match(note, /Carga antes el Template/);
+});
+
+test('G62: las listas de la hija son lo que la página trae con cada una, y su caso es CL-5', () => {
+  const built = model('mailer-child-page');
+  const [page] = childPages(built, 'Template');
+  assert.deepEqual(childPageLists(page), ['examples']);
+  assert.ok(CHILD_PAGE_CASES.some((testCase) => testCase.id === 'CL-5'));
 });

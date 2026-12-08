@@ -120,7 +120,7 @@ SABOTAGES['order-collation'] = {
 
 /** Los casos que un sabotaje de 2.32 tiene que tumbar, y solo esos (keel-core); los de 2.22 no lo declaran. */
 const EXACT_BREAKS = {
-  'child-page-root': { breaks: ['CL-1', 'CL-2', 'CL-3', 'CL-4'] },
+  'child-page-root': { breaks: ['CL-1', 'CL-2', 'CL-3', 'CL-4', 'CL-5'] },
   'child-page-order': { breaks: ['CL-2'] },
   ...FINDER_SABOTAGES,
   ...SO_SABOTAGES,

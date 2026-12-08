@@ -3,9 +3,10 @@
 // finder-check de keel-spring.
 //
 // Tres raíces guardadas por el ADAPTADOR emitido: A con cinco hijas en desorden, B con dos y C sin ninguna. CL-1 la página
-// de A trae solo las suyas, CL-2 en el orden del diseño, CL-3 el total y las páginas solo de A, CL-4 C da la página vacía.
+// de A trae solo las suyas, CL-2 en el orden del diseño, CL-3 el total y las páginas solo de A, CL-4 C da la página vacía,
+// y CL-5 (G62), si la hija tiene listas, que cada hija de la página las trae como las guardó la raíz.
 
-import { childPages } from '@keel-system/keel-core/gen/child-pages';
+import { childPageLists, childPages } from '@keel-system/keel-core/gen/child-pages';
 import { classPath, DIRS } from '../../src/scaffold/render.js';
 
 const js = (value) => JSON.stringify(value);
@@ -20,19 +21,28 @@ export const CHILD_PAGE_SABOTAGE_SPECS = {
   'child-page-order': {
     relational: [IMPL, /order: order as FindOptionsOrder<(\w+)>,/, "order: { id: 'ASC' } as FindOptionsOrder<$1>,"],
     document: [IMPL, '{ $sort: sort }', '{ $sort: { _id: 1 } }']
+  },
+  // G62: la página lee la fila de la hija sin sus listas (la lista del sujeto, `examples`, llega vacía).
+  'child-page-lists': {
+    relational: [IMPL, /(where: \{ \w+OwnerId: \w+Id \},)\n\s+relations: [^\n]*,/, '$1'],
+    document: [IMPL, '{ $sort: sort }', "{ $set: { examples: [] } }, { $sort: sort }"]
   }
 };
-const BREAKS = { 'child-page-root': ['CL-1', 'CL-2', 'CL-3', 'CL-4'], 'child-page-order': ['CL-2'] };
+const BREAKS = { 'child-page-root': ['CL-1', 'CL-2', 'CL-3', 'CL-4', 'CL-5'], 'child-page-order': ['CL-2'], 'child-page-lists': ['CL-5'] };
+const pageRoot = (model) => model.entities.find((entity) => entity.isAggregateRoot && childPages(model, entity.name).length > 0) ?? null;
 
 export const isChildPageSabotage = (id) => Object.hasOwn(BREAKS, id);
 
 /** Los casos del sujeto, o [] si no tiene página de hijas. */
 export function childPageCases(model) {
-  return model.entities.some((entity) => entity.isAggregateRoot && childPages(model, entity.name).length > 0) ? ['CL-1', 'CL-2', 'CL-3', 'CL-4'] : [];
+  const root = pageRoot(model);
+  if (!root) return [];
+  return ['CL-1', 'CL-2', 'CL-3', 'CL-4', ...(childPageLists(childPages(model, root.name)[0]).length > 0 ? ['CL-5'] : [])];
 }
 
 export function childPageSabotageVerdict(checks, id, model) {
-  const want = childPageCases(model).length > 0 ? [...BREAKS[id]].sort() : [];
+  const cases = childPageCases(model);
+  const want = BREAKS[id].filter((name) => cases.includes(name)).sort();
   const failed = [...new Set(checks.filter((check) => !check.ok && /^CL-\d+:/.test(check.name)).map((check) => /^(CL-\d+):/.exec(check.name)[1]))].sort();
   return { exact: failed.length === want.length && failed.every((name, index) => name === want[index]), failed, want };
 }
@@ -52,6 +62,7 @@ export function childPageBlock(model, ctx, { sampleEntity, adapterOf }) {
       const property = first?.property ?? 'id';
       const direction = first?.direction ?? 'asc';
       const sort = js([{ property, direction }]);
+      const lists = childPageLists(page);
       const textsA = ['cl-d', 'cl-b', 'cl-e', 'cl-a', 'cl-c'];
       const textsB = ['cl-z', 'cl-y'];
       const expectedA = [...textsA].sort();
@@ -84,7 +95,17 @@ export function childPageBlock(model, ctx, { sampleEntity, adapterOf }) {
   {
     const empty = await repository.${page.method}(c.${root.idField?.name ?? 'id'}, { page: 0, size: 10, sort: ${sort} });
     check('CL-4: una raíz sin hijas da la página vacía', empty.totalElements === 0 && empty.items.length === 0, JSON.stringify(empty));
-  }
+  }${lists
+    .map(
+      (list) => `
+  {
+    const want = new Map(a.${page.owner.relation.name}.map((saved) => [saved.${child.idField?.name ?? 'id'}, saved.${list}.length]));
+    const got = (await repository.${page.method}(a.${root.idField?.name ?? 'id'}, { page: 0, size: 50, sort: ${sort} })).items;
+    const kept = [...want.values()].reduce((sum, n) => sum + n, 0);
+    check('CL-5: cada hija trae su lista ${list}', kept > 0 && got.length === want.size && got.every((found) => found.${list}.length === want.get(found.${child.idField?.name ?? 'id'})), \`guardadas \${kept}; leídas \${got.map((found) => found.${list}.length).join(', ')}\`);
+  }`
+    )
+    .join('')}
 }`);
     }
   }

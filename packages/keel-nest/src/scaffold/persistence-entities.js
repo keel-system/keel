@@ -606,8 +606,13 @@ function renderElement(model, entity, member, engine, imports, transformers, typ
     for (const imp of field.imports ?? []) if (imp.from?.startsWith('src/')) imports.push({ ...imp, type: true });
     lines.push(rendered.text);
   }
+  // G63 (sujeto mailer-child-page, 2026-12-08): TypeORM ordena los INSERT primero por las relaciones NO anulables. Si el
+  // dueño es una HIJA cuya vuelta a la raíz es anulable (la sintética), la hija se adelantaba a su raíz por esta relación y
+  // su FK fallaba. Anulable aquí, el orden lo da la segunda pasada, que ve las dos. La columna sigue siendo NOT NULL: es la
+  // clave primaria.
+  const ownerNullable = !entity.isAggregateRoot;
   lines.push(
-    `  @ManyToOne(() => ${ormClass(entity.name)}, (owner) => owner.${member.name}, { nullable: false, orphanedRowAction: 'delete' })\n` +
+    `  @ManyToOne(() => ${ormClass(entity.name)}, (owner) => owner.${member.name}, { nullable: ${ownerNullable}, orphanedRowAction: 'delete' })\n` +
       `  @JoinColumn({ name: ${tsString(table.joinColumn)}, foreignKeyConstraintName: ${tsString(table.foreignKey)} })\n` +
       `  owner: Relation<${ormClass(entity.name)}>;`
   );

@@ -4,9 +4,10 @@
 //
 // Una prueba por caso (`TestChildPage_CL1_…`) en `child_page_probe_test.go`, en el paquete del almacén. Tres raíces guardadas
 // una sola vez por el ADAPTADOR emitido: A con cinco hijas en desorden, B con dos y C sin ninguna. CL-1 la página de A trae
-// solo las suyas, CL-2 en el orden del diseño, CL-3 el total y las páginas solo de A, CL-4 C da la página vacía.
+// solo las suyas, CL-2 en el orden del diseño, CL-3 el total y las páginas solo de A, CL-4 C da la página vacía, y CL-5 (G62), si la hija tiene
+// listas, que cada hija de la página las trae.
 
-import { childPages } from '@keel-system/keel-core/gen/child-pages';
+import { childPageLists, childPages } from '@keel-system/keel-core/gen/child-pages';
 import { goExported } from '../../src/lib/go-projection.js';
 import { goFile, goString } from '../../src/lib/go-source.js';
 import { storeDir } from '../../src/lib/relational-engine.js';
@@ -37,12 +38,22 @@ export const CHILD_PAGE_SABOTAGE_SPECS = {
     // Solo el desempate: el orden pedido no llega a la consulta (la columna del id de la hija del sujeto es `id`).
     relational: { files: ADAPTER, from: / ORDER BY "\+order\+" LIMIT /, to: ' ORDER BY id LIMIT ' },
     document: { files: ADAPTER, from: 'bson.D{{Key: "$sort", Value: sort}}', to: 'bson.D{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}}' }
+  },
+  'child-page-lists': {
+    // G62: la página lee la fila de la hija sin sus listas (la lista del sujeto, `examples`, llega vacía). Solo la de la
+    // página: la carga de la raíz tiene la misma línea, pero no la sigue `found := make`.
+    relational: { files: ADAPTER, from: /(states\[i\]\.Examples = )examples\[states\[i\]\.ID\](\n\t}\n\tfound := make)/, to: '$1examples[uuid.Nil]$2' },
+    document: {
+      files: ADAPTER,
+      from: 'bson.D{{Key: "$sort", Value: sort}}',
+      to: 'bson.D{{Key: "$set", Value: bson.D{{Key: "examples", Value: bson.A{}}}}}, bson.D{{Key: "$sort", Value: sort}}'
+    }
   }
 };
 for (const spec of Object.values(CHILD_PAGE_SABOTAGE_SPECS)) {
   for (const branch of Object.values(spec)) branch.expect = EXPECT;
 }
-const BREAKS = { 'child-page-root': ['CL-1', 'CL-2', 'CL-3', 'CL-4'], 'child-page-order': ['CL-2'] };
+const BREAKS = { 'child-page-root': ['CL-1', 'CL-2', 'CL-3', 'CL-4', 'CL-5'], 'child-page-order': ['CL-2'], 'child-page-lists': ['CL-5'] };
 
 export const isChildPageSabotage = (id) => Object.hasOwn(BREAKS, id);
 
@@ -50,12 +61,15 @@ const pageRoot = (model) => model.entities.find((entity) => entity.isAggregateRo
 
 /** Los casos del sujeto, o [] si no tiene página de hijas. */
 export function childPageCases(model) {
-  return pageRoot(model) ? ['CL-1', 'CL-2', 'CL-3', 'CL-4'] : [];
+  const root = pageRoot(model);
+  if (!root) return [];
+  return ['CL-1', 'CL-2', 'CL-3', 'CL-4', ...(childPageLists(childPages(model, root.name)[0]).length > 0 ? ['CL-5'] : [])];
 }
 
 /** Lo que tiene que caer con un sabotaje: sus casos, y solo esos (las pruebas llevan `_CL<n>_` en el nombre). */
 export function childPageSabotageVerdict(failures, id, model) {
-  const want = childPageCases(model).length > 0 ? [...BREAKS[id]].sort() : [];
+  const cases = childPageCases(model);
+  const want = BREAKS[id].filter((name) => cases.includes(name)).sort();
   const failed = [...new Set(failures.flatMap((line) => [...line.matchAll(/_CL(\d+)_/g)].map((match) => `CL-${match[1]}`)))].sort();
   return { exact: failed.length === want.length && failed.every((name, index) => name === want[index]), failed, want };
 }
@@ -73,6 +87,8 @@ export function childPageProbeFile(model) {
   const direction = first?.direction ?? 'asc';
   const member = domainMembers(model, child).find((candidate) => candidate.name === property);
   const field = goExported(property);
+  const lists = childPageLists(page);
+  const idGetter = goExported(child.idField?.name ?? 'id');
   const textOf = member?.optional ? `*item.${field}()` : `item.${field}()`;
   const sortLiteral = `[]domain.SortOrder{{Property: ${goString(property)}, Direction: domain.${direction === 'desc' ? 'SortDesc' : 'SortAsc'}}}`;
   const textsA = ['cl-d', 'cl-b', 'cl-e', 'cl-a', 'cl-c'];
@@ -177,7 +193,34 @@ func TestChildPage_CL4_SinHijasEsLaPaginaVacia(t *testing.T) {
 	}
 }
 
-// childPageRoot es la raíz A (con hijas) o C (sin ninguna), ya guardadas.
+${lists
+    .map(
+      (list) => `// TestChildPage_CL5_${goExported(list)}: CL-5, cada hija de la página trae su lista ${list}, como la guardó la raíz.
+func TestChildPage_CL5_${goExported(list)}(t *testing.T) {
+	root := childPageRoot(t, true)
+	want := map[any]int{}
+	kept := 0
+	for _, saved := range root.${relation}() {
+		want[saved.${idGetter}()] = len(saved.${goExported(list)}())
+		kept += len(saved.${goExported(list)}())
+	}
+	if kept == 0 {
+		t.Fatal("la muestra no trae ${list}: CL-5 no mediría nada")
+	}
+	found, _ := childPageOf(t, root, 0, 50)
+	if len(found.Items) != len(want) {
+		t.Fatalf("la página trae %d hijas; quiero %d", len(found.Items), len(want))
+	}
+	for _, item := range found.Items {
+		if got := len(item.${goExported(list)}()); got != want[item.${idGetter}()] {
+			t.Errorf("la hija %v trae %d ${list}; guardó %d", item.${idGetter}(), got, want[item.${idGetter}()])
+		}
+	}
+}
+
+`
+    )
+    .join('')}// childPageRoot es la raíz A (con hijas) o C (sin ninguna), ya guardadas.
 func childPageRoot(t *testing.T, withChildren bool) *domain.${root.name} {
 	t.Helper()
 	seedChildPage(t)
