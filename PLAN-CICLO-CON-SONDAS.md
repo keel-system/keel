@@ -399,5 +399,50 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
   - el bucle del rescate lo escribe el agente en los cuatro, así que G69 lo sostiene una nota y ninguna red ni escenario mide la rama «otro fallo se registra»;
   - el `warn` de nest no lleva el `code` del error.
 
+### Segunda sonda: stock-reservation-events (primera tanda, 2026-12-09)
+
+Lote `stock-reservation-events-20261209-0713`, generadores en `01c47847`, `claude-sonnet-5-5`, en diagonal por broker; antes
+con `--setup-only` (los cuatro `build` limpios).
+
+| Corrida | Matriz | Huella | audit sin declarar | Huecos del generador | Tokens de salida |
+|---|---|---|---|---|---|
+| spring-kafka | 14/14 OK | 7 de 250 | 0 | 3 (G70, G71, G72) | 34 k |
+| nest-snssqs-mysql | 14/14 OK | 9 de 232 | 0 | 1 (G70) | 35 k |
+| dotnet-rabbitmq | 14/14 OK | 9 de 259 | 0 | 2 (G70, G72) | 31 k |
+| go-kafka | 14/14 OK | 9 de 224 | 0 | 2 (G70, G72) | 32 k |
+
+- Registrado en `docs/corridas/2026-12-09-stock-reservation-events-<tech>-<variante>.md`, clasificado por `corrida-classifier`.
+- La matriz sale verde en las cuatro con defectos dentro. Los tres huecos los encontraron los clasificadores, no los agentes.
+- **Defecto de las herramientas** (arreglado, `6bb6a002`): `fetch` sobre el lote entero volvió a encender tres sandboxes ya detenidos (leer uno detenido lo arranca). Ahora sin `--tech` solo trae los encendidos.
+
+**G70 (PENDIENTE, los cuatro; `race-conflict-as-resolved`):** un conflicto de versión en un consumo se da por «carrera resuelta» y el mensaje se pierde.
+- La nota de la carrera (`triggerRaces` de `racingOperations`, `keel-core/gen/model.js`) dice en nest, dotnet y go «Se rechaza de DOS formas y las dos son esta carrera: la transición inválida … y el conflicto de concurrencia; trátalas juntas». En keel-spring solo la primera frase.
+- Los cuatro agentes registran y confirman el mensaje ante `CONCURRENT_MODIFICATION`.
+- Un conflicto de versión solo dice que otro escribió la fila en medio (un `StockCountAdjusted`, o una confirmación tras la cual la liberación sigue siendo legal). La reserva se queda en `awaitingStock` o se pierde la compensación.
+- **Variante `tryrecord-optimistic-loss`** (nest): con `tryRecord` el broker reentrega tras el conflicto, `tryRecord` ya lo ve marcado y el recuento se pierde.
+- Ningún nivel reintenta el conflicto de versión (ni la transacción ni el consumo), y ningún escenario lo cubre (FL-CMP-001-C son dos copias del mismo mensaje).
+- **Arreglo diseñado:**
+  - Lo neutral en keel-core: una nota de «la carrera de un consumo», la misma en los cuatro. El conflicto de versión NO es la carrera: el listener vuelve a despachar en el acto (relee), con un tope. Solo la transición inválida es la carrera resuelta.
+  - Lo mismo bajo `tryRecord`: el redespacho es en el proceso, no por reentrega del broker.
+  - Cada generador pone el nombre del conflicto y de la transición inválida en su lenguaje (como en G69).
+  - **Red:** paridad de la nota en los cuatro. Medir el redespacho en vivo pide un escenario de carrera que la sonda no trae; valorar una sonda de `broker-check`.
+
+**G71 (PENDIENTE, solo keel-spring; `spring-single-root-repository`):** el handler de una operación sin señal de entidad sale sin repositorio.
+- `noteStockCount` no tiene payload de entidad, nombre ni transiciones, y el servicio tiene un solo agregado.
+- `repositoryOf` (`keel-core/gen/features.js`) cubre ese caso desde la corrida 9e. `keel-spring/src/scaffold/services.js` calcula los candidatos a mano y no lo cubre.
+- El agente añadió el campo y el constructor dentro del TODO, sin reportarlo.
+- **Arreglo:** el candidato de keel-spring cae a `repositoryOf` cuando los suyos no dan raíz. Prueba: `NoteStockCountCommandHandler` con el repositorio inyectado.
+
+**G72 (PENDIENTE, keel-core y los cuatro; `retry-not-found-shared-destination`):** un `retryNotFound: true` imposible pasa la puerta y build lo descarta sin avisar.
+- `missingTargetRetryDestinations` (`keel-core/gen/dead-letter.js`) decide por destino: una suscripción `tryRecord` en el mismo topic o cola anula el `true` de las otras.
+- En Kafka y RabbitMQ se descarta (`RETRIES_NOT_FOUND = Set.of()`, `RetriesNotFound = false`); en SNS/SQS, con cola por suscripción, se cumple. El mismo diseño se comporta distinto por broker.
+- `CHK-MSG-RETRY-NOT-FOUND-UNUSABLE` (`crossrefs.js`) mira cada suscripción por separado y no lo vio; el careo de FL-RES-004 tampoco.
+- **Decisión del usuario** (2026-12-09): manda la prosa, el «no encontrada» va al descarte sin reintentar. La sonda pasa a `retryNotFound: false` (keel-probes).
+- **Arreglo:**
+  - La puerta avisa del `retryNotFound: true` sobre un destino que comparte con una suscripción `tryRecord`, con su mutación en el corpus.
+  - Build avisa al descartarlo, desde lo neutral.
+
 **Para retomar:**
-1. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).
+1. Corregir el diseño de la sonda (keel-probes): `retryNotFound: false`, careo y `--ready` 13/13.
+2. G72, G71 y G70, uno a uno.
+3. Control de stock-reservation-events con la misma matriz.
