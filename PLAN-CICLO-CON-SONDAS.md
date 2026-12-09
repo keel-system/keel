@@ -575,6 +575,13 @@ Ningún defecto de build rodeado en los mecanismos de la sonda: los cuatro usan 
 - Registrado en `docs/corridas/2026-12-09-profile-directory-<tech>-<motor>.md`.
 - **Los arreglos:** `produced-errors.js` (neutral) junta lo que produce build —la guarda de G75, la ventana de `restorableFor` y las constraints únicas de las raíces que escribe la operación— y `producedErrorNote` da su línea en los cuatro; `historyNote` recibe la palabra de la ausencia de cada puerto. Paridad en `guarded-error-note-parity.test.js`, falsada; unit y typecheck en verde (`20261209-1354`, con las dos pruebas de notas de keel-go ajustadas).
 
+**Control de G79-G80** (lote `profile-directory-20261209-1426`, generadores en `64d0a82d`, Sonnet 5.5 por defecto):
+- Las cuatro corridas salen 37/37, sin reescritos sin declarar y con 0 huecos del generador en el código según `corrida-classifier`.
+- G79: ningún agente comprueba antes la unicidad ni la ventana. G80: la ausencia del historial se trata como el no encontrado en los cuatro.
+- **G81 (hecho, `restore-note-absence`):** el patrón de G80 en `restoreNote`. La nota no decía que la ausencia que devuelve `restore()` (otra petición la restauró entretanto) también es el no encontrado; spring, nest y dotnet descartaban el resultado, y con dos restauraciones a la vez la segunda respondería éxito. go no cae (su tupla obliga a mirar `found`). `restoreNote` recibe la palabra de la ausencia de cada generador; paridad en `guarded-error-note-parity.test.js`, falsada.
+- Pregunta abierta, sin G: `deleteById` no dice si marcó algo, así que dos bajas a la vez responden el éxito las dos aunque la regla dice «si no hay ninguna viva, CARD_NOT_FOUND». Es del puerto, no de la nota: decidir si el borrado repetido en carrera es idempotente o un 404.
+- Registrado en `docs/corridas/2026-12-09-profile-directory-<tech>-<motor>-control.md`.
+
 **Para retomar:**
 1. Decidir los candidatos que quedan arriba.
 2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
