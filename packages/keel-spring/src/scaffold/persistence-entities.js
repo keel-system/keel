@@ -160,6 +160,10 @@ function renderJpaEntity(model, entity) {
   if (entity.auditAuthorship === 'declared') {
     declaredAudit.set('createdBy', 'CreatedBy').set('updatedBy', 'LastModifiedBy');
   }
+  // G90 (segundo control de la sonda stock-reservation): el inicio de un plazo (`clockedSince`, G88) lo estampa la factory
+  // con el reloj inyectable, y @CreatedDate lo pisaba al persistir con la hora del sistema: el rechazo tardío y el
+  // temporizador volvían a medir con relojes distintos. Ese campo no lleva la anotación; el mapeo copia el del dominio.
+  for (const field of entity.fields ?? []) if (field.clockedSince) declaredAudit.delete(field.name);
 
   for (const member of members) {
     if (member.kind === 'scalar') {
