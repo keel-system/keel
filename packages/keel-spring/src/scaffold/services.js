@@ -35,7 +35,7 @@ import { domainTypeImport } from './entities.js';
 import { refTargetsOf } from './ref-resolvers.js';
 import { usesCorrelation, correlationImport } from './correlation.js';
 import { deadlineHandlerNote, lateTransitionNote } from '@keel-system/keel-core/gen/deadlines';
-import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
+import { guardedErrorCodes, guardedErrorNote, invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
 import { deadlinesClass, scheduleTimerClass } from './timer.js';
 import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { claimMechanism } from './claim.js';
@@ -719,8 +719,14 @@ function renderHandler(model, service, operation) {
       })
     );
   }
+  const guardedCodes = guardedErrorCodes(model, operation);
   for (const code of operation.errors) {
     const error = operationError(model, operation.name, code);
+    // G75: el error propio de un check lo produce la guarda del save, no el handler.
+    if (guardedCodes.has(String(code).toUpperCase())) {
+      notes.push(guardedErrorNote({ code, http: error?.http ?? 422, root: guardedCodes.get(String(code).toUpperCase()) }));
+      continue;
+    }
     notes.push(`Error: lanzar ${error?.exceptionClass ?? code} (${code}, HTTP ${error?.http ?? 400})${error?.when ? ` cuando: ${error.when}` : ''}`);
   }
   // El alcance por recurso: el puerto y su adaptador JWT ya los generó build. Lo que queda es

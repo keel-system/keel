@@ -49,7 +49,7 @@ import { batchNote } from '@keel-system/keel-core/gen/batch';
 import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { cacheHandlerNote } from './cache.js';
 import { uploadHandlerNotes } from './storage.js';
-import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
+import { guardedErrorCodes, guardedErrorNote, invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
 import { READ_SCOPE_FIELD, readScopeHandlerNote } from './read-scope.js';
 import { EXPECTED_VERSIONS, carriesExpectedVersions, conditionalHandlerNote, returnsVersioned, versionedType } from './conditional-writes.js';
 import { claimedTransition, claimedTransitionNote } from '@keel-system/keel-core/gen/claimed-transitions';
@@ -551,8 +551,14 @@ function handlerNotes(model, operation) {
       })
     );
   }
+  const guardedCodes = guardedErrorCodes(model, operation);
   for (const code of operation.errors ?? []) {
     const error = operationError(model, operation.name, code);
+    // G75: el error propio de un check lo produce la guarda del save, no el handler.
+    if (guardedCodes.has(String(code).toUpperCase())) {
+      notes.push(guardedErrorNote({ code, http: error?.http ?? 422, root: guardedCodes.get(String(code).toUpperCase()) }));
+      continue;
+    }
     // StatusErrorf recibe el status: es el de ESTA operación.
     const build = error?.dynamicStatus ? `domain.StatusErrorf(domain.${sentinelOf(code)}, ${error.http}, "…")` : `domain.Errorf(domain.${sentinelOf(code)}, "…")`;
     notes.push(

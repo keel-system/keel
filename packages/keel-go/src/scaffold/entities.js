@@ -23,6 +23,7 @@ import { alignRows, commentLines, goString, keyedLiteral } from '../lib/go-sourc
 import { constantOf } from './enums.js';
 import { lateGuardParts, transitionNeedsClock } from './timer.js';
 import { GUARD_IMPORTS, invariantMembers, isDerived } from './entity-checks.js';
+import { semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
 import { declType, docComment, domainPath, fieldImports, goFileName, isOptional, layout, localName, packageFile } from './render.js';
 
 const IMPORTS = ['slices', 'bytes', 'time', 'errors','encoding/json/jsontext', 'internal/platform/wire'];
@@ -276,7 +277,7 @@ function lifecycleTodos(model, entity, receiver) {
         const origin = ops.length ? ` (lo ejecuta ${ops.join(', ')})` : '';
         // Si sale de un estado con plazo hacia otro destino (DSL 2.26), el método recibe la hora y los plazos vigentes.
         const call = transitionNeedsClock(entity, from, target) ? `${receiver}.transitionAt(${constant(target)}, now, deadlines)` : `${receiver}.transitionTo(${constant(target)})`;
-        return `// TODO (agente): método semántico ${from} → ${target}${origin} que valide la regla del diseño y llame a ${call}.`;
+        return `// TODO (agente): método semántico ${from} → ${target}${origin} ${semanticRuleClause(entity)} y llame a ${call}.`;
       })
     )
     .join('\n');

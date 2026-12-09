@@ -40,7 +40,7 @@ import { ANNOTATIONS_TS, ENTRY_GATE_TS, HANDLERS_TS, MESSAGES_TS } from './media
 import { PAGED_RESPONSE_TS } from './dtos.js';
 import { repositoryRoots, portClass, portPath, occupantFinders, naturalKeyFinder, PAGE_TS } from './repositories.js';
 import { deadlineHandlerNote, lateTransitionNote } from '@keel-system/keel-core/gen/deadlines';
-import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
+import { guardedErrorCodes, guardedErrorNote, invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
 import { clockDependencies, lateTransitionHint } from './timer.js';
 import { relievingOperations, idempotencyOutcomeCode, scheduleDispatch, dispatchNote, carriesEntryGate, entryGateNote, usesEntryGate, ownershipNotes } from '@keel-system/keel-core/gen';
 import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
@@ -608,8 +608,14 @@ function handlerNotes(model, operation) {
       })
     );
   }
+  const guardedCodes = guardedErrorCodes(model, operation);
   for (const code of operation.errors ?? []) {
     const error = operationError(model, operation.name, code);
+    // G75: el error propio de un check lo produce la guarda del save, no el handler.
+    if (guardedCodes.has(String(code).toUpperCase())) {
+      notes.push(guardedErrorNote({ code, http: error?.http ?? 422, root: guardedCodes.get(String(code).toUpperCase()) }));
+      continue;
+    }
     notes.push(
       `Error: lanzar ${error?.exceptionClass ?? code} (${code}, HTTP ${error?.http ?? 400})${error?.when ? ` cuando: ${error.when}` : ''}` +
         (error ? ` — ${classPath(DIRS.errors, error.exceptionClass)}` : '')

@@ -13,6 +13,7 @@ import { javaFile, javaPath, subPackage, javadoc } from './render.js';
 import { lateGuardBlock, transitionNeedsClock } from './timer.js';
 import { claimedLifecycleLine } from '@keel-system/keel-core/gen/claimed-transitions';
 import { invariantMembers } from './entity-checks.js';
+import { semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
 
 // Subpaquete de una entidad de dominio según su rol en el agregado.
 export function domainSubPackage(entity) {
@@ -281,7 +282,7 @@ function renderLifecycle(model, entity, imports) {
         const origin = ops.length ? ` (lo ejecuta ${ops.join(', ')})` : '';
         // Si la transición sale de un estado con plazo (DSL 2.26), el método recibe la hora y los plazos vigentes.
         const args = transitionNeedsClock(entity, from, state) ? `${enumType}.${state}, now, deadlines` : `${enumType}.${state}`;
-        return `    // TODO (agente): método semántico ${from} → ${state}${origin} que valide la regla del diseño y llame a transitionTo(${args}).`;
+        return `    // TODO (agente): método semántico ${from} → ${state}${origin} ${semanticRuleClause(entity)} y llame a transitionTo(${args}).`;
       })
     )
     .join('\n');

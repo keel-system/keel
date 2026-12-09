@@ -9,6 +9,7 @@
 
 import { FRAMEWORK_ERRORS } from '../framework-errors.js';
 import { operationTargetEntity } from './model.js';
+import { repositoryOf } from './features.js';
 import { resolveType } from './types.js';
 import { validationRules, elementValidationRules } from './constraints.js';
 import { computedFieldsOf, evaluateComputed, compareDecimals, computedNoteOf } from './computed.js';
@@ -372,7 +373,13 @@ export function evaluateInvariants(plan, state, { sabotage = null } = {}) {
 export function guardedRootsWrittenBy(model, operation) {
   if ((operation.kind ?? 'command') !== 'command') return [];
   const byName = new Map((model.entities ?? []).map((entity) => [entity.name, entity]));
-  const touched = [operation.targetEntity, ...(operation.transitions ?? []).map((transition) => transition?.entity)].filter(Boolean);
+  // G76: y la raíz cuyo repositorio recibe el handler (repositoryOf), que no depende del NOMBRE de la operación:
+  // importCatalog, sin entidad en el nombre ni en su payload, se quedaba sin la nota de la guarda que sí llevaba importProducts.
+  const touched = [
+    operation.targetEntity,
+    ...(operation.transitions ?? []).map((transition) => transition?.entity),
+    repositoryOf(model, operation)?.name
+  ].filter(Boolean);
   const roots = new Set(touched.map((name) => byName.get(name)?.aggregateRoot).filter(Boolean));
   return [...roots].map((name) => byName.get(name)).filter((root) => root?.guardsInvariants);
 }
@@ -435,6 +442,41 @@ export function invariantHandlerNotes(model, operation) {
     const derived = (root.fields ?? []).filter((field) => field.computedSpec).map((field) => ({ fieldName: field.name, spec: field.computedSpec }));
     return [invariantsNoteOfPlan(root.invariantPlan), computedNoteOf(root.name, derived)].filter(Boolean);
   });
+}
+
+/**
+ * G75 (sonda product-catalog, 2026-12-09): los `code` de error de una operación que NO son del handler, porque los
+ * produce la guarda de una raíz que la operación guarda (el `error` propio de un check). Mapa code → raíz. Sin esto la
+ * nota decía a la vez «no repitas la guarda» y «Error: lanzar <code>», y tres de cuatro agentes duplicaron el check en
+ * el método semántico: el escenario del 422 medía su código y no la guarda del save.
+ */
+export function guardedErrorCodes(model, operation) {
+  const codes = new Map();
+  for (const root of guardedRootsWrittenBy(model, operation)) {
+    for (const node of collectPlans(root.invariantPlan)) {
+      for (const check of node.checks) if (check.customError) codes.set(String(check.error).toUpperCase(), root.name);
+    }
+  }
+  return codes;
+}
+
+/** La línea de la nota para un error que produce la guarda, la misma en los cuatro (sustituye a «Error: lanzar …»). */
+export function guardedErrorNote({ code, http, root }) {
+  return (
+    `Error: ${code} (HTTP ${http}) no es del handler: lo produce ensureInvariants() de ${root}, que el save generado ` +
+    'llama antes de escribir. No compruebes su condición ni en el handler ni en un método semántico: el escenario que ' +
+    'lo espera tiene que medir la guarda, no una copia.'
+  );
+}
+
+/**
+ * Lo que pide el TODO del método semántico de una transición: validar la regla del diseño, salvo lo que ya comprueba
+ * la guarda de la raíz (G75). La misma cláusula en los cuatro.
+ */
+export function semanticRuleClause(entity) {
+  return entity?.guardsInvariants
+    ? 'que valide la regla del diseño que no sea una invariante (las cotas y los checks los comprueba ensureInvariants() en el save: no los repitas)'
+    : 'que valide la regla del diseño';
 }
 
 export function collectPlans(plan) {

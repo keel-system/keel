@@ -1,0 +1,48 @@
+// G75 (sonda product-catalog, 2026-12-09): el `code` que declara un check de la raíz lo produce la guarda del save.
+// La nota del handler ya no dice «Error: lanzar/devolver <code>» para él, sino que no es del handler; y el TODO del
+// método semántico pide validar la regla del diseño que no sea una invariante. Lo mismo en los cuatro generadores.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { loadService } from '@keel-system/keel-core';
+import { guardedErrorNote, semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
+import { planService as planGo } from '../src/scaffold/index.js';
+import { planService as planDotnet } from '../../keel-dotnet/src/scaffold/index.js';
+import { planService as planNest } from '../../keel-nest/src/scaffold/index.js';
+import { planService as planSpring } from '../../keel-spring/src/scaffold/index.js';
+import { FIXTURES_DIR } from './helpers/workspace.js';
+
+const GENERATORS = { 'keel-go': planGo, 'keel-dotnet': planDotnet, 'keel-nest': planNest, 'keel-spring': planSpring };
+const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'product-catalog'));
+const flat = (text) => text.split('\n').map((line) => line.replace(/^\s*(\/\/\/?|\*)\s?/, '').trim()).join(' ');
+
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  const files = plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { database: 'postgresql' } }).files;
+  const handler = flat(String(files.find((file) => /activate.?product.?command.?handler/i.test(file.path)).content));
+
+  test(`${generator}: el error del check lo produce la guarda, no el handler`, () => {
+    assert.ok(handler.includes(guardedErrorNote({ code: 'PRODUCT_PRICE_NOT_POSITIVE', http: 422, root: 'Product' })), 'falta la nota de la guarda para el code');
+    assert.doesNotMatch(handler, /Error: (lanzar|devolver) [^()]*(\([^)]*\))? \(PRODUCT_PRICE_NOT_POSITIVE/, 'sigue mandando lanzarlo');
+    // Un error que no es de la guarda sigue siendo del handler.
+    assert.match(handler, /Error: (lanzar|devolver) [^()]*(\([^)]*\))? \(PRODUCT_NOT_FOUND/);
+  });
+
+  test(`${generator}: el TODO del método semántico no pide repetir la guarda`, () => {
+    const entity = files.map((file) => flat(String(file.content ?? ''))).find((content) => content.includes('método semántico DRAFT → ACTIVE'));
+    assert.ok(entity, 'no hay TODO del método semántico');
+    assert.ok(entity.includes(semanticRuleClause({ guardsInvariants: true })));
+  });
+}
+
+// G76: la nota de la guarda no depende del nombre de la operación. importCatalog (sin entidad en el nombre ni en su
+// payload) recibe el repositorio de Product y lleva la misma nota que importProducts.
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: importCatalog lleva la nota de la guarda como importProducts`, () => {
+    const files = plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { database: 'postgresql' } }).files;
+    for (const name of ['import.?catalog', 'import.?products']) {
+      const handler = String(files.find((file) => new RegExp(`${name}.?command.?handler`, 'i').test(file.path)).content);
+      assert.match(handler, /nsureInvariants\(\)/, `${name} sin la nota de la guarda`);
+    }
+  });
+}

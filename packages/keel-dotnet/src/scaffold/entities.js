@@ -16,6 +16,7 @@ import { csFile, csLocal, csMember, declType, entityPlace, fieldUsings, located,
 import { lateGuardBlock, transitionNeedsClock } from './timer.js';
 import { claimedLifecycleLine } from '@keel-system/keel-core/gen/claimed-transitions';
 import { invariantMembers } from './entity-checks.js';
+import { semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
 
 export function generate(model) {
   return (model.entities ?? []).map((entity) => renderEntity(model, entity));
@@ -231,7 +232,7 @@ function renderTransitions(model, entity) {
         const origin = ops.length ? ` (lo ejecuta ${ops.join(', ')})` : '';
         // Si la transición sale de un estado con plazo (DSL 2.26), el método recibe la hora y los plazos vigentes.
         const args = transitionNeedsClock(entity, from, state) ? `${member(state)}, now, deadlines` : member(state);
-        return `    // TODO (agente): método semántico ${from} → ${state}${origin} que valide la regla del diseño y llame a TransitionTo(${args}).`;
+        return `    // TODO (agente): método semántico ${from} → ${state}${origin} ${semanticRuleClause(entity)} y llame a TransitionTo(${args}).`;
       })
     )
     .join('\n');

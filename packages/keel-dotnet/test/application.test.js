@@ -7,6 +7,7 @@
 //   · el registro: cada operación tiene su handler registrado con el contrato de SU mensaje;
 //   · los handlers nacen fallando con la operación nombrada, y las notas del diseño van en ellos.
 
+import { guardedErrorCodes } from '@keel-system/keel-core/gen/entity-checks';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -118,9 +119,12 @@ test('las notas del diseño van en el handler: precondiciones, errores con su ar
   const operation = operationsOf(model).find((op) => (op.errors ?? []).length > 0 && (op.transitions ?? []).length > 0);
   assert.ok(operation, 'product-catalog tiene una operación con errores y transición');
   const handler = files.find((f) => f.path.endsWith(`/UseCases/${operation.handlerClass}.cs`)).content;
+  // G75: el error propio de un check de la raíz no es del handler: la nota dice que lo produce la guarda del save.
+  const guarded = guardedErrorCodes(model, operation);
   for (const code of operation.errors) {
     const error = model.errors.find((e) => e.code === code);
-    assert.match(handler, new RegExp(`Error: lanzar ${error.exceptionClass} \\(${code}`));
+    if (guarded.has(code)) assert.match(handler, new RegExp(`Error: ${code} \\(HTTP \\d+\\) no es del handler`));
+    else assert.match(handler, new RegExp(`Error: lanzar ${error.exceptionClass} \\(${code}`));
   }
   assert.match(handler, /Transición: Product[\s\S]*TransitionTo/);
   assert.doesNotMatch(handler, /\{ get; set; \}/);

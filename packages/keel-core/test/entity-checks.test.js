@@ -288,3 +288,19 @@ test('sampleBlanks: una muestra completa con sus vacíos cumple los checks de ca
   }
   assert.ok(seen >= 8, 'las fixtures declaran checks');
 });
+
+// G75: qué códigos de error de una operación produce la guarda, y la cláusula del método semántico.
+test('guardedErrorCodes: el error propio de un check de la raíz que guarda la operación, y nada más', async () => {
+  const { guardedErrorCodes, semanticRuleClause } = await import('../src/lib/gen/entity-checks.js');
+  const { buildModel } = await import('../src/lib/gen/model.js');
+  const { PROBE } = await import('./helpers/probe-projection.js');
+  const { loadService } = await import('../src/index.js');
+  const pathMod = await import('node:path');
+  const { manifest, layers } = loadService(pathMod.resolve(import.meta.dirname, '../../../fixtures/designs/product-catalog'));
+  const model = buildModel({ manifest, layers, stack: { database: 'postgresql' }, projection: PROBE });
+  const operation = (name) => model.services.flatMap((service) => service.operations).find((op) => op.name === name);
+  assert.deepEqual([...guardedErrorCodes(model, operation('activateProduct'))], [['PRODUCT_PRICE_NOT_POSITIVE', 'Product']]);
+  assert.equal(guardedErrorCodes(model, operation('getProduct')).size, 0, 'una query no guarda nada');
+  assert.match(semanticRuleClause({ guardsInvariants: true }), /no sea una invariante/);
+  assert.equal(semanticRuleClause({ guardsInvariants: false }), 'que valide la regla del diseño');
+});

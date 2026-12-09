@@ -58,7 +58,7 @@ import { FILE_STORAGE_PORT, UPLOAD_NOTE_NAMES_CS, storageNamespace } from './sto
 import { isPartialUpdate } from '@keel-system/keel-core/gen/features';
 import { compensationNote } from '@keel-system/keel-core/gen/compensation';
 import { deadlineHandlerNote, lateTransitionNote } from '@keel-system/keel-core/gen/deadlines';
-import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
+import { guardedErrorCodes, guardedErrorNote, invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
 import { deadlinesClass, deadlinesNamespace } from './timer.js';
 import * as history from './history.js';
 import { claimedTransition, claimedTransitionNote } from '@keel-system/keel-core/gen/claimed-transitions';
@@ -550,8 +550,14 @@ function handlerNotes(model, operation) {
       })
     );
   }
+  const guardedCodes = guardedErrorCodes(model, operation);
   for (const code of operation.errors ?? []) {
     const error = operationError(model, operation.name, code);
+    // G75: el error propio de un check lo produce la guarda del save, no el handler.
+    if (guardedCodes.has(String(code).toUpperCase())) {
+      notes.push(guardedErrorNote({ code, http: error?.http ?? 422, root: guardedCodes.get(String(code).toUpperCase()) }));
+      continue;
+    }
     notes.push(
       `Error: lanzar ${error?.exceptionClass ?? code} (${code}, HTTP ${error?.http ?? 400})${error?.when ? ` cuando: ${error.when}` : ''}` +
         (error ? ` — ${located(model, 'errors', error.exceptionClass).path}` : '')
