@@ -312,7 +312,9 @@ test('la nota del handler: la llamada del generador, el vacío como no encontrad
   const { model } = derived('cards-history');
   const note = historyNote(operationOf(model, 'getMyCardHistory'), { historyCall: 'repo.historyOf(...)' });
   assert.match(note, /^Historial \(output\.history: ContactCard, DSL 2\.29\): repo\.historyOf\(\.\.\.\) carga ContactCard/);
-  assert.match(note, /Ese vacío es el error de no encontrado del diseño/);
+  assert.match(note, /Eso \(vacío\) es el error de no encontrado del diseño; una página sin entradas no lo es/);
+  // G80: cada generador nombra su ausencia.
+  assert.match(historyNote(operationOf(model, 'getMyCardHistory'), { historyCall: 'x', absent: 'null' }), /; null si la raíz no existe/);
   assert.match(note, /Filtros del input: field \(field\), from \(from\), to \(to\); uno nulo no filtra\.$/);
   assert.equal(historyNote(operationOf(model, 'getMyCard'), { historyCall: 'x' }), null);
 });

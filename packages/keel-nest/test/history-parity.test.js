@@ -134,7 +134,7 @@ test('la query devuelve la página de entradas, con la nota neutral en el handle
     const controller = files.find((file) => file.path.includes('rest/controllers/') && file.content.includes('History')).content;
     assert.match(controller, /Promise<PagedResponse<HistoryEntry>>/);
     const spring = plan(name, { generator: planSpring }).files.find((file) => /HistoryQueryHandler\.java$/.test(file.path)).content;
-    const tail = (text) => /lectura que su ficha[\s\S]*?por otra vía\./.exec(text.replace(/\s*(\/\/|\*)\s*/g, ' '))?.[0];
+    const tail = (text) => /lectura que su ficha[\s\S]*?por otra vía\./.exec(text.replace(/\s*(\/\/|\*)\s*/g, ' '))?.[0]?.replace(/Optional vacío|found en false|\bnull\b/g, '<ausente>');
     assert.ok(tail(handler), `${name}: la nota no está en el handler`);
     assert.equal(tail(handler), tail(spring), `${name}: la nota dice lo mismo en los dos`);
   }

@@ -335,14 +335,16 @@ export function historyOperations(model) {
  * puerto de la raíz en el lenguaje del generador (`historyOf(...)`), que carga la raíz con la MISMA lectura que su ficha
  * —viva y, si la raíz va acotada, con el alcance— antes de leer el almacén (D7).
  */
-export function historyNote(operation, { historyCall }) {
+export function historyNote(operation, { historyCall, absent = 'vacío' }) {
   if (!operation?.historyOf) return null;
   const filters = Object.entries(operation.historyFilters ?? {}).filter(([, input]) => input).map(([role, input]) => `${input} (${role})`);
   return (
     `Historial (output.history: ${operation.historyOf}, DSL 2.29): ${historyCall} carga ${operation.historyOf} con la misma ` +
     'lectura que su ficha —viva y, si va acotada, con el alcance del llamante— y devuelve la página de entradas ya ordenada ' +
-    '(la más reciente primero) y filtrada; vacío si la raíz no existe, está borrada o es ajena con readMiss: not-found. Ese ' +
-    'vacío es el error de no encontrado del diseño. Las entradas las escribe el adaptador en cada escritura: aquí no se ' +
+    `(la más reciente primero) y filtrada; ${absent} si la raíz no existe, está borrada o es ajena con readMiss: not-found. ` +
+    // G80 (sonda profile-directory): «vacío» se leía como una página sin entradas en los generadores cuyo puerto devuelve null.
+    `Eso (${absent}) es el error de no encontrado del diseño; una página sin entradas no lo es: es un historial que los filtros dejan sin nada. ` +
+    'Las entradas las escribe el adaptador en cada escritura: aquí no se ' +
     `escribe ninguna, ni se lee el almacén por otra vía.${filters.length > 0 ? ` Filtros del input: ${filters.join(', ')}; uno nulo no filtra.` : ''}`
   );
 }

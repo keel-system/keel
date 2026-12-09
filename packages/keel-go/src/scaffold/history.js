@@ -1134,5 +1134,5 @@ export function handlerNote(model, operation, repository) {
   if (!read) return null;
   const filter = HISTORY_FILTER_ORDER.map((role) => `${goExported(role)}: ${operation.historyFilters?.[role] ? `query.${goExported(operation.historyFilters[role])}` : 'nil'}`).join(', ');
   const call = `h.${repository}.${read.method}(ctx, <${read.by === 'id' ? 'su id' : `su ${read.param.name}`}>${read.scoped ? ', query.ReadScope' : ''}, domain.HistoryFilter{${filter}}, query.Pageable)`;
-  return historyNote(operation, { historyCall: call });
+  return historyNote(operation, { historyCall: call, absent: 'found en false' });
 }

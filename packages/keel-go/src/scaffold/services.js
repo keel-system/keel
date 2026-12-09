@@ -49,7 +49,8 @@ import { batchNote } from '@keel-system/keel-core/gen/batch';
 import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { cacheHandlerNote } from './cache.js';
 import { uploadHandlerNotes } from './storage.js';
-import { guardedErrorCodes, guardedErrorNote, invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
+import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
+import { producedErrorNote, producedErrors } from '@keel-system/keel-core/gen/produced-errors';
 import { READ_SCOPE_FIELD, readScopeHandlerNote } from './read-scope.js';
 import { EXPECTED_VERSIONS, carriesExpectedVersions, conditionalHandlerNote, returnsVersioned, versionedType } from './conditional-writes.js';
 import { claimedTransition, claimedTransitionNote } from '@keel-system/keel-core/gen/claimed-transitions';
@@ -551,12 +552,14 @@ function handlerNotes(model, operation) {
       })
     );
   }
-  const guardedCodes = guardedErrorCodes(model, operation);
+  const produced = producedErrors(model, operation);
   for (const code of operation.errors ?? []) {
     const error = operationError(model, operation.name, code);
-    // G75: el error propio de un check lo produce la guarda del save, no el handler.
-    if (guardedCodes.has(String(code).toUpperCase())) {
-      notes.push(guardedErrorNote({ code, http: error?.http ?? 422, root: guardedCodes.get(String(code).toUpperCase()) }));
+    // G75 y G79: el error que produce build (la guarda del save, restore() del adaptador o una constraint única) no
+    // es del handler: la nota no manda lanzarlo.
+    const producer = produced.get(String(code).toUpperCase());
+    if (producer) {
+      notes.push(producedErrorNote({ code, http: error?.http ?? 409, produced: producer }));
       continue;
     }
     // StatusErrorf recibe el status: es el de ESTA operación.

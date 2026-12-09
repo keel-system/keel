@@ -160,7 +160,7 @@ test('la query devuelve la página de entradas, con la nota neutral en el handle
     const handler = files.find((file) => /HistoryQueryHandler\.cs$/.test(file.path)).content;
     assert.match(handler, /IQueryHandler<\w+HistoryQuery, PagedResponse<HistoryEntry>>/);
     const flat = (text) => text.replace(/\s*(\/\/\/?|\*)\s*/g, ' ');
-    const tail = (text) => /lectura que su ficha[\s\S]*?por otra vía\./.exec(flat(text))?.[0];
+    const tail = (text) => /lectura que su ficha[\s\S]*?por otra vía\./.exec(flat(text))?.[0]?.replace(/Optional vacío|found en false|\bnull\b/g, '<ausente>');
     const spring = plan(name, { generator: planSpring }).files.find((file) => /HistoryQueryHandler\.java$/.test(file.path)).content;
     const nest = plan(name, { generator: planNest }).files.find((file) => /history-query-handler\.ts$/.test(file.path)).content;
     assert.ok(tail(handler), `${name}: la nota no está en el handler`);

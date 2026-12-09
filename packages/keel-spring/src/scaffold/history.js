@@ -888,5 +888,5 @@ export function handlerNote(model, operation) {
   const read = historyReadsOf(model, root).find((candidate) => (operation.readScope ? candidate.scoped : !candidate.scoped)) ?? historyReadsOf(model, root)[0];
   const filters = HISTORY_FILTER_ORDER.map((role) => operation.historyFilters?.[role] ? `query.${operation.historyFilters[role]}()` : 'null');
   const call = `${root.name[0].toLowerCase()}${root.name.slice(1)}Repository.${read.method}(<${read.by === 'id' ? 'su id' : `su ${read.param.name}`}>${read.scoped ? ', query.readScope()' : ''}, new HistoryFilter(${filters.join(', ')}), query.pageable())`;
-  return historyNote(operation, { historyCall: call });
+  return historyNote(operation, { historyCall: call, absent: 'Optional vacío' });
 }

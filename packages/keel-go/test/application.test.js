@@ -155,7 +155,13 @@ test('las notas del diseño van en el handler: precondiciones, errores con su ce
   const { model, files } = plans.get('product-catalog');
   const operation = operations(model).find((op) => (op.errors ?? []).length > 0);
   const handler = files.find((file) => file.path.endsWith(`/${fileOf(handlerType(operation))}.go`)).content;
-  assert.match(handler, /Error: devolver domain\.Errorf\(domain\.ErrSkuAlreadyExists, "…"\) \(SKU_ALREADY_EXISTS, HTTP 409\)/);
+  // G79: SKU_ALREADY_EXISTS lo produce la constraint única del sku, no el handler.
+  assert.match(handler, /Error: SKU_ALREADY_EXISTS \(HTTP 409\) lo produce la constraint uk_products_natural de Product/);
+  const getter = operations(model).find((op) => op.name === 'getProduct');
+  assert.match(
+    files.find((file) => file.path.endsWith(`/${fileOf(handlerType(getter))}.go`)).content,
+    /Error: devolver domain\.Errorf\(domain\.ErrProductNotFound, "…"\) \(PRODUCT_NOT_FOUND, HTTP 404\)/
+  );
   const transitioning = operations(model).find((op) => (op.transitions ?? []).length > 0);
   assert.match(files.find((file) => file.path.endsWith(`/${fileOf(handlerType(transitioning))}.go`)).content, /Transición: Product .*\n.*transitionTo/);
   const mailer = plans.get('notification-mailer');

@@ -32,6 +32,12 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
         const handler = files.find((file) => /handler/i.test(path.basename(file.path)) && path.basename(file.path).replace(/[-_]/g, '').toLowerCase().startsWith(flat));
         assert.ok(handler, `${operation}: no se encuentra su handler`);
         const text = compact(handler.content);
+        // G75 y G79: un error que produce build (la guarda, restore() o una constraint única) lleva su propia línea, que dice
+        // quién lo produce en vez de mandar lanzarlo; el http sigue siendo el de SU operación, y el when no aplica.
+        if (text.includes(`Error: ${code} (HTTP `)) {
+          if (http) assert.ok(text.includes(`Error: ${code} (HTTP ${http})`), `${operation}: la nota de ${code} no dice HTTP ${http}`);
+          continue;
+        }
         assert.ok(text.includes(`(${code}, HTTP ${http ?? 400})`), `${operation}: la nota de ${code} no dice HTTP ${http ?? 400}`);
         if (when) assert.ok(text.includes(compact(when)), `${operation}: la nota de ${code} no lleva su when: ${when}`);
       }

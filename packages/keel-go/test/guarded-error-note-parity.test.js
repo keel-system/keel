@@ -56,3 +56,32 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
     assert.ok(!entity.includes('que aplique los invariantes'), 'sigue pidiendo aplicar los invariantes');
   });
 }
+
+// G79 (sonda profile-directory): los errores que produce build fuera de la guarda —el de la ventana de restauración,
+// que lanza restore() del adaptador, y los de las constraints únicas— tampoco son «lanzar» en la nota del handler.
+// G80: la nota del historial nombra la ausencia como la expresa el puerto de cada generador.
+const profile = loadService(path.join(FIXTURES_DIR, 'profile-directory'));
+const ABSENT = { 'keel-go': 'found en false', 'keel-dotnet': 'null', 'keel-nest': 'null', 'keel-spring': 'Optional vacío' };
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  const files = plan({ ...profile, workspace: FIXTURES_DIR, stack: { database: 'postgresql' } }).files;
+  const handlerOf = (name) => flat(String(files.find((file) => new RegExp(`${name}.?command.?handler`, 'i').test(file.path)).content));
+
+  test(`${generator}: restoreMyCard y saveMyCard no mandan lanzar lo que produce el adaptador o la constraint`, () => {
+    const restore = handlerOf('restore.?my.?card');
+    assert.match(restore, /Error: CARD_NOT_RESTORABLE \(HTTP 409\) no es del handler: lo lanza restore\(\) del adaptador/);
+    for (const [code, constraint] of [['EMAIL_ALREADY_EXISTS', 'uk_contact_cards_email'], ['CARD_ALREADY_EXISTS', 'uk_contact_cards_natural']]) {
+      for (const handler of [restore, handlerOf('save.?my.?card')]) {
+        assert.match(handler, new RegExp(`Error: ${code} \\(HTTP 409\\) lo produce la constraint ${constraint} de ContactCard`));
+        assert.doesNotMatch(handler, new RegExp(`Error: (lanzar|devolver) [^()]*(\\([^)]*\\))? \\(${code}`));
+      }
+    }
+    // El no encontrado sí es del handler.
+    assert.match(restore, /Error: (lanzar|devolver) [^()]*(\([^)]*\))? \(CARD_NOT_FOUND/);
+  });
+
+  test(`${generator}: la nota del historial dice la ausencia con la palabra de su puerto`, () => {
+    const history = flat(String(files.find((file) => /get.?my.?card.?history.?query.?handler/i.test(file.path)).content));
+    assert.ok(history.includes(`${ABSENT[generator]} si la raíz no existe`), `${generator}: no nombra su ausencia`);
+    assert.match(history, /una página sin entradas no lo es/);
+  });
+}

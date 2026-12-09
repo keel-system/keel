@@ -946,5 +946,5 @@ export function handlerNote(model, operation) {
   const filter = HISTORY_FILTER_ORDER.map((role) => (operation.historyFilters?.[role] ? `query.${csMember(operation.historyFilters[role])}` : 'null')).join(', ');
   const port = `${root.name[0].toLowerCase()}${root.name.slice(1)}Repository`;
   const call = `await ${port}.${read.method}(<${read.by === 'id' ? 'su id' : `su ${read.param.name}`}>${read.scoped ? ', query.ReadScope' : ''}, new HistoryFilter(${filter}), query.Pageable, cancellationToken)`;
-  return historyNote(operation, { historyCall: call });
+  return historyNote(operation, { historyCall: call, absent: 'null' });
 }

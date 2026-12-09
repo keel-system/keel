@@ -35,7 +35,8 @@ import { domainTypeImport } from './entities.js';
 import { refTargetsOf } from './ref-resolvers.js';
 import { usesCorrelation, correlationImport } from './correlation.js';
 import { deadlineHandlerNote, lateTransitionNote } from '@keel-system/keel-core/gen/deadlines';
-import { guardedErrorCodes, guardedErrorNote, invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
+import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
+import { producedErrorNote, producedErrors } from '@keel-system/keel-core/gen/produced-errors';
 import { deadlinesClass, scheduleTimerClass } from './timer.js';
 import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { claimMechanism } from './claim.js';
@@ -719,12 +720,14 @@ function renderHandler(model, service, operation) {
       })
     );
   }
-  const guardedCodes = guardedErrorCodes(model, operation);
+  const produced = producedErrors(model, operation);
   for (const code of operation.errors) {
     const error = operationError(model, operation.name, code);
-    // G75: el error propio de un check lo produce la guarda del save, no el handler.
-    if (guardedCodes.has(String(code).toUpperCase())) {
-      notes.push(guardedErrorNote({ code, http: error?.http ?? 422, root: guardedCodes.get(String(code).toUpperCase()) }));
+    // G75 y G79: el error que produce build (la guarda del save, restore() del adaptador o una constraint única) no
+    // es del handler: la nota no manda lanzarlo.
+    const producer = produced.get(String(code).toUpperCase());
+    if (producer) {
+      notes.push(producedErrorNote({ code, http: error?.http ?? 409, produced: producer }));
       continue;
     }
     notes.push(`Error: lanzar ${error?.exceptionClass ?? code} (${code}, HTTP ${error?.http ?? 400})${error?.when ? ` cuando: ${error.when}` : ''}`);

@@ -748,5 +748,5 @@ export function handlerNote(model, operation) {
   if (!read) return null;
   const filter = HISTORY_FILTER_ORDER.map((role) => `${role}: ${operation.historyFilters?.[role] ? `query.${operation.historyFilters[role]}` : 'null'}`).join(', ');
   const call = `await this.${root.name[0].toLowerCase()}${root.name.slice(1)}Repository.${read.method}(<${read.by === 'id' ? 'su id' : `su ${read.param.name}`}>${read.scoped ? ', query.readScope' : ''}, { ${filter} }, query.pageable)`;
-  return historyNote(operation, { historyCall: call });
+  return historyNote(operation, { historyCall: call, absent: 'null' });
 }
