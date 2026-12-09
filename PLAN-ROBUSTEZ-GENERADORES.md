@@ -655,4 +655,12 @@ reformados ni candidatos. G60, G61 y G62 cerrados: nadie tocó el `ListVersions`
   y que no acota lo que el handler lea por su cuenta. El `sweep.yaml` de keel-nest, keel-dotnet y keel-go sigue siendo el
   mismo byte a byte (sus `claim.test.js`).
 
-**Para retomar:** el control de keel-go (regenerado con G62, sin G64: lo generó el commit anterior).
+**Control en keel-go** (`docs/corridas/2026-12-08-notifications-go-control.md`): 40/40, huella 33, sin designGaps ni huecos
+del generador. G60, G61 y G62 cerrados. `audit` marca dos reformados en los `_queries.go` de `postgres`, pero lo único que
+falta de build es el comentario guía que el agente recortó, no código.
+
+Con esto los cuatro controles de notifications 0.4.1 están hechos: 40/40 en los cuatro, huellas de 33 a 34, y los huecos
+que destaparon (G62, G63, G64) arreglados.
+
+**Para retomar:** lo opcional: el alcance B de G60 (filtros sobre una hija), si `audit` debe tratar un comentario de build
+recortado como reformado, y el cierre del plan.
