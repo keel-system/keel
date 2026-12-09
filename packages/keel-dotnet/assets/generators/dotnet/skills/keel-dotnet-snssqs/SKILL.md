@@ -140,8 +140,9 @@ Las cuatro reglas que deciden si un mensaje se pierde, en `references/listeners.
    lanzan `MessageContractViolation`, que va a la DLQ sin reintento).
 2. **El orden del guard lo dicta el diseño** (el comentario del mensaje), no tú. Y la siguiente recepción del mismo
    mensaje lleva el mismo `EventId`: con `TryRecord`, la segunda lo encuentra marcado.
-3. **La carrera ya resuelta no es un fallo**: `InvalidStateTransitionException` o el conflicto de concurrencia cuando
-   otro camino llegó antes se confirman (y con el orden `Record`, se registran igual).
+3. **La carrera ya resuelta no es un fallo**: `InvalidStateTransitionException` cuando otro camino llegó antes se confirma
+   (y con el orden `Record`, se registra igual). El conflicto de versión NO es la carrera: se vuelve a despachar en el
+   acto, releyendo, hasta 3 veces (ver la sección de la carrera en `references/`).
 4. **Lanzar es fallar**: un `DomainException` va a la DLQ sin reintento; cualquier otro error vuelve a la cola con la
    curva del diseño y, al agotar `maxReceiveCount`, la RedrivePolicy lo lleva a la DLQ.
 

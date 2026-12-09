@@ -259,29 +259,21 @@ lo marca `KO`.
 
 ### La carrera ya resuelta no es un fallo
 
-Cuando otro camino —otra suscripción, un barrido, una operación de la API— puede sacar a
-la entidad del mismo estado, tu despacho puede fallar sin que nada esté mal. Se rechaza de
-**dos** formas, y las dos son la misma carrera:
+Cuando otro camino —otra suscripción, un barrido, una operación de la API— puede sacar a la entidad del mismo estado,
+el despacho puede fallar de dos formas, y **solo una es la carrera**:
 
-- **`InvalidStateTransitionException`** — el otro llegó antes y el guard del agregado
-  rechaza la transición (carrera secuencial).
-- **`OptimisticLockingFailureException`** — llegasteis a la vez y perdiste el commit
-  (carrera simultánea, la que provoca la doble entrega del broker).
+- `InvalidStateTransitionException`: el otro llegó antes y la transición ya no aplica. **Esa es la carrera resuelta.** Captúrala y
+  **no lances**: regístralo a `debug` diciendo por qué y, con el orden `record`, llama a `record(...)` igualmente
+  (el mensaje quedó atendido, por el otro camino).
+- `OptimisticLockingFailureException`, capturada por la base de `org.springframework.dao` (no por la de JPA ni la del driver documental): alguien escribió la fila entre tu lectura y tu commit. Puede ser otra entrega del mismo mensaje, pero
+  también otra suscripción u operación que no transiciona (un recuento) o una transición tras la cual la tuya sigue siendo
+  legal. **No es la carrera: vuelve a despachar en el acto**, releyendo, hasta 3 veces. Si el otro camino ya movió el
+  estado, el reintento acaba en la transición inválida y entonces sí es la carrera; si no, se aplica.
 
-Van en el **mismo `catch`**, y la segunda se captura por la base de
-`org.springframework.dao`: no por la `ObjectOptimisticLockingFailureException` de JPA ni
-por la del driver documental. Es la misma carrera con el mismo desenlace en los dos
-motores, y capturar solo la de tu motor —o solo la primera de las dos— manda a la DLQ un
-mensaje perfectamente válido en cuanto dos entregas coinciden en el tiempo.
-
-En esa rama **no lanzas**: confirmas el mensaje (borrado de la cola), lo registras a
-`debug` diciendo por qué, y —con el orden `record`— llamas a `record(...)` **igualmente**.
-El mensaje quedó atendido; lo atendió el otro camino. Sin ese registro, cada reentrega
-vuelve a atravesar el dominio entero para terminar en este mismo `catch`.
-
-No es tragarse un error: aquí se sabe *por qué* no se reintenta —el efecto ya está
-aplicado— y se dice. `build` lo anota en el javadoc del `<Evento>Message` cuando ve la
-carrera; que no lo anote no significa que no exista, significa que el diseño no la declara.
+Confirmar el conflicto de versión como carrera pierde el mensaje sin un solo error: una reserva que se queda esperando,
+una compensación que no ocurre. Y con el orden `tryRecord` el mensaje ya está marcado, así que ni la reentrega del
+broker lo salvaría. El comentario del mensaje anota la carrera cuando build la ve; que no la anote no significa que no
+exista.
 
 ## Poison pills: un cuerpo tuyo que no parsea
 
@@ -318,7 +310,7 @@ excepción; *es mío y está roto* → excepción.
 - [ ] `apiCallAttemptTimeout`/`apiCallTimeout` acotados en el `SnsClient` del envío.
 - [ ] Visibility timeout ≥ 6× el tiempo de proceso del handler.
 - [ ] Un cuerpo propio que no parsea **lanza** (el `maxReceiveCount` lo lleva a la DLQ), nunca `log.error` + `return`.
-- [ ] La rama «carrera resuelta» captura `InvalidStateTransitionException` **y** `OptimisticLockingFailureException` (la base de `org.springframework.dao`), y con el orden `record` llama a `record(...)` igualmente.
+- [ ] La rama «carrera resuelta» captura `InvalidStateTransitionException`, y el conflicto de versión (`OptimisticLockingFailureException`, la base de `org.springframework.dao`) **no** se confirma: se vuelve a despachar, releyendo, hasta 3 veces.
 - [ ] Listener envuelto en `CorrelationContext.runWith(envelope.metadata(), ...)` (la sobrecarga de la metadata, no la del `correlationId`) y deduplicado con el `IdempotencyGuard` en el orden que prescribe el javadoc del `<Evento>Message` (sin mecanismo propio).
 
 ## Si la suscripción alimenta una proyección

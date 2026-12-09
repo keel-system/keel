@@ -75,17 +75,21 @@ Una clave nula o vacía no se pasa al guard (deduplicaría contra todos los mens
 
 ## La carrera ya resuelta no es un fallo
 
-Cuando otro camino —otra suscripción, un barrido, la API— puede sacar a la entidad del mismo estado, el despacho falla
-de dos formas que son la misma carrera:
+Cuando otro camino —otra suscripción, un barrido, una operación de la API— puede sacar a la entidad del mismo estado,
+el despacho puede fallar de dos formas, y **solo una es la carrera**:
 
-- `InvalidStateTransitionException` (`Domain/Errors`): el otro llegó antes;
-- el conflicto de concurrencia: la `ConflictException` con el `code` `CONCURRENT_MODIFICATION` (o el que el diseño
-  declare para la concurrencia) que la transacción traduce de un `OptimisticLockConflict`: llegasteis a la vez y
-  perdiste el commit.
+- `InvalidStateTransitionException` (`Domain/Errors`): el otro llegó antes y la transición ya no aplica. **Esa es la carrera resuelta.** Captúrala y
+  **no lances**: regístralo a `Debug` diciendo por qué y, con el orden `record`, llama a `Record(...)` igualmente
+  (el mensaje quedó atendido, por el otro camino).
+- la `ConflictException` con el `code` `CONCURRENT_MODIFICATION` (o el que el diseño declare para la concurrencia), que la transacción traduce de un `OptimisticLockConflict`: alguien escribió la fila entre tu lectura y tu commit. Puede ser otra entrega del mismo mensaje, pero
+  también otra suscripción u operación que no transiciona (un recuento) o una transición tras la cual la tuya sigue siendo
+  legal. **No es la carrera: vuelve a despachar en el acto**, releyendo, hasta 3 veces. Si el otro camino ya movió el
+  estado, el reintento acaba en la transición inválida y entonces sí es la carrera; si no, se aplica.
 
-Captúralas juntas, **no lances**: regístralo a `Debug` diciendo por qué y, con el orden `Record`, llama a `Record(...)`
-igualmente (el mensaje quedó atendido, por el otro camino). El comentario del mensaje lo anota cuando build ve la
-carrera; que no lo anote no significa que no exista.
+Confirmar el conflicto de versión como carrera pierde el mensaje sin un solo error: una reserva que se queda esperando,
+una compensación que no ocurre. Y con el orden `tryRecord` el mensaje ya está marcado, así que ni la reentrega del
+broker lo salvaría. El comentario del mensaje anota la carrera cuando build la ve; que no la anote no significa que no
+exista.
 
 ## La correlación
 

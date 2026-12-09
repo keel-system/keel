@@ -47,6 +47,7 @@ import { outboxDocumentLiteral } from './document-stores.js';
 import { jsonRead, rulesArgs } from './endpoints.js';
 import { telemetryNamespace, usesTelemetry } from './telemetry.js';
 import { entryGateAssignment } from './services.js';
+import { raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
 
 const PROFILES = ['local', 'develop', 'production', 'test'];
 
@@ -704,11 +705,9 @@ function contractDoc(model, sub) {
     );
   }
   if ((sub.triggerRaces ?? []).length > 0) {
-    lines.push(
-      `Compite con ${sub.triggerRaces.join(', ')}: sacan la entidad del mismo estado. Si al despachar la transición se rechaza porque otro llegó antes, es la carrera resuelta y NO un fallo — confirma el mensaje y no lo reintentes.`,
-      'Se rechaza de DOS formas y las dos son esta carrera: InvalidStateTransitionException (otro camino ya movió el estado) y el 409 de concurrencia (llegasteis a la vez y perdió el commit) — trátalas juntas.'
-    );
-    if (sub.triggerHasDomainGuard) lines.push('Esa rama termina igualmente en IdempotencyGuard.Record(...): el mensaje quedó atendido, por el otro camino.');
+    // G70: la transición inválida es la carrera; el conflicto de versión no (keel-core/gen/race-notes.js).
+    lines.push(...raceNoteLines({ races: sub.triggerRaces, invalid: 'InvalidStateTransitionException', conflict: 'la ConflictException con el code de concurrencia' }));
+    if (sub.triggerHasDomainGuard) lines.push('La rama de la carrera termina igualmente en IdempotencyGuard.Record(...): el mensaje quedó atendido, por el otro camino.');
   }
   if (sub.deadLetter) {
     lines.push(

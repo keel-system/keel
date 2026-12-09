@@ -116,7 +116,9 @@ func messageListeners(deps inbound) ([]listener, error) {
 			if seen, err := deps.Guard.AlreadyProcessed(ctx, "inventory-events", eventID); err != nil || seen {
 				return err
 			}
-			err = deps.UseCases.ApplyStockReserved.Handle(ctx, application.ApplyStockReservedCommand{OrderID: *payload.OrderID})
+			err = redispatchOnConflict(func() error {
+				return deps.UseCases.ApplyStockReserved.Handle(ctx, application.ApplyStockReservedCommand{OrderID: *payload.OrderID})
+			})
 			if err != nil && !raceResolved(err) {
 				return err
 			}
@@ -128,9 +130,21 @@ func messageListeners(deps inbound) ([]listener, error) {
 	return []listener{func(ctx context.Context) error { return deps.Rabbit.Consume(ctx, queue, handle) }}, nil
 }
 
-// raceResolved dice si el despacho perdió una carrera que otro camino ya resolvió (el comentario del mensaje la anota).
+// raceResolved dice si el despacho perdió una carrera que otro camino ya resolvió (el comentario del mensaje la anota):
+// la transición inválida, y solo ella.
 func raceResolved(err error) bool {
-	return errors.Is(err, domain.ErrInvalidStateTransition) || errors.Is(err, domain.ErrConcurrentModification)
+	return errors.Is(err, domain.ErrInvalidStateTransition)
+}
+
+// redispatchOnConflict vuelve a despachar ante un conflicto de versión, releyendo: alguien escribió la fila entre la
+// lectura y el commit, y la transición puede seguir siendo legal. Si el otro camino ya movió el estado, el siguiente
+// intento acaba en la transición inválida, que sí es la carrera.
+func redispatchOnConflict(dispatch func() error) error {
+	err := dispatch()
+	for attempt := 1; attempt < 3 && errors.Is(err, domain.ErrConcurrentModification); attempt++ {
+		err = dispatch()
+	}
+	return err
 }
 ```
 
@@ -141,8 +155,9 @@ Las cuatro reglas que deciden si un mensaje se pierde, en `references/listeners.
    `*messaging.ContractError` que ya dan `Read<Evento>Message` y `RequireContract` (descarte sin reintento).
 2. **El orden de la guarda lo dicta el diseño** (el comentario del mensaje), no tú. Y el reintento en memoria repite
    la MISMA entrega: con `TryRecord`, el primer reintento se encuentra el mensaje marcado.
-3. **La carrera ya resuelta no es un fallo**: `domain.ErrInvalidStateTransition` o `domain.ErrConcurrentModification`
-   cuando otro camino llegó antes se confirman (y con el orden `Record`, se registran igual).
+3. **La carrera ya resuelta no es un fallo**: `domain.ErrInvalidStateTransition` cuando otro camino llegó antes se confirma
+   (y con el orden `Record`, se registra igual). El conflicto de versión NO es la carrera: se vuelve a despachar en el
+   acto, releyendo, hasta 3 veces (ver la sección de la carrera en `references/`).
 4. **Devolver un error es fallar**: un `*domain.Error` va a la DLQ sin reintento (salvo el «no existe» donde la cola lo
    reintenta); cualquier otro error se reintenta con la curva del diseño. No lo envuelvas en otro tipo ni lo captures
    para «reintentar».
