@@ -10,6 +10,7 @@
 //   · TODOs guiados del factory, de los métodos semánticos y de los invariantes.
 // La persistencia vive aparte (incremento 6): el dominio no sabe cómo se guarda.
 
+import { clockedSinceNote } from '@keel-system/keel-core/gen/deadlines';
 import { DIRS, classPath, declType, entityDir, fieldImports, tsModule, tsdoc } from './render.js';
 import { INVALID_TRANSITION_TS } from './exceptions.js';
 import { DOMAIN_EVENT_TS } from './events.js';
@@ -111,7 +112,7 @@ function renderEntity(model, entity) {
     ? `\n  // Valores iniciales del diseño: ${initial.map((field) => `${field.name} = ${field.initializer}`).join(', ')}.${initial.some((field) => field.initializer.includes('Uuids.v7()')) ? `\n  // Uuids.v7() vive en ${classPath(DIRS.identity, 'Uuids')}: los ids de una raíz nacen con la versión 7.` : ''}${initial.some((field) => field.initializer.includes('LongIds.next()')) ? `\n  // LongIds.next() vive en ${classPath(DIRS.identity, 'LongIds')}: un id long lo crea la aplicación al nacer la raíz.` : ''}`
     : '';
   parts.push(`  // TODO (agente): factory \`static create(...)\` ${factoryDutiesClause(entity)}.
-  // La mutación va por métodos de negocio, no por setters.${initialTodo}${guardTodo}`);
+  // La mutación va por métodos de negocio, no por setters.${initialTodo}${clockedSinceNote(entity) ? `\n  // ${clockedSinceNote(entity)}` : ''}${guardTodo}`);
 
   const assigns = stateMembers.map((member) =>
     isCollection(member) ? `    this.#${member.name} = [...state.${member.name}];` : `    this.#${member.name} = state.${member.name};`

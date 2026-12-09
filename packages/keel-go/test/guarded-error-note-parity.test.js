@@ -119,3 +119,45 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
     assert.ok(confirm.includes('estampa reserveStockAwaitingSince'));
   });
 }
+
+// G85 (control de la sonda stock-reservation): el barrido se despacha sin transacción, así que su save abre la suya y
+// traduce el conflicto al error del diseño. La nota lo nombra así, como la del rescate (G69); nombrar la excepción de la
+// persistencia (Spring o la de infraestructura de keel-nest) dejaba una captura muerta.
+const SWEEP_CONFLICT = {
+  'keel-go': 'errors.Is(err, domain.ErrConcurrentModification)',
+  'keel-dotnet': 'una ConflictException con Code == "CONCURRENT_MODIFICATION"',
+  'keel-nest': "una ConflictException con code === 'CONCURRENT_MODIFICATION'",
+  'keel-spring': 'una ConflictException con getCode() "CONCURRENT_MODIFICATION"'
+};
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: el barrido nombra el conflicto como llega al handler, no la excepción de la persistencia`, () => {
+    const files = plan({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker: 'rabbitmq' } }).files;
+    const sweep = flat(String(files.find((file) => /reconcile.?reservations.?command.?handler/i.test(file.path)).content));
+    assert.ok(sweep.includes(`si el save pierde el bloqueo optimista (${SWEEP_CONFLICT[generator]})`), `${generator}: no nombra el conflicto traducido`);
+    assert.doesNotMatch(sweep, /org\.springframework|OptimisticLockConflict|WriteConflictExhausted/);
+  });
+}
+
+// G87: la guarda del estado con plazo solo mira sus salidas DECLARADAS (pending → awaitingStock); un destino que el
+// lifecycle no declara (pending → confirmed) llega a la transición inválida, no al error de programación.
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: la guarda del plazo nombra la salida declarada, no «cualquier destino salvo el suyo»`, () => {
+    const files = plan({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker: 'rabbitmq' } }).files;
+    const entity = files.map((file) => String(file.content ?? '')).find((content) => /usa transition(To|At)\(target, now, deadlines\)/i.test(content));
+    assert.ok(entity, `${generator}: no hay guarda del plazo`);
+    assert.match(entity, /target ={2,3} [\w.]*(AWAITING_STOCK|AwaitingStock)/, `${generator}: la guarda no nombra la salida declarada`);
+    assert.doesNotMatch(entity, /target !={1,2} [\w.]*(EXPIRED|Expired)\b/, `${generator}: la guarda sigue diciendo «salvo el suyo»`);
+  });
+}
+
+// G88: el campo generado del que cuenta un plazo con rechazo tardío nace con la hora del reloj inyectable; ni el TODO de
+// la factory ni la declaración del campo proponen la hora del sistema.
+const SYSTEM_NOW = /(createdAt|CreatedAt)\s*=\s*(Instant\.now\(\)|new Date\(\)|DateTimeOffset\.UtcNow|time\.Now\(\))/;
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: createdAt, el inicio del plazo, nace con el reloj inyectable`, () => {
+    const files = plan({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker: 'rabbitmq' } }).files;
+    const domain = files.filter((file) => /reservation(_behavior)?\.(java|ts|cs|go)$/i.test(file.path) && /domain/i.test(file.path)).map((file) => String(file.content)).join('\n');
+    assert.match(flat(domain), /nace con la hora del reloj inyectable/);
+    assert.doesNotMatch(domain, SYSTEM_NOW, `${generator}: sigue proponiendo la hora del sistema`);
+  });
+}

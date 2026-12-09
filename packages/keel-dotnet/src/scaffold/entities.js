@@ -10,6 +10,7 @@
 //   · TODOs guiados del factory, de los métodos semánticos y de los invariantes.
 // La persistencia vive aparte (incremento 6): el dominio no sabe cómo se guarda.
 
+import { clockedSinceNote } from '@keel-system/keel-core/gen/deadlines';
 import { LOCK_VERSION } from '@keel-system/keel-core/gen';
 import { memberOf } from './enums.js';
 import { csFile, csLocal, csMember, declType, entityPlace, fieldUsings, located, namespaceOf, typeUsings, xmlDoc } from './render.js';
@@ -112,7 +113,7 @@ function renderEntity(model, entity) {
     : '';
   const initialTodo = initial.length ? `\n    // Valores iniciales del diseño: ${initial.map((field) => `${csMember(field.name)} = ${field.initializer}`).join(', ')}.${longIds}` : '';
   parts.push(`    // TODO (agente): factory \`public static ${entity.name} Create(...)\` ${factoryDutiesClause(entity)}.
-    // La mutación va por métodos de negocio, no por setters.${initialTodo}${guardTodo}`);
+    // La mutación va por métodos de negocio, no por setters.${initialTodo}${clockedSinceNote(entity, (field) => csMember(field.name)) ? `\n    // ${clockedSinceNote(entity, (field) => csMember(field.name))}` : ''}${guardTodo}`);
 
   // La guarda del agregado (DSL 2.31): EnsureInvariants(), sus derivados y sus ayudas (scaffold/entity-checks.js). Un
   // derivado estructurado es una propiedad que calcula: el valor que llega en el estado se ignora.

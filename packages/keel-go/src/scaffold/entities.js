@@ -16,6 +16,7 @@
 // marca la directiva (medido con la 2025.1 en el inc. 7c).
 // La persistencia vive aparte (incremento 6): el dominio no sabe cómo se guarda.
 
+import { clockedSinceNote } from '@keel-system/keel-core/gen/deadlines';
 import { LOCK_VERSION } from '@keel-system/keel-core/gen';
 import { claimedLifecycleLine } from '@keel-system/keel-core/gen/claimed-transitions';
 import { goExported } from '../lib/go-projection.js';
@@ -198,6 +199,9 @@ function constructorTodo(model, entity, receiver) {
   if (initial.length > 0) {
     lines.push(`Valores iniciales del diseño: ${initial.map((field) => `${localName(field.name)} = ${field.initializer}`).join(', ')}.`);
   }
+  // G88: el inicio de un plazo nace con la hora del reloj inyectable.
+  const clocked = clockedSinceNote(entity, (field) => localName(field.name));
+  if (clocked) lines.push(clocked);
   if (initial.some((field) => field.initializer.includes('NextLongID()'))) {
     lines.push('NextLongID() (long_ids.go, generado) crea el id long al nacer la raíz, como uuid.NewV7 para un uuid.');
   }

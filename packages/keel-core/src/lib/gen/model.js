@@ -921,6 +921,18 @@ function collectEntities(domain, persistence, domainTypes, inlineEnumName, hasPe
     const entry = entities[entities.length - 1];
     foldUniqueFieldIndexes(entry);
     entry.guardsInvariants = entry.invariantPlan ? guardsAggregate(entry.invariantPlan) : false;
+    // G88 (control de la sonda stock-reservation): el campo generado del que cuenta un plazo con rechazo tardío nace con la
+    // hora del reloj inyectable, no con la del sistema que pone la proyección (Instant.now(), new Date()…): el rechazo
+    // tardío compara con ese reloj, y con uno fijo de prueba los dos relojes descuadraban el plazo. Sin inicializador: lo
+    // estampa la factory con `now`, y lo dice clockedSinceNote (gen/deadlines.js).
+    for (const deadline of entry.lifecycle?.deadlines ?? []) {
+      if (!deadline.lateAction || deadline.lateAction === 'allow' || !deadline.lateAction.error) continue;
+      const since = (entry.fields ?? []).find((field) => field.name === deadline.since && field.generated);
+      if (since) {
+        since.initializer = null;
+        since.clockedSince = deadline.stateName;
+      }
+    }
   }
 
   addImplicitAggregateRelations(entities, aggregates, warnings);

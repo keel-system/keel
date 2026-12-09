@@ -7,6 +7,7 @@
 // que escribe el agente. La persistencia vive aparte en
 // infrastructure/persistence (XxxJpa + adaptador).
 
+import { clockedSinceNote } from '@keel-system/keel-core/gen/deadlines';
 import { idHelperImports } from './ids.js';
 import { refIdJava } from './persistence-members.js';
 import { javaFile, javaPath, subPackage, javadoc } from './render.js';
@@ -160,7 +161,7 @@ function renderEntity(model, entity) {
     : '';
 
   bodyParts.push(`    // TODO (agente): factory de creación create(...) ${factoryDutiesClause(entity)}
-    // (conventions/domain-modeling.md). La mutación va por métodos de negocio, no por setters.${guardTodo}`);
+    // (conventions/domain-modeling.md). La mutación va por métodos de negocio, no por setters.${clockedSinceNote(entity) ? `\n    // ${clockedSinceNote(entity)}` : ''}${guardTodo}`);
 
   if (members.length > 0 || entity.isAggregateRoot) {
     const paramParts = members.map((m) => `${m.javaType} ${m.name}`);
