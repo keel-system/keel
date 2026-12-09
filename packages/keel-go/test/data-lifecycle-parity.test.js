@@ -212,7 +212,7 @@ function loadPlain(fixture) {
 // es el envoltorio y el literal del id. La sentencia la EJECUTA `npm run timer-sql-check` de keel-core.
 const HARNESSES = [
   { generator: planSpring, file: 'AbstractFlowIT.java', declares: /protected static void ageDeletion\(String entity, String id, int days\)/ },
-  { generator: planNest, file: 'support/flow.ts', declares: /export function ageDeletion\(entity: string, id: string, days: number\): void/ },
+  { generator: planNest, file: 'support/flow.ts', declares: /export async function ageDeletion\(entity: string, id: string, days: number\): Promise<void>/ },
   { generator: planDotnet, file: 'Support/FlowTest.cs', declares: /protected static void AgeDeletion\(string entity, string id, int days\)/ },
   { generator: planService, file: 'flow_test.go', declares: /func \(s \*Scenario\) AgeDeletion\(entity, id string, days int\)/ }
 ];
