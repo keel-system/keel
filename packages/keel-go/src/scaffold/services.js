@@ -675,7 +675,7 @@ function reconciliationNotes(model, operation) {
   return (operation.reconciles ?? []).map(({ dependency, activation, waiting, claim }) => {
     const head = `Reconciliación de ${dependency}.${activation.name}: barre los encargos que nunca recibieron desenlace — el evento que los cerraría puede no llegar nunca. `;
     const decide = `Decide qué hace con cada uno según el efecto declarado ("${activation.effect}"): reintentar el encargo o disparar la compensación. Si el diseño no lo dice, es designGap. `;
-    const race = sweepRaceLine({ invalid: 'domain.ErrInvalidStateTransition, compruébalo con errors.Is', conflict: 'domain.ErrConcurrentModification, compruébalo con errors.Is' });
+    const race = sweepRaceLine({ invalid: 'domain.ErrInvalidStateTransition, compruébalo con errors.Is', conflict: sweepConflict(model) });
     const republish =
       'Y si lo que haces es reencargar publicando un evento, no lo absorbe nada: cada réplica hace su propio raise y estampa un metadata.eventId distinto, así que para el consumidor son N hechos. ';
     if (claim) {
@@ -842,6 +842,12 @@ function wrap(text, width = 100) {
  * application (el centinela del error, con errors.Is) y con qué se registra el resto. La regla es neutral:
  * keel-core/gen/rescue-notes.js.
  */
+/** El conflicto de versión tal como llega al barrido y al rescate: el centinela del diseño, o el canónico (G85). */
+function sweepConflict(model) {
+  const { declared } = rescueConflict(model);
+  return `errors.Is(err, domain.${declared ? sentinelOf(declared.code) : 'ErrConcurrentModification'})`;
+}
+
 function rescueNote(model) {
   const { declared, code } = rescueConflict(model);
   return rescueFailureNote({

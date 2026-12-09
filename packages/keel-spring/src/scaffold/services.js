@@ -887,7 +887,7 @@ function renderHandler(model, service, operation) {
           reconciliationOrder(operation, activation, true) +
           `La transición del agregado NO sustituye al reclamo, y el reclamo no sustituye a la idempotencia saliente: lo que absorbe una llamada repetida al proveedor —tras una caducidad, o tras un reintento— es solo esa. ` +
           `Y si lo que haces es reencargar publicando un evento, no lo absorbe nada: cada réplica hace su propio raise y estampa un metadata.eventId distinto, así que para el consumidor son N hechos y su processed_event no los deduplica. ` +
-          sweepRaceLine({ invalid: 'InvalidStateTransitionException', conflict: 'OptimisticLockingFailureException, la base de org.springframework.dao' }) +
+          sweepRaceLine({ invalid: 'InvalidStateTransitionException', conflict: sweepConflict(model) }) +
           `Lo verifica infra/check-idempotency.sh, familia reconciliation`
       );
       continue;
@@ -916,7 +916,7 @@ function renderHandler(model, service, operation) {
         `Y si lo que haces es reencargar publicando un evento, no lo absorbe nada: cada réplica hace su propio raise y estampa un metadata.eventId distinto, así que para el consumidor son N hechos y su processed_event no los deduplica. ` +
         `SIN TRANSACCIÓN ABARCADORA: a diferencia de los demás casos de uso, este NO corre dentro de una transacción — el scheduler lo despacha con mediator.dispatchWithoutTransaction() justo para que puedas colocar los commits donde toca. La consecuencia práctica: cada llamada al adaptador de repositorio abre y confirma la SUYA, así que el commit del reclamo sale de que el método del adaptador esté anotado @Transactional (a secas: no hace falta REQUIRES_NEW, porque no hay ninguna transacción externa a la que unirse), y la llamada al proveedor cae fuera de todas. A cambio, el adaptador tiene que bastarse solo: la clase lleva @Transactional(readOnly = true) y toda consulta que añadas hereda esa transacción de lectura; si añades una ESCRITURA, anótala @Transactional o fallará por transacción de solo lectura. ` +
         reconciliationOrder(operation, activation, false) +
-        sweepRaceLine({ invalid: 'InvalidStateTransitionException', conflict: 'OptimisticLockingFailureException, la base de org.springframework.dao' }).trimEnd()
+        sweepRaceLine({ invalid: 'InvalidStateTransitionException', conflict: sweepConflict(model) }).trimEnd()
     );
   }
 
@@ -1399,6 +1399,16 @@ function scaleRoundingLines(components, imports) {
  * transacción: application no puede nombrar las excepciones de Spring) y con qué se registra el resto. La regla es
  * neutral: keel-core/gen/rescue-notes.js.
  */
+/**
+ * El conflicto de versión tal como llega a un handler despachado SIN transacción (el barrido y el rescate): el save abre
+ * la suya y lo traduce al error del diseño (G85/G86, control de la sonda stock-reservation). La excepción de Spring no
+ * llega ahí, y nombrarla hacía que la aplicación importara Spring y no capturara nada.
+ */
+function sweepConflict(model) {
+  const { declared, code } = rescueConflict(model);
+  return declared ? `una ${declared.exceptionClass}` : `una ConflictException con getCode() "${code}"`;
+}
+
 function rescueNote(model) {
   const { declared, code } = rescueConflict(model);
   return rescueFailureNote({

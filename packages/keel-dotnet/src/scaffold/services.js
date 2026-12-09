@@ -669,7 +669,7 @@ function reconciliationNotes(model, operation) {
     const decide = `Decide qué hace con cada uno según el efecto declarado ("${activation.effect}"): reintentar el encargo o disparar la compensación. Si el diseño no lo dice, es designGap. `;
     const noTransaction =
       'SIN TRANSACCIÓN ABARCADORA: el scheduler lo despacha con DispatchWithoutTransaction, así que cada llamada al adaptador de repositorio confirma la SUYA y la llamada al proveedor cae fuera de todas. ';
-    const race = sweepRaceLine({ invalid: 'InvalidStateTransitionException', conflict: 'la ConflictException con el code de concurrencia' });
+    const race = sweepRaceLine({ invalid: 'InvalidStateTransitionException', conflict: sweepConflict(model) });
     const republish =
       'Y si lo que haces es reencargar publicando un evento, no lo absorbe nada: cada réplica hace su propio Raise y estampa un metadata.eventId distinto, así que para el consumidor son N hechos. ';
     if (claim) {
@@ -1008,6 +1008,12 @@ function lifecycleRootOf(model, operation) {
  * Application (el error del diseño, o la ConflictException con el Code canónico que traduce PersistenceErrors) y con qué se
  * registra el resto. La regla es neutral: keel-core/gen/rescue-notes.js.
  */
+/** El conflicto de versión tal como llega al barrido y al rescate: el error del diseño, o el canónico (G85). */
+function sweepConflict(model) {
+  const { declared, code } = rescueConflict(model);
+  return declared ? `una ${declared.exceptionClass}` : `una ConflictException con Code == "${code}"`;
+}
+
 function rescueNote(model) {
   const { declared, code } = rescueConflict(model);
   return rescueFailureNote({
