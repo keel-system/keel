@@ -336,7 +336,28 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
 - **Lo que destapó la propia sonda:** la limpieza tiene que esperar el commit antes del `DROP`. Con la orden saboteada el `DROP` esperaba el bloqueo de la transacción congelada para siempre: los dos primeros sabotajes se colgaron 20 min y hubo que retirarlos.
 - **Redes en sandboxes** (lotes `20261209-0518` y `-0539`): `test`, `ts-check`, `harness-check` (PostgreSQL y MySQL), `doc-harness-check`, `db-check`, `doc-check`, `broker-check` y `stub-check` en verde. En Windows, `npm test` de keel-nest 1476/1477; el rojo era `infra-levers.test.js`, que fijaba el sondeo síncrono, y tras corregirlo pasa (y la suite entera en el sandbox, `-0539`).
 
+**Tanda registrada** en `docs/corridas/2026-12-09-job-dispatch-cycles-{spring-postgresql,nest-mysql,dotnet-postgresql,go-mysql}.md`, clasificada por `corrida-classifier` (una por corrida).
+- Huella: 5, 7, 6 y 6 reescritos, todos TODO legítimos salvo el `flow.ts` de nest (G67).
+- Desacuerdo con el clasificador: el `design-gaps.yaml` de spring (`runningSince` tras el rescate) lo cuenta como consulta, porque el arriendo lo fija build y `persistence.keel.yaml` lo dice en prosa. Manda el arbitraje del usuario: hueco del diseño de la sonda.
+- Dos huecos del generador que ningún agente reportó, comunes a los cuatro. Salieron dentro de TODO bien llenados, así que la matriz y `audit` no los ven:
+
+**G68 (PENDIENTE, los cuatro; `queue-claim-semantic-todo`):** build pide un método semántico para una transición que ya aplica el reclamo de cola.
+- `dispatchJobs` declara `queued → running`. `queued` es una cola, así que el reclamo generado deja la fila en running con `runningSince` en el mismo UPDATE.
+- Aun así, la entidad lleva «TODO (agente): método semántico QUEUED → RUNNING (lo ejecuta dispatchJobs)», y la nota del handler dice a la vez «el reclamo devuelve los Job ya en running» y «Transición: Job queued → running. La aplica el método semántico».
+- Los cuatro agentes escribieron un método que nadie llama: `dispatch` (spring), `startRunning` (nest), `Dispatch` (dotnet y go).
+- **Arreglo:** lo neutral en keel-core. `lifecycle.executedBy` (`gen/model.js`) no cuenta una transición que aplica un reclamo de cola (`classifyClaims`), y la nota del handler no la lista como transición del método semántico. Los cuatro `entities.js` y `services.js` leen de ahí.
+
+**G69 (PENDIENTE, los cuatro; `rescue-save-catch-unnamed`):** la nota del rescate no nombra la carrera.
+- La nota dice «un fallo en una fila NO corta el lote: cada Save va en su try, y un conflicto de versión es la carrera… sigue con la siguiente».
+- No dice qué excepción es esa carrera en el lenguaje del proyecto, ni qué hacer con las demás. Cada agente lo resolvió distinto:
+  - spring captura `RuntimeException` entera;
+  - nest captura todo y deja un `warn`;
+  - dotnet captura todo sin log;
+  - go hace `return err` ante cualquier otro fallo y corta el lote.
+- Una caída de la base en el rescate deja el trabajo arrendado otro `abandonAfterMinutes`, en dotnet sin rastro.
+- **Arreglo:** la nota nombra la excepción del conflicto de cada generador (lo que llega a Application) y fija que cualquier otro fallo se registra y el lote sigue.
+
 **Para retomar:**
-1. Registrar la tanda en `docs/corridas/2026-12-09-job-dispatch-cycles-<tech>-<variante>.md`. El triage y la clasificación de nest están en `D:/keel-eval/cloud-runs/job-dispatch-cycles-20261208-2212/`.
+1. G68 y G69, uno a uno.
 2. Control de job-dispatch-cycles (la de nest-mysql mide G67: sin tocar `flow.ts` y sin errores 1205).
 3. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).
