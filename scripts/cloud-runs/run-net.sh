@@ -30,7 +30,12 @@ npm ci --no-audit --no-fund --prefer-offline >/dev/null
 # node_modules.
 if [ -f "$WORKSPACE/green-caches.tgz" ]; then tar -xzf "$WORKSPACE/green-caches.tgz"; fi
 
-# El Docker de la microVM: los scripts de check lo eligen con esta variable.
+# El Docker de la microVM: los scripts de check lo eligen con esta variable. El archivo que carga CADA bash (BASH_ENV)
+# la exportaba a secas y pisaba la de quien lanza el bash (el stub de kcadm de la prueba de init-keycloak.sh): en las
+# plantillas ya guardadas se reescribe como default.
+if [ -f /etc/sandbox-persistent.sh ]; then
+  sudo sed -i 's/^export CONTAINER_RUNTIME=docker$/export CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-docker}"/' /etc/sandbox-persistent.sh
+fi
 export CONTAINER_RUNTIME=docker
 # En el sandbox /tmp es un tmpfs de la mitad de la RAM: los proyectos que generan las redes (tmpDir() cuelga de
 # os.tmpdir()) gastaban memoria y lo llenaban (medido el 2026-12-08: cs-check --fixtures, «No space left on device» a

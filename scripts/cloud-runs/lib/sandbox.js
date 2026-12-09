@@ -60,6 +60,30 @@ export function safeName(raw) {
   return raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 63).replace(/-+$/, '');
 }
 
+/**
+ * Un nombre de sandbox que conserva la hora del lote aunque se trunque: `<prefijo>-<cuerpo>-<HHMM>`, recortando el
+ * cuerpo. Truncar el nombre entero se comía la hora, y dos lotes del mismo cuerpo chocaban.
+ */
+export function stampedName(prefix, body, stamp) {
+  const tail = `-${stamp.slice(-4)}`;
+  const head = safeName(`${prefix}-${body}`).slice(0, 63 - tail.length).replace(/-+$/, '');
+  return `${head}${tail}`;
+}
+
+/** Crea la carpeta de un lote nueva: si ya existe la de ese minuto, `-2`, `-3`… (dos lotes en el mismo minuto se pisaban). */
+export function createBatchDir(parent, name) {
+  fs.mkdirSync(parent, { recursive: true });
+  for (let n = 1; ; n++) {
+    const dir = path.join(parent, n === 1 ? name : `${name}-${n}`);
+    try {
+      fs.mkdirSync(dir);
+      return dir;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
+  }
+}
+
 export function sizeOf(name) {
   if (!SANDBOX_SIZES[name]) throw new Error(`tamaño desconocido: ${name} (${Object.keys(SANDBOX_SIZES).join(', ')})`);
   return { name, ...SANDBOX_SIZES[name] };

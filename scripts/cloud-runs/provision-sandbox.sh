@@ -63,9 +63,11 @@ git config --global user.name keel
 git config --global user.email keel@sandbox.local
 git config --global init.defaultBranch main
 
-# El Docker de la microVM: los scripts del proyecto lo eligen con esta variable.
+# El Docker de la microVM: los scripts del proyecto lo eligen con esta variable. Como DEFAULT: el archivo lo carga
+# CADA bash (BASH_ENV), y un `export CONTAINER_RUNTIME=docker` a secas pisaba el valor de quien lanza el bash (la
+# prueba de init-keycloak.sh pone un stub de kcadm por esta variable: medido el 2026-12-08, 6 rojos falsos).
 grep -q CONTAINER_RUNTIME "$PERSISTENT_ENV" 2>/dev/null \
-  || echo 'export CONTAINER_RUNTIME=docker' | sudo tee -a "$PERSISTENT_ENV" >/dev/null
+  || echo 'export CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-docker}"' | sudo tee -a "$PERSISTENT_ENV" >/dev/null
 export CONTAINER_RUNTIME=docker
 
 step "Node $NODE_VERSION (lo necesitan las CLIs de Keel en los cuatro)"

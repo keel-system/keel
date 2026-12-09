@@ -253,3 +253,24 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
   - `references/triage.md`: leer TRIAGE.md.
   - `references/fix-loop.md`: arreglar un G y verificarlo con nets.js.
 - `.claude/agents/corrida-classifier.md`: contexto limpio, solo lectura, la rúbrica de docs/corridas/README.md, y en cada caso la evidencia (diff contra el commit de build y cita del diseño).
+
+### Inc. 5 — primer ciclo real (EN CURSO, 2026-12-08)
+
+**Grupo `live:go` entero en sandboxes** (12 redes, 6 a la vez, medium):
+- 11 de 12 en verde; `deploy-check` en rojo (G66).
+- `broker-check` 37,7 min (la más lenta: el grupo tarda lo que ella), `security-check` 5,8, `harness-check` 3,9; las demás, menos de 2,5 min.
+- Pico máximo 1,7 GB: para las redes en vivo small bastaría (a confirmar con más grupos).
+
+**G66 (hecho, 2026-12-08), de keel-core, en los cuatro:** el colector de `deploy/` corre con su usuario (10001) y escribe en `otel/out`, montado del host.
+- En Docker sobre Linux ese directorio le es ajeno: el colector moría al arrancar (`open /var/otel-out/metrics.json: permission denied`) y no llegaba ninguna señal al backend.
+- Síntoma: DEP-2 a DEP-5 en rojo en keel-nest, keel-dotnet y keel-go.
+- Con podman en Windows el usuario se mapea y nunca se vio.
+- **Arreglo:** el `up.sh` neutral (`OTEL_OUT_PERMISSIONS` de `gen/deploy.js`) abre `otel/out` antes de levantar el stack, solo con telemetría.
+- **Prueba:** `keel-go/test/deploy-otel-out-parity.test.js`, la misma apertura en los cuatro y antes de `compose up`.
+- **Falsado:** `deploy-check --sabotage=otel-out-perms` de keel-nest cae en exactamente DEP-2 a DEP-5.
+- **Medido en sandboxes:** `deploy-check` OK en los cuatro (spring, nest, dotnet y go).
+
+**Lo que destapó del entorno de los sandboxes** (arreglado en las herramientas):
+- **Nombres:** dos lotes en el mismo minuto compartían carpeta (`createBatchDir` añade `-2`, `-3`…), y truncar el nombre de un sandbox se comía su hora (`stampedName`).
+- **`CONTAINER_RUNTIME`:** `/etc/sandbox-persistent.sh` lo carga CADA bash (`BASH_ENV`), y su `export CONTAINER_RUNTIME=docker` pisaba el stub de kcadm de `keycloak-script-runs.test.js`: 6 rojos falsos en keel-spring. Ahora es un default (`${CONTAINER_RUNTIME:-docker}`), y run-net.sh corrige la línea en la plantilla ya guardada.
+- **Suites unitarias de los seis paquetes en paralelo:** cinco en verde, y keel-spring por esto último, 10/10 tras el arreglo. En Windows, keel-core 1941/1941.

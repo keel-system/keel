@@ -184,3 +184,11 @@ test('TRIAGE.md lleva una fila por corrida y destaca el límite de uso y lo sin 
   assert.match(text, /\| nest \| — .*LÍMITE DE USO/);
   assert.match(text, /`internal\/x\.go`/);
 });
+
+test('el nombre de un sandbox conserva la hora aunque se trunque', async () => {
+  const { stampedName } = await import('../lib/sandbox.js');
+  const long = stampedName('keel-net', 'nest-deploy-check-job-dispatch-sabotage-otel-out-perms', '20261208-2223');
+  assert.ok(long.length <= 63);
+  assert.ok(long.endsWith('-2223'), long);
+  assert.equal(stampedName('keel', 'probe-go', '20261208-2212'), 'keel-probe-go-2212');
+});

@@ -31,7 +31,7 @@ import {
   CLOUD_RUNS_DIR as SCRIPT_DIR, REPO_ROOT, REMOTE_WORKSPACE, PROVISION_SCRIPT, TECHS, TOOLCHAINS, SANDBOX_SIZES,
   DEFAULT_BATCHES_DIR, TAR, parseArgs, parseKeyValues, parseToolchainVersions, templateName, toolchainVersions, safeName,
   timestamp, lastLine, sbxCloud, execInSandbox, createSandbox, uploadFiles, downloadPacked, listTemplates,
-  RESOURCE_STATUS_LINES, resolveBatchDir as resolveDir, readJson, writeJson, packWorkingTree,
+  RESOURCE_STATUS_LINES, resolveBatchDir as resolveDir, readJson, writeJson, packWorkingTree, stampedName, createBatchDir,
 } from './lib/sandbox.js';
 import { parse as parseYaml } from 'yaml';
 import { triageRun, renderTriage } from './lib/triage.js';
@@ -62,7 +62,7 @@ const STATE = {
 // ---------------------------------------------------------------- funciones puras
 
 export function sandboxName(service, tech, stamp) {
-  return safeName(`keel-${service}-${tech}-${stamp.slice(-4)}`);
+  return stampedName('keel', `${service}-${tech}`, stamp);
 }
 
 export function resolveSize(tech, requested = 'auto') {
@@ -146,8 +146,7 @@ async function launch(options) {
   if (!/anthropic/.test(secrets.output)) throw new Error('no hay credencial anthropic en la nube: sbx --cloud secret set anthropic --oauth');
 
   const stamp = timestamp();
-  const batchDir = path.join(options.dir ?? DEFAULT_BATCHES_DIR, `${service}-${stamp}`);
-  fs.mkdirSync(batchDir, { recursive: true });
+  const batchDir = createBatchDir(options.dir ?? DEFAULT_BATCHES_DIR, `${service}-${stamp}`);
   console.log(`lote: ${batchDir}`);
 
   // Los generadores, en el commit de HEAD: lo que no esté commiteado NO viaja.

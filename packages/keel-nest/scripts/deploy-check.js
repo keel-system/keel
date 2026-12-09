@@ -11,7 +11,7 @@
 // una línea del agente. El tráfico va a un GET del diseño: el handler recién generado lanza su TODO (500), y da igual,
 // la observación se cierra con desenlace `error`, que es lo que se mide.
 //
-//   node packages/keel-nest/scripts/deploy-check.js [fixture] [--keep]
+//   node packages/keel-nest/scripts/deploy-check.js [fixture] [--keep] [--sabotage=otel-out-perms]
 //   npm run deploy-check --workspace packages/keel-nest
 //
 // Códigos de salida: 0 todo OK · 1 hay casos rojos · 2 el arnés no pudo correr (sin veredicto). Necesita red (npm y las
@@ -33,6 +33,13 @@ import { FIXTURES_DIR, makeWorkspace, mountDesign, runCommand } from '../test/he
 const args = process.argv.slice(2);
 const fixture = args.find((arg) => !arg.startsWith('--')) ?? 'job-dispatch';
 const keep = args.includes('--keep');
+// --sabotage=otel-out-perms quita del up.sh la apertura de otel/out (G66): en Docker sobre Linux el colector no puede
+// escribir y muere, y DEP-2 a DEP-5 tienen que caer. En Windows con podman no cae: el usuario se mapea.
+const sabotage = args.find((arg) => arg.startsWith('--sabotage='))?.slice('--sabotage='.length) ?? null;
+if (sabotage && sabotage !== 'otel-out-perms') {
+  console.error(`Sabotaje desconocido: ${sabotage} (es otel-out-perms)`);
+  process.exit(2);
+}
 const isWindows = process.platform === 'win32';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -88,6 +95,14 @@ try {
     const kept = fs.mkdtempSync(path.join(os.tmpdir(), 'keel-nest-deploy-keep-'));
     fs.cpSync(projectDir, kept, { recursive: true });
     projectDir = kept;
+  }
+  if (sabotage === 'otel-out-perms') {
+    const upPath = path.join(projectDir, 'deploy', 'up.sh');
+    const up = fs.readFileSync(upPath, 'utf8');
+    const sabotaged = up.replace('chmod a+rwx "$HERE/otel/out"', ':');
+    if (sabotaged === up) throw new Error('el sabotaje otel-out-perms ya no se aplica al up.sh emitido');
+    fs.writeFileSync(upPath, sabotaged);
+    console.log('(sabotaje: otel-out-perms, en deploy/up.sh)');
   }
   const { manifest, layers } = loadService(path.join(FIXTURES_DIR, fixture));
   const { model } = planService({ manifest, layers, workspace, stack: JSON.parse(fs.readFileSync(path.join(projectDir, 'keel-stack.json'), 'utf8')) });

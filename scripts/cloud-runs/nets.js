@@ -26,7 +26,7 @@ import {
   CLOUD_RUNS_DIR, REPO_ROOT, REMOTE_WORKSPACE, DEFAULT_NET_BATCHES_DIR, parseArgs, parseKeyValues, sizeOf, safeName,
   templateName, toolchainVersions, timestamp, lastLine, mapWithLimit, sbxCloud, execInSandbox, createSandbox,
   uploadFiles, downloadPacked, listTemplates, RESOURCE_STATUS_LINES, resolveBatchDir, readJson, writeJson,
-  packWorkingTree, workingTreeHash, workingTreeFiles, filesUnder, PROVISION_SCRIPT, TAR,
+  packWorkingTree, workingTreeHash, workingTreeFiles, filesUnder, PROVISION_SCRIPT, TAR, stampedName, createBatchDir,
 } from './lib/sandbox.js';
 import { catalog, selectNets, netSlug, sizeFor, EXCLUDED } from './lib/net-catalog.js';
 
@@ -71,7 +71,7 @@ const FINAL = new Set([STATE.passed, STATE.failed, STATE.setupFailed, STATE.unre
 
 // ---------------------------------------------------------------- funciones puras
 
-export const netSandboxName = (slug, stamp) => safeName(`keel-net-${slug}-${stamp.slice(-4)}`);
+export const netSandboxName = (slug, stamp) => stampedName('keel-net', slug, stamp);
 
 const splitList = (value, separator) => (typeof value === 'string' ? value.split(separator).map((item) => item.trim()).filter(Boolean) : null);
 
@@ -152,8 +152,7 @@ async function run(options) {
   const templates = await listTemplates();
   const batchesDir = options.dir ?? DEFAULT_NET_BATCHES_DIR;
   const stamp = timestamp();
-  const batchDir = path.join(batchesDir, stamp);
-  fs.mkdirSync(batchDir, { recursive: true });
+  const batchDir = createBatchDir(batchesDir, stamp);
   console.log(`lote: ${batchDir}`);
 
   const tree = packWorkingTree(path.join(batchDir, 'keel-system.tgz'));

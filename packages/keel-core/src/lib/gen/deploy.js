@@ -663,6 +663,18 @@ ${HOSTPATH_HELPER}
 
 ${composeResolution(['-f', '"$(hostpath "$COMPOSE_FILE")"', '--env-file', '"$(hostpath "$ENV_FILE")"'])}`;
 
+/**
+ * El colector de la imagen corre con su propio usuario (10001), no con el del host. En Docker sobre Linux el directorio
+ * del host que monta en /var/otel-out le es ajeno, y su exportador a archivo no puede abrirlo: el colector moría al
+ * arrancar y no llegaba ninguna señal al backend (G66; con podman sin root el usuario se mapea y no se veía). Lo mide el
+ * deploy-check de keel-nest en Linux, falsado con --sabotage=otel-out-perms.
+ */
+export const OTEL_OUT_PERMISSIONS = `# El colector corre con su propio usuario y escribe en otel/out (montado del host): sin esto, en Docker
+# sobre Linux no puede abrir sus archivos y muere al arrancar (G66).
+chmod a+rwx "\$HERE/otel/out"
+
+`;
+
 function upScript(model, platform) {
   const urls = publishedUrls(model, platform)
     .map(({ label, url }) => `echo "  ${label.padEnd(22)} ${url}"`)
@@ -716,7 +728,7 @@ else
   fi
 fi
 
-echo "== Levantando (\${COMPOSE[0]}, \$REPLICAS instancia(s) de la app) =="
+${usesTelemetry(model) ? OTEL_OUT_PERMISSIONS : ''}echo "== Levantando (\${COMPOSE[0]}, \$REPLICAS instancia(s) de la app) =="
 "\${COMPOSE[@]}" up -d --scale app="\$REPLICAS"
 
 # Espera activa a que la app responda. 'Up' no es 'listo': la JVM tarda, y con
