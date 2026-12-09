@@ -2,6 +2,7 @@
 //   node --test scripts/cloud-runs/test/*.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { NETS } from '../../../packages/keel-core/scripts/lib/net-status.js';
 import { sandboxName, resolveSize, AUTO_SIZE } from '../cloud-runs.js';
@@ -201,4 +202,16 @@ test('el nombre de un sandbox conserva la hora aunque se trunque', async () => {
   assert.ok(long.length <= 63);
   assert.ok(long.endsWith('-2223'), long);
   assert.equal(stampedName('keel', 'probe-go', '20261208-2212'), 'keel-probe-go-2212');
+});
+
+// Las corridas van con Sonnet 5.5 por defecto (decisión del usuario, 2026-12-09): sin --model, el sandbox no puede
+// caer en el modelo por defecto de la cuenta, que puede ser Opus. Las dos piezas: el lote y el script del sandbox.
+test('sin --model, el lote y el sandbox usan claude-sonnet-5-5', () => {
+  const runs = fs.readFileSync(new URL('../cloud-runs.js', import.meta.url), 'utf8');
+  assert.match(runs, /const DEFAULT_MODEL = 'claude-sonnet-5-5';/);
+  assert.match(runs, /model: options\.model \?\? DEFAULT_MODEL,/);
+  assert.match(runs, /`--model \$\{batch\.model \?\? DEFAULT_MODEL\}`/);
+  const provision = fs.readFileSync(new URL('../provision-sandbox.sh', import.meta.url), 'utf8');
+  assert.match(provision, /^MODEL="claude-sonnet-5-5"$/m);
+  assert.match(provision, /^MODEL_ARGS=\(--model "\$MODEL"\)$/m);
 });

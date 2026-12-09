@@ -26,7 +26,9 @@ set -euo pipefail
 TECH="${1:?tech: nest | spring | dotnet | go}"
 shift
 SERVICE=""
-MODEL=""
+# Sonnet 5.5 por defecto (decisión del usuario, 2026-12-09), también si alguien llama a este script a mano: sin --model,
+# `claude -p` usaría el modelo por defecto de la cuenta, que puede ser Opus. cloud-runs.js lo pasa siempre.
+MODEL="claude-sonnet-5-5"
 SETUP_ONLY=0
 TOOLCHAIN_ONLY=0
 WARM_CACHES=0
@@ -204,8 +206,7 @@ done' > "$WORKSPACE/resources.log" 2>/dev/null < /dev/null & disown
 
 step "agente: /keel-generate-$TECH"
 date -u +%FT%TZ > "$WORKSPACE/agent.start"
-MODEL_ARGS=()
-[ -n "$MODEL" ] && MODEL_ARGS=(--model "$MODEL")
+MODEL_ARGS=(--model "$MODEL")
 # setsid + nohup: el agente sobrevive al cierre de la sesión de `sbx exec` que lo lanzó.
 setsid nohup bash -c "claude -p '/keel-generate-$TECH' --dangerously-skip-permissions ${MODEL_ARGS[*]} \
     --output-format stream-json --verbose < /dev/null > '$WORKSPACE/agent.jsonl' 2> '$WORKSPACE/agent.err'; \

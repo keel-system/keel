@@ -383,7 +383,7 @@ en el workspace `../keel-probes`, cada una con su `probes/<sonda>/matrix.yaml` y
 ```bash
 cd ../keel-probes
 node ../keel-system/scripts/cloud-runs/cloud-runs.js launch --design . --service job-dispatch-cycles \
-     --matrix probes/job-dispatch-cycles/matrix.yaml --model claude-sonnet-5-5 [--max-parallel 4] [--setup-only]
+     --matrix probes/job-dispatch-cycles/matrix.yaml [--max-parallel 4] [--setup-only]
 node ../keel-system/scripts/cloud-runs/cloud-runs.js watch  <lote>      # trae, hace el triage, detiene y lanza la cola
 node ../keel-system/scripts/cloud-runs/cloud-runs.js triage <lote>      # rehace TRIAGE.md
 node ../keel-system/scripts/cloud-runs/cloud-runs.js resume <lote>      # tras el límite de uso: lanza lo encolado

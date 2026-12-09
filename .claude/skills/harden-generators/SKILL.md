@@ -40,8 +40,10 @@ Desde el workspace de sondas (`../keel-probes`), con los generadores COMMITEADOS
 
 ```bash
 node ../keel-system/scripts/cloud-runs/cloud-runs.js launch --design . --service <sonda> \
-     --matrix probes/<sonda>/matrix.yaml --model claude-sonnet-5-5
+     --matrix probes/<sonda>/matrix.yaml
 ```
+
+- El modelo es Sonnet 5.5 por defecto (`cloud-runs.js` y `provision-sandbox.sh`, fijado por una prueba): no hace falta `--model`, y las corridas nunca caen en el modelo de la cuenta.
 
 - La matriz va en diagonal (cada generador con otro stack): 4 corridas cubren los cuatro generadores y varios motores o brokers. El mismo diseño con varios stacks NO es otro diseño; MongoDB sí lo es (cambia `persistence`): un gemelo `-mongo`.
 - Antes de gastar cuota en una matriz nueva: `--setup-only` (prepara y hace el build en cada sandbox sin lanzar al agente) y `remove`.
