@@ -336,7 +336,7 @@ node scripts/cloud-runs/nets.js run --group unit --replace           # para la t
 node scripts/cloud-runs/nets.js status|watch|fetch|merge|remove <lote>
 ```
 
-**Una sola tanda de redes a la vez.** `run` mira antes los sandboxes `keel-net-*` vivos y se niega si hay otra tanda en marcha: dos a la vez pagan el doble de cómputo, y la vieja ya no mide el árbol de trabajo de ahora (pasó el 2026-12-09). Con `--replace` para el `watch` de la anterior (su pid está en `<lote>/watch.pid`) y borra sus sandboxes antes de lanzar.
+**Una sola tanda de corridas por sonda, y una sola de redes.** `cloud-runs.js launch` mira antes los sandboxes `keel-<sonda>-<generador>-…` en marcha (los detenidos son corridas terminadas y no cuentan) y se niega si la sonda tiene otra tanda viva; `--replace` para su `watch` y borra sus sandboxes en marcha, y tira lo que llevaban gastado. Lo mismo hace `nets.js run` con las redes. **Una sola tanda de redes a la vez.** `run` mira antes los sandboxes `keel-net-*` vivos y se niega si hay otra tanda en marcha: dos a la vez pagan el doble de cómputo, y la vieja ya no mide el árbol de trabajo de ahora (pasó el 2026-12-09). Con `--replace` para el `watch` de la anterior (su pid está en `<lote>/watch.pid`) y borra sus sandboxes antes de lanzar.
 
 **El catálogo no se escribe a mano.** Lo deduce `lib/net-catalog.js`:
 - de los `package.json`, donde cada script `*-check` es una red en vivo y cada `test` una suite;

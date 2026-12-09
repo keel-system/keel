@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { NETS } from '../../../packages/keel-core/scripts/lib/net-status.js';
-import { sandboxName, resolveSize, AUTO_SIZE } from '../cloud-runs.js';
+import { sandboxName, resolveSize, AUTO_SIZE, liveRunBatches } from '../cloud-runs.js';
 import { templateName, parseToolchainVersions, mapWithLimit, safeName, parseArgs } from '../lib/sandbox.js';
 import { catalog, selectNets, netSlug, EXCLUDED } from '../lib/net-catalog.js';
 import { greenRows, liveNetBatches, minutesBetween, netSandboxName, STATE } from '../nets.js';
@@ -233,4 +233,24 @@ test('liveNetBatches agrupa los sandboxes de red por lote, también los que llev
   assert.equal(liveNetBatches('SANDBOX AGENT ID STATUS\n').size, 0, 'sin sandboxes de red, ninguna tanda');
   // El nombre que pone netSandboxName se reconoce.
   assert.ok(liveNetBatches(`H\n${netSandboxName('keel-go:go-check --fixtures', '20261209-1655')}  x  y`).has('1655'));
+});
+
+// Una sola tanda viva por sonda (2026-12-09): launch reconoce las corridas en marcha por sus sandboxes.
+test('liveRunBatches cuenta solo las corridas en marcha de ESA sonda, no las detenidas ni las redes ni otra sonda', () => {
+  const ls = [
+    'SANDBOX                                              AGENT    ID     STATUS',
+    'keel-stock-reservation-go-rabbitmq-1617                       sbx_1  ● running',
+    'claude/keel-stock-reservation-nest-kafka-1617        claude   sbx_2  ● running',
+    'keel-stock-reservation-spring-rabbitmq-1503                   sbx_3  ○ stopped',
+    'keel-stock-reservation-events-go-kafka-1049                   sbx_4  ● running',
+    'keel-net-spring-test-1655                                     sbx_5  ● running'
+  ].join('\n');
+  const live = liveRunBatches(ls, 'stock-reservation');
+  assert.deepEqual([...live.keys()], ['1617']);
+  assert.deepEqual(live.get('1617').sort(), ['claude/keel-stock-reservation-nest-kafka-1617', 'keel-stock-reservation-go-rabbitmq-1617']);
+  // Otra sonda cuyo nombre empieza igual: la suya, y solo la suya.
+  assert.deepEqual([...liveRunBatches(ls, 'stock-reservation-events').keys()], ['1049']);
+  // El nombre que pone sandboxName se reconoce.
+  const name = sandboxName('product-catalog', 'go-mysql', '20261209-1119');
+  assert.ok(liveRunBatches(`H\n${name}  x  ● running`, 'product-catalog').has('1119'));
 });

@@ -4,7 +4,7 @@
 //
 //   node scripts/cloud-runs/cloud-runs.js launch --design <workspace> --service <s> --tech nest,spring,dotnet,go
 //        [--matrix <matrix.yaml>] [--max-parallel 4] [--size auto|micro|small|medium|large|xl] [--ttl 6h]
-//        [--model <id>, default claude-sonnet-5-5] [--stack <keel-stack.json>] [--setup-only] [--template auto|none] [--dir <carpeta>] [--verbose]
+//        [--model <id>, default claude-sonnet-5-5] [--replace] [--stack <keel-stack.json>] [--setup-only] [--template auto|none] [--dir <carpeta>] [--verbose]
 //        --matrix: el mismo diseño con varios stacks (runs: [{ tech, variant, stack }]), una corrida por entrada
 //   node scripts/cloud-runs/cloud-runs.js template build  [--tech <t,…|full>] [--size <s>] [--no-warm]   guarda la toolchain como plantilla
 //        (full: las cuatro toolchains y las cachés calientes, para las redes de nets.js)
@@ -64,6 +64,67 @@ const STATE = {
 
 export function sandboxName(service, tech, stamp) {
   return stampedName('keel', `${service}-${tech}`, stamp);
+}
+
+const WATCH_PID = 'watch.pid';
+
+/**
+ * Las corridas VIVAS de una sonda, a partir de la salida de `sbx --cloud ls`: sufijo HHMM del lote → sus sandboxes en
+ * marcha. Un sandbox de corrida se llama `keel-<servicio>-<tech>-<variante>-<HHMM>` (`sandboxName`), con el prefijo del
+ * agente delante si nació sin plantilla; uno `stopped` es una corrida terminada que se guarda para el triage, y no cuenta.
+ * Puro: lo prueba cloud-runs.test.js.
+ */
+export function liveRunBatches(lsOutput, service) {
+  // Tras el nombre de la sonda viene el generador: así `stock-reservation` no se lleva las de `stock-reservation-events`.
+  const own = new RegExp(`^keel-${safeName(service)}-(spring|nest|dotnet|go)(-|$)`);
+  const batches = new Map();
+  for (const line of String(lsOutput).split('\n').slice(1)) {
+    const columns = line.trim().split(/\s+/);
+    const name = (columns[0] ?? '').replace(/^[a-z]+\//, '');
+    const match = /-(\d{4})$/.exec(name);
+    if (!match || !own.test(name) || !/\brunning\b/.test(line)) continue;
+    if (!batches.has(match[1])) batches.set(match[1], []);
+    batches.get(match[1]).push(columns[0]);
+  }
+  return batches;
+}
+
+/**
+ * Antes de lanzar: una sola tanda viva por sonda (2026-12-09, el mismo fallo que se cerró en nets.js). Con --replace,
+ * para el watch de la anterior y borra sus sandboxes en marcha; los detenidos (corridas terminadas) no se tocan.
+ */
+async function guardSingleRunBatch(service, batchesDir, options) {
+  const live = liveRunBatches((await sbxCloud(['ls'], { quiet: true, allowFailure: true })).output, service);
+  if (live.size === 0) return;
+  const dirs = fs.existsSync(batchesDir) ? fs.readdirSync(batchesDir) : [];
+  const describe = [...live].map(([hhmm, names]) => {
+    const dir = dirs.filter((name) => name.startsWith(`${service}-`) && name.endsWith(`-${hhmm}`)).sort().at(-1);
+    return { hhmm, names, dir: dir ? path.join(batchesDir, dir) : null };
+  });
+  if (!options.replace) {
+    const list = describe.map(({ hhmm, names, dir }) => `  ${dir ? path.basename(dir) : `${service}-…-${hhmm}`}: ${names.length} sandbox(es) en marcha`).join('\n');
+    throw new Error(
+      `ya hay corridas de ${service} en marcha:\n${list}\n` +
+        'Espera a que terminen (watch las detiene), o relanza con --replace para pararlas y borrarlas. Ojo: --replace tira lo que llevaban gastado.'
+    );
+  }
+  for (const { names, dir } of describe) {
+    const pidFile = dir ? path.join(dir, WATCH_PID) : null;
+    if (pidFile && fs.existsSync(pidFile)) {
+      const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      try {
+        process.kill(pid);
+        console.log(`--replace: parado el watch de ${path.basename(dir)} (pid ${pid})`);
+      } catch {
+        // Ya había terminado.
+      }
+      fs.rmSync(pidFile, { force: true });
+    }
+    for (const name of names) {
+      await sbxCloud(['rm', '-f', name], { quiet: true, allowFailure: true });
+      console.log(`--replace: borrado ${name}`);
+    }
+  }
 }
 
 export function resolveSize(tech, requested = 'auto') {
@@ -146,6 +207,7 @@ async function launch(options) {
   const secrets = await sbxCloud(['secret', 'ls'], { quiet: true });
   if (!/anthropic/.test(secrets.output)) throw new Error('no hay credencial anthropic en la nube: sbx --cloud secret set anthropic --oauth');
 
+  await guardSingleRunBatch(service, options.dir ?? DEFAULT_BATCHES_DIR, options);
   const stamp = timestamp();
   const batchDir = createBatchDir(options.dir ?? DEFAULT_BATCHES_DIR, `${service}-${stamp}`);
   console.log(`lote: ${batchDir}`);
@@ -346,6 +408,10 @@ async function changeSandboxes(options, action) {
 async function watch(options) {
   const batchDir = resolveBatchDir(options._[1], options.dir);
   const intervalMs = Number(options.every ?? 5) * 60_000;
+  // Quién vigila el lote: lo que para `launch --replace` de la tanda siguiente.
+  const pidFile = path.join(batchDir, WATCH_PID);
+  fs.writeFileSync(pidFile, String(process.pid));
+  process.on('exit', () => fs.rmSync(pidFile, { force: true }));
   for (;;) {
     let batch = readBatch(batchDir);
     const running = Object.entries(batch.sandboxes).filter(([, sandbox]) => sandbox.state === STATE.running);
