@@ -42,6 +42,11 @@ function insertScenarioBefore(d, anchor, block) {
   replaceIn(d, anchor, `${block.trim()}\n\n${anchor}`);
 }
 
+/** El listado de tickets pide también un orden del cliente (CHK-SCEN-SORTABLE-UNCOVERED, G77). */
+function askClientSort(d) {
+  replaceIn(d, '**When** se llama a `listTickets`.', '**When** se llama a `listTickets`, y otra vez con `?sort=status`.');
+}
+
 function addMatrixRow(d, row) {
   replaceIn(d, '| noteEscalation |', `${row}\n| noteEscalation |`);
 }
@@ -667,6 +672,7 @@ function withSearch(d) {
   delete list.output.list;
   list.output.paginated = true;
   list.output.sortable = ['subject', 'status'];
+  askClientSort(d);
   list.input = {
     fields: {
       statuses: { type: 'TicketStatus', list: true, filter: { field: 'status', op: 'in' } },
@@ -1816,6 +1822,7 @@ export const MUTATIONS = [
       output.paginated = true;
       // Con 'sortable' para que no abra también OBL-QUERY-SORT-UNDECIDED (2.32): aquí se mide solo la política.
       output.sortable = ['subject'];
+      askClientSort(d);
     },
     expect: ['CHK-USECASES-PAGINATED-NO-POLICY']
   },
@@ -2459,6 +2466,13 @@ export const MUTATIONS = [
     },
     // El escenario sigue nombrando TICKET_EXPIRED, que ya no declara nadie: lo dice también la matriz de errores.
     expect: ['CHK-DOMAIN-DEADLINE-ERROR-UNDECLARED']
+  },
+  {
+    id: 'M-SCEN-SORTABLE-UNCOVERED',
+    title: 'el listado con sortable solo se prueba con el orden por defecto',
+    extends: 'search',
+    mutate: (d) => replaceIn(d, ', y otra vez con `?sort=status`.', '.'),
+    expect: ['CHK-SCEN-SORTABLE-UNCOVERED']
   },
   {
     id: 'M-SCEN-PAGE-TOTALS',

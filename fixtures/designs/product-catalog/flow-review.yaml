@@ -4,9 +4,12 @@
 # el recorrido destapó antes de sellar ya está corregido en el documento: sin un rol, el realm de prueba no siembra
 # usuarios y ningún escenario podía pedir su token (security gana catalog-editor y FL-PRD-010-B); y la repetición de
 # un lote se reconoce por los bytes del cuerpo (convención «Repetir una petición»).
+# Pasada 2 (2026-12-09, G77 de la sonda product-catalog): solo FL-PRD-005-D, el orden que pide el cliente con
+# ?sort= (sku en sortable, defaultSize 20 para los tres; apiToken es sensitive y no está en sortable: 400
+# VALIDATION_ERROR por wire-contract.md). Sin hallazgos.
 reviewedAt: 1.2.0
-passes: 1
-scenariosSha256: 6418e191eacb0a7fdf797b1d513ce59ae8f0bdedcca6b483e90a0488075148af
+passes: 2
+scenariosSha256: 745a023dd15e2aeeb3fdea4cc50f25e90bd60999304d1b00339374174a9bcf92
 conventionsSha256: 5c57a3971e6b47c37ed23fc70549eddad241a52bef8772d420c4d917c82a26a4
 flows:
   - { id: FL-PRD-001, sha256: fbe0d7e726a28244a6aa7f3aaa335c0ecdd6e4ff13b2c6e96ba196d02238a81a }
@@ -23,6 +26,7 @@ flows:
   - { id: FL-PRD-005, sha256: 0f0ae36a81a5ee784400f6782bec4320aabc32602f23ebc724e30afbd13678f7 }
   - { id: FL-PRD-005-B, sha256: 00c710212176be9cb4355192d64d44d025619db59a6135b4d7c4902ffeec09db }
   - { id: FL-PRD-005-C, sha256: a606a0113d6de7e5ba02e7faa6dcd74cd3618a10f2bfeb291792f90023893506 }
+  - { id: FL-PRD-005-D, sha256: 7dd8766efc30cf136747cf1b1defdd80c24f8d58250f2cd72467e4d439c8ac7d }
   - { id: FL-PRD-006, sha256: c836d556f12ecd4b10427992286fd5040cd3fce1e3865e993f8ff03d4830da41 }
   - { id: FL-PRD-006-B, sha256: 2b8d4f0a5dad0797e1935da1a8433b6426d11ac96e222d045c768cf359b62869 }
   - { id: FL-PRD-006-C, sha256: df9b1c152f7c164d32cb7444aed0035149be8b9a7523a9dcd0b71ac156428206 }

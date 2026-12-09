@@ -188,6 +188,15 @@ confirmado; la simultánea cae en la ventana anterior.
 1. `size: 20` (el `defaultSize` de `api.keel.yaml`), `page: 0`, `totalElements: 3`, `totalPages: 1` y
    los tres productos en `items`, ordenados por sku: `PAG-0001`, `PAG-0002`, `PAG-0003`.
 
+#### FL-PRD-005-D: el cliente pide otro orden
+
+**When**: `listProducts` — `GET /api/v1/products?sort=sku,desc`, y después `GET /api/v1/products?sort=apiToken`.
+**Then**:
+1. La primera responde `200` con los tres productos en `items` en orden inverso: `PAG-0003`, `PAG-0002`,
+   `PAG-0001` (el orden pedido sustituye al del diseño).
+2. La segunda responde `400` con `VALIDATION_ERROR`: `apiToken` no está en `sortable` (es `sensitive`), así
+   que no se puede ordenar por él.
+
 ## Retirada
 
 ### FL-PRD-006: un producto en draft se retira

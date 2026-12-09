@@ -4965,6 +4965,21 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
       );
     }
   }
+  // El orden del cliente (2.32, G77 de la sonda product-catalog): sin un escenario que pida '?sort=', nadie afirma que el
+  // orden pedido se aplica, y una corrida verde no lo distingue de un listado que lo ignora. Aviso, como toda regla sobre
+  // el documento de escenarios.
+  if (scenarios !== null) {
+    for (const [operation, op] of Object.entries(layers['use-cases']?.operations ?? {})) {
+      const sortable = op && typeof op.output === 'object' ? op.output?.sortable : null;
+      if (!Array.isArray(sortable) || sortable.length === 0) continue;
+      if (scenariosMentioning(operation).some((block) => /[?&]sort=/.test(block))) continue;
+      warn('CHK-SCEN-SORTABLE-UNCOVERED',
+        `validation-scenarios.md: no encuentro ningún escenario FL- que nombre '${operation}' y pida un orden con '?sort=' ` +
+          `(uno de ${sortable.join(', ')}) — sin él, nadie afirma que el orden que pide el cliente se aplica, y una corrida verde ` +
+          'no lo distingue de un listado que lo ignora'
+      );
+    }
+  }
   // Auditoría: cada eje ('timestamps', 'authorship') se declara de UNA sola forma.
   // Con 'all' las columnas las pone la infraestructura y no se nombran en domain; con
   // 'declared' se nombran ahí porque el diseño quiere proyectarlas en algún output.

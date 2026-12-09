@@ -1466,6 +1466,13 @@ export const CHECKS = {
     title: 'una operación por lotes no tiene escenario `FL-` de fallo parcial',
     closes: 'un escenario que nombre la operación con un elemento que falla: con per-item, el 207 con ese elemento failed y los demás confirmados; con all-or-nothing, el error y que no se confirmó ninguno'
   },
+  'CHK-SCEN-SORTABLE-UNCOVERED': {
+    layer: 'validation-scenarios',
+    severity: 'warning',
+    nature: 'incoherence',
+    title: 'una query con `sortable` no tiene escenario `FL-` que pida `?sort=`',
+    closes: 'un escenario que nombre la query y pida uno de sus campos de sortable con ?sort=, afirmando el orden de la página'
+  },
   'CHK-SCEN-DELETION-UNCOVERED': {
     layer: 'validation-scenarios',
     severity: 'warning',
