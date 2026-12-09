@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
-import { guardedErrorNote, semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
+import { factoryDutiesClause, guardedErrorNote, semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
 import { planService as planGo } from '../src/scaffold/index.js';
 import { planService as planDotnet } from '../../keel-dotnet/src/scaffold/index.js';
 import { planService as planNest } from '../../keel-nest/src/scaffold/index.js';
@@ -44,5 +44,15 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
       const handler = String(files.find((file) => new RegExp(`${name}.?command.?handler`, 'i').test(file.path)).content);
       assert.match(handler, /nsureInvariants\(\)/, `${name} sin la nota de la guarda`);
     }
+  });
+}
+
+// G78: el TODO de la factory de una entidad con guarda no pide aplicar los invariantes (los comprueba el save).
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: el TODO de la factory de Product no pide repetir la guarda`, () => {
+    const files = plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { database: 'postgresql' } }).files;
+    const entity = files.map((file) => flat(String(file.content ?? ''))).find((content) => /TODO \(agente\): (factory|constructor)/.test(content) && content.includes('Product'));
+    assert.ok(entity.includes(factoryDutiesClause({ guardsInvariants: true })), 'falta la cláusula de la factory con guarda');
+    assert.ok(!entity.includes('que aplique los invariantes'), 'sigue pidiendo aplicar los invariantes');
   });
 }

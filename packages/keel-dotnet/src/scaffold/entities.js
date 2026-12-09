@@ -16,7 +16,7 @@ import { csFile, csLocal, csMember, declType, entityPlace, fieldUsings, located,
 import { lateGuardBlock, transitionNeedsClock } from './timer.js';
 import { claimedLifecycleLine } from '@keel-system/keel-core/gen/claimed-transitions';
 import { invariantMembers } from './entity-checks.js';
-import { semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
+import { factoryDutiesClause, semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
 
 export function generate(model) {
   return (model.entities ?? []).map((entity) => renderEntity(model, entity));
@@ -111,9 +111,8 @@ function renderEntity(model, entity) {
     ? `\n    // LongIds.Next() está en ${namespaceOf(model, 'domainSupport')}: un id long lo crea la aplicación al nacer la raíz.`
     : '';
   const initialTodo = initial.length ? `\n    // Valores iniciales del diseño: ${initial.map((field) => `${csMember(field.name)} = ${field.initializer}`).join(', ')}.${longIds}` : '';
-  parts.push(`    // TODO (agente): factory \`public static ${entity.name} Create(...)\` que aplique los invariantes, derive los
-    // campos generated/computed y fije el estado inicial del lifecycle. La mutación va por métodos de
-    // negocio, no por setters.${initialTodo}${guardTodo}`);
+  parts.push(`    // TODO (agente): factory \`public static ${entity.name} Create(...)\` ${factoryDutiesClause(entity)}.
+    // La mutación va por métodos de negocio, no por setters.${initialTodo}${guardTodo}`);
 
   // La guarda del agregado (DSL 2.31): EnsureInvariants(), sus derivados y sus ayudas (scaffold/entity-checks.js). Un
   // derivado estructurado es una propiedad que calcula: el valor que llega en el estado se ignora.

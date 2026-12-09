@@ -23,7 +23,7 @@ import { alignRows, commentLines, goString, keyedLiteral } from '../lib/go-sourc
 import { constantOf } from './enums.js';
 import { lateGuardParts, transitionNeedsClock } from './timer.js';
 import { GUARD_IMPORTS, invariantMembers, isDerived } from './entity-checks.js';
-import { semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
+import { factoryDutiesClause, semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
 import { declType, docComment, domainPath, fieldImports, goFileName, isOptional, layout, localName, packageFile } from './render.js';
 
 const IMPORTS = ['slices', 'bytes', 'time', 'errors','encoding/json/jsontext', 'internal/platform/wire'];
@@ -191,9 +191,8 @@ function renderBehavior(model, entity) {
 
 function constructorTodo(model, entity, receiver) {
   const lines = [
-    `TODO (agente): constructor \`New${entity.name}(...) (*${entity.name}, error)\` que aplique los invariantes, derive los`,
-    'campos generated/computed y fije el estado inicial del lifecycle. La mutación va por métodos de negocio,',
-    'no asignando campos desde fuera.'
+    `TODO (agente): constructor \`New${entity.name}(...) (*${entity.name}, error)\` ${factoryDutiesClause(entity)}.`,
+    'La mutación va por métodos de negocio, no asignando campos desde fuera.'
   ];
   const initial = entity.fields.filter((field) => field.initializer);
   if (initial.length > 0) {

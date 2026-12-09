@@ -13,7 +13,7 @@ import { javaFile, javaPath, subPackage, javadoc } from './render.js';
 import { lateGuardBlock, transitionNeedsClock } from './timer.js';
 import { claimedLifecycleLine } from '@keel-system/keel-core/gen/claimed-transitions';
 import { invariantMembers } from './entity-checks.js';
-import { semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
+import { factoryDutiesClause, semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
 
 // Subpaquete de una entidad de dominio según su rol en el agregado.
 export function domainSubPackage(entity) {
@@ -159,8 +159,7 @@ function renderEntity(model, entity) {
       ].join('\n')
     : '';
 
-  bodyParts.push(`    // TODO (agente): factory de creación create(...) que aplique los invariantes,
-    // derive los campos generated/computed y fije el estado inicial del lifecycle
+  bodyParts.push(`    // TODO (agente): factory de creación create(...) ${factoryDutiesClause(entity)}
     // (conventions/domain-modeling.md). La mutación va por métodos de negocio, no por setters.${guardTodo}`);
 
   if (members.length > 0 || entity.isAggregateRoot) {

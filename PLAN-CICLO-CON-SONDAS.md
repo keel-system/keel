@@ -550,7 +550,8 @@ Ningún defecto de build rodeado en el código. Lo que vieron los cuatro clasifi
 - G75: ningún agente comprueba el precio fuera de la guarda; G76: `importCatalog` lleva la nota; G77: FL-PRD-005-D afirma el orden y el 400.
 - **Medida del ciclo, huecos del generador por corrida:** 0 en el código en las dos tandas; las notas que llevaban a duplicar la guarda (3 de 4 corridas) a 0.
 - Registrado en `docs/corridas/2026-12-09-product-catalog-<tech>-<motor>-control.md`.
-- Candidatos que dejó el control (sin efecto medido): el TODO de la factory de la entidad sigue diciendo «que aplique los invariantes» en los cuatro emisores (segunda vez que lo ven, ya estaba arriba); la línea «Regla:» de la prosa del diseño repite el check (refinamiento de G75); spring (`awaitJob`) y go (`pcAwaitJob`) escriben su propio sondeo del trabajo asíncrono.
+- **G78 (hecho):** el TODO de la factory de la entidad decía «que aplique los invariantes» en los cuatro emisores (lo vieron los controles de stock-reservation-events y product-catalog). Con guarda, ahora pide fijar el estado inicial y los generated sin repetir cotas, checks ni derivados (`factoryDutiesClause` de keel-core); paridad en `guarded-error-note-parity.test.js`, falsada; unit y typecheck en verde (`20261209-1212`).
+- Candidatos que dejó el control (sin efecto medido): la línea «Regla:» de la prosa del diseño repite el check (refinamiento de G75); spring (`awaitJob`) y go (`pcAwaitJob`) escriben su propio sondeo del trabajo asíncrono.
 
 - Candidatos sin G: un helper del arnés para sondear un trabajo de lote (spring escribió `awaitJob`; segunda evidencia); la `durationMinutes` del triage mide solo al orquestador (tercera vez que lo ve un clasificador).
 

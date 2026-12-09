@@ -479,6 +479,17 @@ export function semanticRuleClause(entity) {
     : 'que valide la regla del diseño';
 }
 
+/**
+ * Lo que pide el TODO de la factory (o del constructor) de una entidad, el mismo en los cuatro (G78, controles de las
+ * sondas stock-reservation-events y product-catalog): con la guarda del agregado, las cotas, los checks y los derivados
+ * ya los comprueba y calcula ensureInvariants() en el save, y «que aplique los invariantes» invitaba a copiarlos.
+ */
+export function factoryDutiesClause(entity) {
+  return entity?.guardsInvariants
+    ? 'que fije el estado inicial del lifecycle y los campos generated (las cotas, los checks y los derivados los comprueba y calcula ensureInvariants() en el save: no los repitas)'
+    : 'que aplique los invariantes, derive los campos generated/computed y fije el estado inicial del lifecycle';
+}
+
 export function collectPlans(plan) {
   return [plan, ...plan.children.flatMap((child) => collectPlans(child.plan))];
 }

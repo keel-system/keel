@@ -16,7 +16,7 @@ import { DOMAIN_EVENT_TS } from './events.js';
 import { lateGuardBlock, transitionNeedsClock } from './timer.js';
 import { claimedLifecycleLine } from '@keel-system/keel-core/gen/claimed-transitions';
 import { invariantMembers } from './entity-checks.js';
-import { semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
+import { factoryDutiesClause, semanticRuleClause } from '@keel-system/keel-core/gen/entity-checks';
 
 export function generate(model) {
   return (model.entities ?? []).map((entity) => renderEntity(model, entity));
@@ -110,9 +110,8 @@ function renderEntity(model, entity) {
   const initialTodo = initial.length
     ? `\n  // Valores iniciales del diseño: ${initial.map((field) => `${field.name} = ${field.initializer}`).join(', ')}.${initial.some((field) => field.initializer.includes('Uuids.v7()')) ? `\n  // Uuids.v7() vive en ${classPath(DIRS.identity, 'Uuids')}: los ids de una raíz nacen con la versión 7.` : ''}${initial.some((field) => field.initializer.includes('LongIds.next()')) ? `\n  // LongIds.next() vive en ${classPath(DIRS.identity, 'LongIds')}: un id long lo crea la aplicación al nacer la raíz.` : ''}`
     : '';
-  parts.push(`  // TODO (agente): factory \`static create(...)\` que aplique los invariantes, derive los campos
-  // generated/computed y fije el estado inicial del lifecycle. La mutación va por métodos de
-  // negocio, no por setters.${initialTodo}${guardTodo}`);
+  parts.push(`  // TODO (agente): factory \`static create(...)\` ${factoryDutiesClause(entity)}.
+  // La mutación va por métodos de negocio, no por setters.${initialTodo}${guardTodo}`);
 
   const assigns = stateMembers.map((member) =>
     isCollection(member) ? `    this.#${member.name} = [...state.${member.name}];` : `    this.#${member.name} = state.${member.name};`
