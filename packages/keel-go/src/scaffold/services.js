@@ -53,6 +53,7 @@ import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks'
 import { READ_SCOPE_FIELD, readScopeHandlerNote } from './read-scope.js';
 import { EXPECTED_VERSIONS, carriesExpectedVersions, conditionalHandlerNote, returnsVersioned, versionedType } from './conditional-writes.js';
 import { claimedTransition, claimedTransitionNote } from '@keel-system/keel-core/gen/claimed-transitions';
+import { rescueConflict, rescueFailureNote } from '@keel-system/keel-core/gen/rescue-notes';
 
 export function generate(model) {
   const files = [];
@@ -640,9 +641,8 @@ function scheduleNotes(model, operation) {
         ? `EL RESCATE YA ESTÁ GENERADO: ${call} devuelve los ${claim.entity} que llevan atascados en ` +
             `${claim.stalled.state} más que su plazo y que ESTA réplica se llevó, SIGUIENDO en ${claim.stalled.state} con ${claim.stalled.stampField} ` +
             `renovado. La transición a ${claim.to} la haces TÚ con el método del agregado (fija los campos que ${claim.to} exige) y la guardas. ` +
-            'No escribas otro rescate, ni un finder por estado, ni una cota propia. Un fallo en una fila NO corta el lote: cada Save se ' +
-            'comprueba por separado, y un conflicto de versión es la carrera con quien saca la fila del estado a la vez (la ganó él): sigue ' +
-            'con la siguiente. Sin eso, una sola fila que pierde la carrera deja las demás arrendadas sin rescatar hasta que vuelva a vencer su plazo.'
+            'No escribas otro rescate, ni un finder por estado, ni una cota propia. ' +
+            rescueNote(model)
         : `EL RECLAMO YA ESTÁ GENERADO: toma el lote con ${call}, que devuelve SOLO los ${claim.entity} ` +
             `que ESTA réplica se llevó, ya en ${claim.to}${claim.stamps ? ` y con ${claim.stamps.field} estampado` : ''}. El tamaño del lote no se pasa: ` +
             `lo acota el adaptador con sweep.${claim.sweepKey}.batch-size. No escribas otro reclamo (ni un finder por estado ni un lock): ` +
@@ -825,4 +825,18 @@ function wrap(text, width = 100) {
   }
   if (line) lines.push(line);
   return lines;
+}
+
+/**
+ * Qué hace el handler del barrido con un fallo al guardar una fila rescatada (G69): la carrera tal como llega a
+ * application (el centinela del error, con errors.Is) y con qué se registra el resto. La regla es neutral:
+ * keel-core/gen/rescue-notes.js.
+ */
+function rescueNote(model) {
+  const { declared, code } = rescueConflict(model);
+  return rescueFailureNote({
+    code,
+    conflict: `errors.Is(err, domain.${declared ? sentinelOf(declared.code) : 'ErrConcurrentModification'})`,
+    logWith: 'con useCaseLogger(ctx), nunca el slog global'
+  });
 }

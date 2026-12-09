@@ -23,6 +23,7 @@
 //        en el commit del llamante, fuera del despacho, con guarda o sin ella.
 
 import { constructorArgs } from './finder-probes.js';
+import { rescueTiming } from './claim-probes.js';
 import { domainMembers } from '../scaffold/entities.js';
 import { constraintErrors, declaredConcurrencyError } from '@keel-system/keel-core/gen/constraint-errors';
 
@@ -46,7 +47,9 @@ export const SAVE_SABOTAGE_CASES = Object.freeze({
   // opensItsTransaction responde siempre que sí: también traduce dentro de una transacción ajena.
   'translate-foreign-tx': [SAVE_CASES.foreignTx],
   // dispatched relanza el fallo de Spring tal cual.
-  'raw-dispatch': [SAVE_CASES.dispatched]
+  'raw-dispatch': [SAVE_CASES.dispatched],
+  // G69: sin error de concurrencia declarado, asContractError deja la excepción de Spring (solo con ese diseño).
+  'undeclared-conflict': [SAVE_CASES.staleRejected]
 });
 
 /** Los sabotajes, sobre PersistenceErrors.java emitido: `[buscar, sustituir]`. Todos compilan. */
@@ -54,16 +57,17 @@ export const SAVE_SABOTAGES = Object.freeze({
   'stale-version': ['if (read != null && stored != null && read.longValue() != stored.longValue()) {', 'if (false && read != null && stored != null) {'],
   'raw-own-tx': ['    public static RuntimeException asContractError(RuntimeException error) {\n', '    public static RuntimeException asContractError(RuntimeException error) {\n        if (error != null) return error;\n'],
   'translate-foreign-tx': ['            return TransactionAspectSupport.currentTransactionStatus().isNewTransaction();', '            return TransactionAspectSupport.currentTransactionStatus() != null;'],
-  'raw-dispatch': ['        } catch (OptimisticLockingFailureException | DataIntegrityViolationException failure) {\n            throw asContractError(failure);', '        } catch (OptimisticLockingFailureException | DataIntegrityViolationException failure) {\n            throw failure;']
+  'raw-dispatch': ['        } catch (OptimisticLockingFailureException | DataIntegrityViolationException failure) {\n            throw asContractError(failure);', '        } catch (OptimisticLockingFailureException | DataIntegrityViolationException failure) {\n            throw failure;'],
+  'undeclared-conflict': ['            return new ConflictException("El recurso fue modificado por otra operación concurrente; reintenta con el estado actual", "CONCURRENT_MODIFICATION", 409, null);', '            return error;']
 });
 
 /**
- * La raíz que se mide, o null si el diseño no da forma al contrato: una raíz con bloqueo optimista, clave natural con su
- * error declarado y un error de concurrencia declarado (sin ellos no hay error del diseño al que traducir).
+ * La raíz que se mide, o null si el diseño no da forma al contrato: una raíz con bloqueo optimista y clave natural con su
+ * error declarado. El conflicto de versión es el error de concurrencia que declare el diseño o, si no declara ninguno, la
+ * ConflictException con el code canónico (G69: application no puede nombrar la excepción de Spring).
  */
 export function saveContractSubject(model) {
   const concurrency = declaredConcurrencyError(model);
-  if (!concurrency) return null;
   const errors = constraintErrors(model);
   for (const entity of model.entities) {
     if (!entity.persisted || !entity.isAggregateRoot || !entity.usesOptimisticLocking) continue;
@@ -73,7 +77,7 @@ export function saveContractSubject(model) {
     if (!field || field.base !== 'string' || field.kind === 'enum' || field.kind === 'composite') continue;
     const natural = errors.find((entry) => entry.entity === entity.name && entry.declared && entry.constraint.endsWith('_natural'));
     if (!natural) continue;
-    return { entity, keyField: field, keyError: natural.declared.exceptionClass, concurrencyError: concurrency.exceptionClass };
+    return { entity, keyField: field, keyError: natural.declared.exceptionClass, concurrencyError: concurrency?.exceptionClass ?? 'ConflictException', declaredConcurrency: Boolean(concurrency) };
   }
   return null;
 }
@@ -191,14 +195,20 @@ export function saveContractTestClass(model, subject, { pkg, resolve, document, 
     }`);
   }
 
+  // El plazo de cada rescate del diseño: el adaptador lo lee al construirse, y sin la propiedad el contexto no carga (con
+  // `stalledAfter` es un parámetro de servicio que solo existe en los perfiles). job-dispatch-mongo, sujeto desde G69.
+  const rescues = model.services
+    .flatMap((service) => service.operations ?? [])
+    .flatMap((operation) => operation.claim ?? [])
+    .filter((claim) => claim.stalled)
+    .map((claim) => rescueTiming(claim).property);
   const header = document
     ? `@DataMongoTest(properties = {
-        "spring.mongodb.uri=${datasource.uri}",
-        "spring.profiles.active="
+        ${['"spring.mongodb.uri=' + datasource.uri + '"', '"spring.profiles.active="', ...rescues].join(',\n        ')}
 })
 @ImportAutoConfiguration(exclude = EmbeddedMongoAutoConfiguration.class)`
     : `@DataJpaTest(properties = {
-        ${datasource.properties.join(',\n        ')}
+        ${[...datasource.properties, ...rescues].join(',\n        ')}
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)`;

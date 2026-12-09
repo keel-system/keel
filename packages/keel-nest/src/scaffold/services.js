@@ -77,6 +77,7 @@ import { readScopeChild, readScopeHandlerCall, readScopeImport } from './read-sc
 import { readScopeNote, optionalIdentityNote } from '@keel-system/keel-core/gen/read-scope';
 import { compensationNote } from '@keel-system/keel-core/gen/compensation';
 import { claimedTransition, claimedTransitionNote } from '@keel-system/keel-core/gen/claimed-transitions';
+import { rescueConflict, rescueFailureNote } from '@keel-system/keel-core/gen/rescue-notes';
 export { isPartialUpdate };
 
 export function generate(model) {
@@ -899,9 +900,8 @@ function scheduleNotes(model, operation) {
         ? `EL RESCATE YA ESTÁ GENERADO: this.${decap(repository(claim))}.${claim.method}() devuelve los ${claim.entity} que llevan atascados en ` +
             `${claim.stalled.state} más que su plazo y que ESTA réplica se llevó, SIGUIENDO en ${claim.stalled.state} con ${claim.stalled.stampField} ` +
             `renovado. La transición a ${claim.to} la haces TÚ con el método del agregado (fija los campos que ${claim.to} exige) y la guardas. ` +
-            'No escribas otro rescate, ni un finder por estado, ni una cota propia. Un fallo en una fila NO corta el lote: cada save va en ' +
-            'su try, y un conflicto de versión es la carrera con quien saca la fila del estado a la vez (la ganó él): sigue con la siguiente. ' +
-            'Sin eso, una sola fila que pierde la carrera deja las demás arrendadas sin rescatar hasta que vuelva a vencer su plazo.'
+            'No escribas otro rescate, ni un finder por estado, ni una cota propia. ' +
+            rescueNote(model)
         : `EL RECLAMO YA ESTÁ GENERADO: toma el lote con this.${decap(repository(claim))}.${claim.method}(), que devuelve SOLO los ${claim.entity} ` +
             `que ESTA réplica se llevó, ya en ${claim.to}${claim.stamps ? ` y con ${claim.stamps.field} estampado` : ''}. El tamaño del lote no se pasa: ` +
             `lo acota el adaptador con sweep.${claim.sweepKey}.batch-size. No escribas otro reclamo (ni un finder por estado ni un lock): ` +
@@ -982,4 +982,18 @@ function idempotencyNotes(model, operation) {
 function lifecycleRootOf(model, operation) {
   const name = operation.restores ?? deletedRootOf(model, operation)?.name;
   return name ? (model.entities ?? []).find((entity) => entity.name === name && entity.persisted && entity.isAggregateRoot) ?? null : null;
+}
+
+/**
+ * Qué hace el handler del barrido con un fallo al guardar una fila rescatada (G69): la carrera tal como llega a
+ * application (el error del diseño, o la ConflictException con el code canónico que traduce el save) y el puerto con que
+ * se registra el resto. La regla es neutral: keel-core/gen/rescue-notes.js.
+ */
+function rescueNote(model) {
+  const { declared, code } = rescueConflict(model);
+  return rescueFailureNote({
+    code,
+    conflict: declared ? `una ${declared.exceptionClass}` : `una ConflictException con code === '${code}'`,
+    logWith: 'con ApplicationLog, el puerto de application/port/out/application-log.ts: añádelo a inject y al constructor'
+  });
 }

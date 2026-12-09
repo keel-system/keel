@@ -21,6 +21,7 @@
 // conflicto: dos capturas del mismo cobro escribían las dos. Ahora se compara a mano, como hacen los otros tres.
 
 import { constraintErrors, declaredConcurrencyError, CONCURRENT_MODIFICATION_MESSAGE } from '@keel-system/keel-core/gen/constraint-errors';
+import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { javaFile, javaPath, subPackage } from './render.js';
 import { escapeJava } from '../lib/type-mapper.js';
 
@@ -70,8 +71,9 @@ function render(model) {
   }
   const declared = declaredConcurrencyError(model);
   if (declared) imports.add(`${errorsPkg}.${declared.exceptionClass}`);
+  else imports.add(`${errorsPkg}.ConflictException`);
   const optimistic = optimisticException(model);
-  if (declared) imports.add(optimistic.fqn);
+  imports.add(optimistic.fqn);
   // La versión se compara a mano solo en relacional (spring-orm no está en el classpath documental, y allí no hace falta:
   // el documento se construye desde el dominio y Spring Data guarda con la versión que trae).
   const relational = model.persistenceKind !== 'document';
@@ -96,8 +98,13 @@ function render(model) {
             // El diseño declara '${declared.code}' para este conflicto: el mismo que da el ApiExceptionHandler.
             return new ${declared.exceptionClass}("${CONCURRENT_MODIFICATION_MESSAGE}");
         }`
-    : `        // El diseño no declara un error para el conflicto de versión: sigue siendo la excepción de Spring, que el
-        // ApiExceptionHandler responde con el code canónico (docs/framework-errors.md).`;
+    : `        if (error instanceof ${optimistic.simple}) {
+            // El diseño no declara un error para este conflicto: el code CANÓNICO (docs/framework-errors.md), el mismo
+            // 409 que da el ApiExceptionHandler. Traducido, porque quien lo recibe está en application, que no puede
+            // nombrar las excepciones de Spring: sin esto, el rescate de un barrido no podía distinguir la carrera
+            // de cualquier otro fallo (G69).
+            return new ConflictException("${CONCURRENT_MODIFICATION_MESSAGE}", "${FRAMEWORK_ERRORS.concurrency.code}", 409, null);
+        }`;
 
   const body = `/**
  * Los fallos de persistencia traducidos al error del diseño, y la comprobación de la versión que el agregado leyó.

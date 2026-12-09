@@ -567,7 +567,7 @@ test('la nota del barrido con rescate dice que un fallo en una fila no corta el 
     const { files } = planService({ manifest: m, layers, workspace: FIXTURES_DIR, stack: { database: 'postgresql' } });
     return files.find((file) => file.path.endsWith('/DispatchJobsCommandHandler.java') || file.path.endsWith('/SendPayoutsCommandHandler.java')).content.replace(/\n\s*\/\/\s+/g, ' ');
   };
-  assert.match(handlerOf('job-dispatch'), /claimForStalledDispatchJobsDone\(\)\) se transiciona y se guarda fila a fila, y un fallo en una NO corta el lote/);
+  assert.match(handlerOf('job-dispatch'), /claimForStalledDispatchJobsDone\(\)\) se transiciona y se guarda fila a fila\. Un fallo en una fila NO corta el lote/);
   // Un barrido de cola sin rescate no lleva la frase.
   assert.doesNotMatch(handlerOf('payout-runs'), /NO corta el lote/);
 });

@@ -354,7 +354,7 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
 - **Pruebas:** `keel-core/test/claimed-transitions.test.js` y `keel-go/test/claimed-transition-parity.test.js` (los cuatro, relacional y documental). Sin el enganche caen 2 y 8.
 - **Redes en sandboxes** (`20261209-0602`): las seis suites unitarias y las cuatro de tipos (`compile-check --subjects`, `ts-check`, `cs-check --fixtures`, `go-check --fixtures`) en verde. La de keel-go cayó en un test de paridad que G67 dejó con la firma vieja de `ageDeletion` (arreglado aparte, `ea1b5375`).
 
-**G69 (PENDIENTE, los cuatro; `rescue-save-catch-unnamed`):** la nota del rescate no nombra la carrera.
+**G69 (hecho, 2026-12-09, los cuatro; `rescue-save-catch-unnamed`):** la nota del rescate no nombra la carrera.
 - La nota dice «un fallo en una fila NO corta el lote: cada Save va en su try, y un conflicto de versión es la carrera… sigue con la siguiente».
 - No dice qué excepción es esa carrera en el lenguaje del proyecto, ni qué hacer con las demás. Cada agente lo resolvió distinto:
   - spring captura `RuntimeException` entera;
@@ -362,9 +362,26 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
   - dotnet captura todo sin log;
   - go hace `return err` ante cualquier otro fallo y corta el lote.
 - Una caída de la base en el rescate deja el trabajo arrendado otro `abandonAfterMinutes`, en dotnet sin rastro.
-- **Arreglo:** la nota nombra la excepción del conflicto de cada generador (lo que llega a Application) y fija que cualquier otro fallo se registra y el lote sigue.
+- **Lo que destapó en keel-spring:** sin un error de concurrencia declarado, la carrera llegaba a `application` como `ObjectOptimisticLockingFailureException`, que `application` no puede nombrar (constitution.md). El `catch (RuntimeException)` era la única salida que tenía el agente.
+- **Arreglo:**
+  - **Spring:** `PersistenceErrors.asContractError` traduce también el conflicto no declarado a `ConflictException` con el code canónico `CONCURRENT_MODIFICATION`. Solo cuando el save abre su transacción o en el despacho. La respuesta HTTP es la misma.
+  - **La nota, neutral en `keel-core/src/lib/gen/rescue-notes.js`** (`rescueConflict`, `rescueFailureNote`). Cada generador pone cómo se reconoce la carrera y con qué se registra:
+    - spring: `ConflictException` + `getCode()`, con un `Logger` de slf4j;
+    - nest: `code ===`, con `ApplicationLog`;
+    - dotnet: `Code ==`, con `ILogger<T>`;
+    - go: `errors.Is(err, domain.ErrConcurrentModification)`, con `useCaseLogger(ctx)`;
+    - en los cuatro, el error declarado si lo hay.
+  - La regla: cualquier otro fallo se registra con el id de la fila y el lote sigue, y se prohíbe capturar el tipo base.
+- **Pruebas:**
+  - `keel-core/test/rescue-notes.test.js`;
+  - `keel-go/test/rescue-note-parity.test.js` (los cuatro, relacional y documental; quitando la nota de nest caen sus 2);
+  - el caso «sin error declarado» en `keel-spring/test/save-contract.test.js`.
+- **Red viva:**
+  - Las sondas SC del save aceptan ya el error canónico, así que `job-dispatch-cycles` y `job-dispatch-mongo` son sujetos.
+  - Script nuevo `npm run save-check` (claim-check sobre `job-dispatch-cycles`): 21/21. Con `--sabotage=undeclared-conflict` cae exactamente SC-1.
+  - Al ser sujeto, `job-dispatch-mongo` no cargaba el contexto de la sonda: el adaptador lee el plazo del rescate de un parámetro de servicio. La sonda fija ahora la propiedad de cada rescate (`rescueTiming`); en local da 17/17.
+- **Redes en sandboxes** (`20261209-0622` y `-0642`): las cuatro de tipos, las seis suites unitarias, `save-check` y `claim-check`. Las tres suites que fijaban el texto viejo de la nota están al día.
 
 **Para retomar:**
-1. G69.
-2. Control de job-dispatch-cycles (la de nest-mysql mide G67: sin tocar `flow.ts` y sin errores 1205).
-3. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).
+1. Control de job-dispatch-cycles. Mide G67 (nest-mysql sin tocar `flow.ts` y sin errores 1205), G68 (ningún método semántico muerto) y G69 (el rescate distingue la carrera y registra lo demás).
+2. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).

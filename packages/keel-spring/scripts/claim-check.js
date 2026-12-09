@@ -208,7 +208,8 @@ function prepare() {
   if (sabotage && SAVE_SABOTAGES[sabotage]) {
     if (!saveSubject) throw new Error(`sabotaje ${sabotage}: '${fixture}' no tiene una raíz con el contrato del save`);
     // En documental la versión la comprueba Spring Data (el documento sale del dominio) y SC-5 no se ejecuta.
-    if (document && sabotage !== 'raw-own-tx') throw new Error(`sabotaje ${sabotage}: no aplica a la rama documental`);
+    if (document && !['raw-own-tx', 'undeclared-conflict'].includes(sabotage)) throw new Error(`sabotaje ${sabotage}: no aplica a la rama documental`);
+    if (sabotage === 'undeclared-conflict' && saveSubject.declaredConcurrency) throw new Error(`sabotaje ${sabotage}: '${fixture}' declara su error de concurrencia (usa job-dispatch-cycles)`);
   }
   if (sabotage) applySabotage(projectDir, sabotage, scenarios, drain, document);
   const packages = resolvePackages(projectDir, {

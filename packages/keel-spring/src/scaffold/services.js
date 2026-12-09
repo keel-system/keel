@@ -57,6 +57,7 @@ import { storedInNote } from '@keel-system/keel-core/gen/natural-key-guard';
 import { rawJsonAnnotations } from './jackson.js';
 import { readScopeNote, optionalIdentityNote } from '@keel-system/keel-core/gen/read-scope';
 import { readScopeChild, readScopeComponent, readScopeHandlerCall } from './read-scope.js';
+import { rescueConflict, rescueFailureNote } from '@keel-system/keel-core/gen/rescue-notes';
 import {
   carriesExpectedVersions,
   conditionalHandlerNote,
@@ -843,7 +844,7 @@ function renderHandler(model, service, operation) {
         `Lo que NO vale es leer con un finder y marcar después: entre la lectura y la marca las N réplicas ya se llevaron las mismas filas, y con un efecto que no se puede retirar —un correo, un cobro— eso son N efectos. ` +
         `El lote va acotado, y actúa sobre lo reclamado FUERA de la transacción del reclamo: sostenerla durante una llamada externa retiene una conexión del pool por la latencia de un tercero. ` +
         (claims.some((claim) => claim.stalled)
-          ? `Lo que devuelve el RESCATE (${claims.filter((claim) => claim.stalled).map((claim) => `${claim.method}()`).join(', ')}) se transiciona y se guarda fila a fila, y un fallo en una NO corta el lote: cada save va en su try, y un conflicto de versión es la carrera con quien saca la fila del estado a la vez (la ganó él): sigue con la siguiente. Sin eso, una sola fila que pierde la carrera deja las demás arrendadas sin rescatar hasta que vuelva a vencer su plazo. `
+          ? `Lo que devuelve el RESCATE (${claims.filter((claim) => claim.stalled).map((claim) => `${claim.method}()`).join(', ')}) se transiciona y se guarda fila a fila. ${rescueNote(model)} `
           : '') +
         `Lo verifica infra/check-idempotency.sh, familia sweepClaim`
     );
@@ -1372,3 +1373,18 @@ function scaleRoundingLines(components, imports) {
   );
 }
 
+
+/**
+ * Qué hace el handler del barrido con un fallo al guardar una fila rescatada (G69): la carrera tal como llega a
+ * application (el error del diseño, o la ConflictException con el code canónico que traduce el save que abre su
+ * transacción: application no puede nombrar las excepciones de Spring) y con qué se registra el resto. La regla es
+ * neutral: keel-core/gen/rescue-notes.js.
+ */
+function rescueNote(model) {
+  const { declared, code } = rescueConflict(model);
+  return rescueFailureNote({
+    code,
+    conflict: declared ? `una ${declared.exceptionClass}` : `una ConflictException con getCode() "${code}"`,
+    logWith: 'con un Logger de slf4j (LoggerFactory.getLogger)'
+  });
+}

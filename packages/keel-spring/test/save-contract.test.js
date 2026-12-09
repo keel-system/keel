@@ -24,12 +24,12 @@ import { FIXTURES_DIR } from './helpers/workspace.js';
 import { saveContractSubject, saveContractTestClass, SAVE_SABOTAGES } from '../src/lib/save-contract-probes.js';
 import { PAYMENT_DOCUMENT_DESIGNS } from '../../keel-core/test/helpers/payment-designs.js';
 
-function generate(fixture, { document = false } = {}) {
+function generate(fixture, { document = false, database = null } = {}) {
   const { manifest, layers, errors } = loadService(path.join(FIXTURES_DIR, fixture));
   assert.deepEqual(errors, []);
   if (document) PAYMENT_DOCUMENT_DESIGNS[0].mutate(layers, manifest);
   const workspace = tmpDir('keel-save-contract-');
-  const stack = { database: document ? 'mongodb' : 'postgresql', ...(layers.payments ? { paymentGateway: 'stripe' } : {}) };
+  const stack = { database: database ?? (document ? 'mongodb' : 'postgresql'), ...(layers.payments ? { paymentGateway: 'stripe' } : {}) };
   scaffoldService({ manifest, layers, workspace, force: true, stack });
   const root = path.join(workspace, 'services', fs.readdirSync(path.join(workspace, 'services'))[0]);
   const all = fs.readdirSync(root, { recursive: true }).map((file) => file.split(path.sep).join('/'));
@@ -93,9 +93,32 @@ test('la sonda del contrato: payment-checkout es sujeto y cada sabotaje encuentr
   assert.ok(subject, 'payment-checkout dejó de ser sujeto del contrato del save');
   assert.equal(subject.entity.name, 'Payment');
   const errors = read('/infrastructure/persistence/PersistenceErrors.java');
-  for (const [id, [find]] of Object.entries(SAVE_SABOTAGES)) assert.ok(errors.includes(find), `sabotaje ${id}: ya no casa con lo emitido`);
+  for (const [id, [find]] of Object.entries(SAVE_SABOTAGES)) {
+    if (id === 'undeclared-conflict') continue;
+    assert.ok(errors.includes(find), `sabotaje ${id}: ya no casa con lo emitido`);
+  }
   const probe = saveContractTestClass(model, subject, { pkg: 'x.savecheck', resolve: () => 'x', document: false, datasource: { properties: [] } });
   for (const id of ['sc1_', 'sc2_', 'sc3_', 'sc4_', 'sc5_', 'sc6_']) assert.ok(probe.includes(`void ${id}`), id);
+});
+
+// G69 (corrida job-dispatch-cycles del 2026-12-08): sin error de concurrencia declarado, el conflicto de versión del save que
+// abre su transacción llegaba a application como la excepción de Spring, que application no puede nombrar; el rescate de un
+// barrido no podía distinguir la carrera de cualquier otro fallo. Ahora es la ConflictException con el code canónico, en
+// las dos ramas, y job-dispatch-cycles es sujeto de las sondas SC (claim-check, `--sabotage=undeclared-conflict`).
+test('sin error de concurrencia declarado, el save que abre su transacción da la ConflictException canónica', () => {
+  for (const document of [false, true]) {
+    const fixture = document ? 'job-dispatch-mongo' : 'job-dispatch-cycles';
+    const { read, manifest, layers, stack } = generate(fixture, { database: document ? 'mongodb' : 'postgresql' });
+    const errors = read('/infrastructure/persistence/PersistenceErrors.java');
+    assert.ok(errors.includes(SAVE_SABOTAGES['undeclared-conflict'][0]), `${fixture}: ${SAVE_SABOTAGES['undeclared-conflict'][0]}`);
+    assert.match(errors, document ? /if \(error instanceof OptimisticLockingFailureException\) \{\n\s+\/\/ El diseño no declara/ : /if \(error instanceof ObjectOptimisticLockingFailureException\) \{\n\s+\/\/ El diseño no declara/);
+    assert.match(errors, /import [\w.]+\.domain\.errors\.ConflictException;/);
+    if (!document) {
+      const subject = saveContractSubject(buildModel({ manifest, layers, stack }));
+      assert.equal(subject?.concurrencyError, 'ConflictException');
+      assert.equal(subject.declaredConcurrency, false);
+    }
+  }
 });
 
 test('el despacho traduce el fallo del commit que abre, en las dos ramas', () => {
