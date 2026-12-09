@@ -491,6 +491,21 @@ con `--setup-only` (los cuatro `build` limpios).
 
 - **Hecho:** `triggerWritesVersionedRoot` y `claimedConflictLine` en `race-notes.js`, tras la nota del orden `tryRecord` de los cuatro emisores. Sale en StockCountAdjusted y no en las suscripciones con guarda de dominio. Las 12 secciones de la carrera de las skills lo explican. Paridad en `race-note-parity.test.js` (12/12, falsada quitando la línea en go); suites y redes de tipos en verde (`20261209-0923`).
 
+**Control de G73** (lote `stock-reservation-events-20261209-0943`, generadores en `caa173e2`): **el ciclo de stock-reservation-events se cierra.**
+- Las cuatro corridas salen 14/14, sin reescritos sin declarar y con 0 huecos del generador y del diseño según `corrida-classifier`.
+- **G73:** los cuatro listeners de StockCountAdjusted vuelven a despachar el conflicto de versión tras `tryRecord`.
+- **G70, G71 y G72:** siguen cerrados.
+- Registrado en `docs/corridas/2026-12-09-stock-reservation-events-<tech>-<variante>-control-g73.md`.
+- **Medida del ciclo, huecos del generador por corrida:** 2-3 en la primera tanda, 1 (G73) en el primer control y 0 en el segundo.
+
+**Candidatos que dejaron los clasificadores** (no son G todavía; decidir):
+- `harness-age-idempotency-key`: los flujos de idempotencia envejecen la clave con SQL a mano (en dotnet, sin `WHERE`). Se repite desde 2026-10-14 (corridas stock-reservation de dotnet y go). Un helper como `ageDeletion` en los cuatro arneses.
+- La nota del TODO de la factory de la entidad pide aplicar los invariantes, cosa que desde DSL 2.31 hace el save, y los agentes los repiten.
+- `validation-bounds-unnamed`: los agentes de pruebas afirman los 400 de las cotas de entrada sin id de escenario. Sería un `FL-RES-001-E` en la sonda.
+- Un helper de build para el redespacho ante el conflicto de versión: cada agente escribe el mismo bucle de 3 intentos.
+- `durationMinutes` del triage mide solo al orquestador, no la corrida.
+
 **Para retomar:**
-1. Control de G73 con la misma matriz de stock-reservation-events (StockCountAdjusted redespacha el conflicto de versión).
+1. Decidir los candidatos de arriba.
+2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
