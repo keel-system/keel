@@ -545,6 +545,13 @@ Ningún defecto de build rodeado en el código. Lo que vieron los cuatro clasifi
   - G76: `guardedRootsWrittenBy` suma la raíz de `repositoryOf`.
   - G77: `CHK-SCEN-SORTABLE-UNCOVERED` con su mutación; la fixture y la sonda ganan `FL-PRD-005-D` (`?sort=sku,desc` y el 400 de `?sort=apiToken`), careado como pasada 2.
   - Paridad de los cuatro en `guarded-error-note-parity.test.js`, falsada; unit y typecheck en verde (`20261209-1137`).
+**Control de G75-G77** (lote `product-catalog-20261209-1158`, generadores en `7798d6d7`, Sonnet 5.5 por defecto, sin `--model`): **el ciclo de product-catalog se cierra.**
+- Las cuatro corridas salen 37/37, sin reescritos sin declarar y con 0 huecos del generador y del diseño según `corrida-classifier`.
+- G75: ningún agente comprueba el precio fuera de la guarda; G76: `importCatalog` lleva la nota; G77: FL-PRD-005-D afirma el orden y el 400.
+- **Medida del ciclo, huecos del generador por corrida:** 0 en el código en las dos tandas; las notas que llevaban a duplicar la guarda (3 de 4 corridas) a 0.
+- Registrado en `docs/corridas/2026-12-09-product-catalog-<tech>-<motor>-control.md`.
+- Candidatos que dejó el control (sin efecto medido): el TODO de la factory de la entidad sigue diciendo «que aplique los invariantes» en los cuatro emisores (segunda vez que lo ven, ya estaba arriba); la línea «Regla:» de la prosa del diseño repite el check (refinamiento de G75); spring (`awaitJob`) y go (`pcAwaitJob`) escriben su propio sondeo del trabajo asíncrono.
+
 - Candidatos sin G: un helper del arnés para sondear un trabajo de lote (spring escribió `awaitJob`; segunda evidencia); la `durationMinutes` del triage mide solo al orquestador (tercera vez que lo ve un clasificador).
 
 **Para retomar:**
