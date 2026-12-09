@@ -5,7 +5,7 @@
 | Papel | control: mide G74 (`expireIdempotencyKey` en el arnés) sobre la misma matriz |
 | Diseño | `stock-reservation-events` v1.0.0 (keel-probes `21ecd63`; DSL 2.33, relacional, con mensajería) |
 | Stack | `postgresql · kafka · keycloak`, de `probes/stock-reservation-events/matrix.yaml` |
-| Generador | `keel-spring@0.1.6` en `34b8f5a1` |
+| Generador | `keel-spring@0.4.0` en `34b8f5a1` |
 | Modelo del agente | `claude-sonnet-5-5` (también los subagentes, por `modelUsage`) |
 | Diseño listo al generar | sí |
 | Matriz final | **14/14 OK** |
