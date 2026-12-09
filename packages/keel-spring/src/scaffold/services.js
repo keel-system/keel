@@ -58,6 +58,7 @@ import { rawJsonAnnotations } from './jackson.js';
 import { readScopeNote, optionalIdentityNote } from '@keel-system/keel-core/gen/read-scope';
 import { readScopeChild, readScopeComponent, readScopeHandlerCall } from './read-scope.js';
 import { rescueConflict, rescueFailureNote } from '@keel-system/keel-core/gen/rescue-notes';
+import { repositoryOf as neutralRepositoryOf } from '@keel-system/keel-core/gen/features';
 import {
   carriesExpectedVersions,
   conditionalHandlerNote,
@@ -490,9 +491,14 @@ function renderHandler(model, service, operation) {
   // cargar el agregado.
   const transitionRoot = model.entities.find((entity) => entity.name === operation.transitions?.[0]?.entity)?.rootEntity;
   const candidates = [targetEntity?.rootEntity ?? service.entity ?? lifecycleRoot, transitionRoot];
-  const repositoryEntity = candidates
-    .map((name) => model.entities.find((entity) => entity.name === name && entity.persisted && entity.isAggregateRoot))
-    .find(Boolean);
+  // Y si ninguno da raíz, la regla neutral (`repositoryOf`, keel-core/gen/features.js): una operación sin señal de entidad
+  // (`noteStockCount` anota un recuento sobre una reserva) recibe el repositorio del ÚNICO agregado persistido. Los otros
+  // tres generadores ya la usaban; aquí el handler salía sin repositorio y el agente lo añadía a mano (G71, corrida
+  // stock-reservation-events del 2026-12-09).
+  const repositoryEntity =
+    candidates
+      .map((name) => model.entities.find((entity) => entity.name === name && entity.persisted && entity.isAggregateRoot))
+      .find(Boolean) ?? neutralRepositoryOf(model, operation);
   if (repositoryEntity) {
     const port = `${repositoryEntity.name}Repository`;
     imports.add(`${subPackage(model, 'domain.repository')}.${port}`);
