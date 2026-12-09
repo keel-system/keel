@@ -470,7 +470,7 @@ function handlerNotes(model, operation) {
     const port = `h.${repositoryParam(restored ?? { name: operation.restores })}`;
     const keyFinder = restored ? naturalKeyFinder(model, restored) : null;
     const byKey = keyFinder ? `${port}.${keyFinder.name.replace(/^FindBy/, 'FindDeletedBy')}(ctx, …)` : '<el id de la borrada>';
-    const restore = restoreNote(model, operation, { findCall: byKey, restoreCall: `${port}.Restore(ctx, <su id>)` });
+    const restore = restoreNote(model, operation, { findCall: byKey, restoreCall: `${port}.Restore(ctx, <su id>)`, absent: 'found en false' });
     if (restore) notes.push(restore);
   }
   // La búsqueda con finder (DSL 2.22) ya aplica sus filtros, plegado incluido: su nota sustituye a las de los filtros de texto.

@@ -665,7 +665,7 @@ function renderHandler(model, service, operation) {
     const restored = model.entities.find((candidate) => candidate.name === operation.restores);
     const keyFinder = restored ? naturalKeyFinder(model, restored) : null;
     const byKey = keyFinder ? `${port}.${keyFinder.name.replace(/^findBy/, 'findDeletedBy')}(...)` : `<el id de la borrada>`;
-    const restore = restoreNote(model, operation, { findCall: byKey, restoreCall: `${port}.restore(<su id>)` });
+    const restore = restoreNote(model, operation, { findCall: byKey, restoreCall: `${port}.restore(<su id>)`, absent: 'Optional vacío' });
     if (restore) notes.push(restore);
   }
   // El lote (DSL 2.30): la nota neutral. El handler procesa UN elemento; el bucle es de BatchRunner.

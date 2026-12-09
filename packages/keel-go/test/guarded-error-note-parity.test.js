@@ -85,3 +85,13 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
     assert.match(history, /una página sin entradas no lo es/);
   });
 }
+
+// G81 (control de profile-directory): la nota de la restauración dice que la ausencia que devuelve restore() (otra
+// petición la restauró entretanto) también es el no encontrado, con la palabra del puerto de cada generador.
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: la nota de restoreMyCard no deja descartar el resultado de restore()`, () => {
+    const files = plan({ ...profile, workspace: FIXTURES_DIR, stack: { database: 'postgresql' } }).files;
+    const restore = flat(String(files.find((file) => /restore.?my.?card.?command.?handler/i.test(file.path)).content));
+    assert.ok(restore.includes(`devuelve ${ABSENT[generator]} (otra petición la restauró entretanto): no descartes su resultado`), `${generator}: la nota no nombra la ausencia de restore()`);
+  });
+}

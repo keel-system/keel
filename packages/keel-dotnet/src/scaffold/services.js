@@ -485,7 +485,7 @@ function handlerNotes(model, operation) {
     const restored = model.entities.find((candidate) => candidate.name === operation.restores);
     const keyFinder = restored ? naturalKeyFinder(model, restored) : null;
     const byKey = keyFinder ? `await ${port}.${keyFinder.name.replace(/^FindBy/, 'FindDeletedBy')}(..., cancellationToken)` : '<el id de la borrada>';
-    const restore = restoreNote(model, operation, { findCall: byKey, restoreCall: `await ${port}.Restore(<su id>, cancellationToken)` });
+    const restore = restoreNote(model, operation, { findCall: byKey, restoreCall: `await ${port}.Restore(<su id>, cancellationToken)`, absent: 'null' });
     if (restore) notes.push(restore);
   }
   // El lote (DSL 2.30): la nota neutral. El handler procesa UN elemento; el bucle es de Batch.cs.

@@ -386,13 +386,16 @@ export function logicalDeletionNote(model, operation, { deleteCall }) {
  * La nota del handler de la operación que RESTAURA (`restores`), la misma en los cuatro. `findCall` y `restoreCall` son
  * las llamadas al puerto en el lenguaje del generador (la carga de la borrada y la restauración).
  */
-export function restoreNote(model, operation, { findCall, restoreCall }) {
+export function restoreNote(model, operation, { findCall, restoreCall, absent = 'vacío' }) {
   if (!operation?.restores) return null;
   const restore = lifecycleRoots(model).find((entry) => entry.entity === operation.restores)?.restore;
   if (!restore) return null;
   return (
     `Restauración (restores: ${operation.restores}, DSL 2.28): encuentra la fila BORRADA con ${findCall} —las cargas ` +
-    `normales no la ven— y llama a ${restoreCall}, que la deja viva. Sin fila borrada, el error de no encontrado. Fuera de ` +
+    `normales no la ven— y llama a ${restoreCall}, que la deja viva. Sin fila borrada, el error de no encontrado; y también ` +
+    // G81 (control de profile-directory): tres de cuatro agentes descartaban el resultado de restore(), y con dos
+    // restauraciones a la vez la segunda respondía el éxito en vez del no encontrado del diseño.
+    `si ${restoreCall} devuelve ${absent} (otra petición la restauró entretanto): no descartes su resultado. Fuera de ` +
     `la ventana (${windowText(restore)} desde el borrado) el adaptador lanza ${restore.error}, y si otra fila viva ocupa ya ` +
     'su clave única, la constraint responde con el 409 de esa unicidad. No compruebes la ventana ni la clave a mano.'
   );
