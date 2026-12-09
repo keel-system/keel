@@ -523,6 +523,25 @@ con `--setup-only` (los cuatro `build` limpios).
 - Pendiente en la sonda: el Given de FL-RES-001-D aún dice «envejece `expires_at` directamente». Cambiarlo obliga a recarear el flujo, así que se deja para la próxima versión de la sonda.
 - `cloud-runs.js` usa ahora `claude-sonnet-5-5` por defecto (`386d21a0`): sin `--model` el sandbox usaba el modelo de la cuenta.
 
+### Sonda `product-catalog` (lotes, orden del cliente y guarda del agregado)
+
+Fixture de keel-system en keel-probes (`probes/product-catalog/`): 13/13 y `check` sin avisos en los cuatro. Mide `batch`, `sortable` y `entity-checks` (15 de 35 mecanismos con sonda). Matriz en diagonal de motores.
+
+**Primera tanda** (lote `product-catalog-20261209-1119`, generadores en `121472ea`, `claude-sonnet-5-5` verificado en el proceso de cada sandbox y en `modelUsage`):
+
+| Corrida | Matriz | Huella | audit: sin declarar | Huecos del generador | Tokens de salida |
+|---|---|---|---|---|---|
+| spring-postgresql | 36/36 OK | 8 de 269 | 0 | 0 | 34 k |
+| nest-mysql | 36/36 OK | 9 de 244 | 0 | 0 (duplica la guarda) | 37 k |
+| dotnet-postgresql | 36/36 OK | 9 de 273 | 0 | 0 (duplica la guarda) | 38 k |
+| go-mysql | 36/36 OK | 9 de 225 | 0 | 0 (duplica la guarda) | 35 k |
+
+Ningún defecto de build rodeado en el código. Lo que vieron los cuatro clasificadores, todo neutral de keel-core:
+- **G75 (abierto, `invariant-note-contradiction`):** cuando el `code` de un error de la operación es el `error` de un check de la raíz que se guarda, la nota del handler dice «no repitas la guarda» y a la vez «Error: lanzar …» (`operationError`), y el TODO del método semántico de la entidad pide «que valide la regla del diseño». nest, dotnet y go duplicaron el check en `activate()`. Por eso el 422 de FL-PRD-007-D sale del código del agente y la guarda del `save` queda sin medir: con ella rota, la suite seguiría en verde.
+- **G76 (abierto, `guard-note-by-name`):** `guardedRootsWrittenBy` lee `targetEntity`, que sin payload con entidad sale de `entityFromOperationName`. `importProducts` lleva la nota de la guarda; `importCatalog`, con la misma forma, no. Sin efecto en esta tanda.
+- **G77 (abierto, puerta):** ningún escenario manda `?sort=` y no hay `CHK-SCEN-SORTABLE-UNCOVERED`, al contrario que con lotes, lectura acotada e historial. La tanda no midió el orden del cliente.
+- Candidatos sin G: un helper del arnés para sondear un trabajo de lote (spring escribió `awaitJob`; segunda evidencia); la `durationMinutes` del triage mide solo al orquestador (tercera vez que lo ve un clasificador).
+
 **Para retomar:**
 1. Decidir los candidatos que quedan arriba.
 2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
