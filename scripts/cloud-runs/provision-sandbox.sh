@@ -4,6 +4,10 @@
 #
 #   bash provision-sandbox.sh <tech> <service> [--model <id>] [--setup-only]
 #   bash provision-sandbox.sh <tech> --toolchain-only     (para guardar una plantilla: solo la toolchain)
+#   bash provision-sandbox.sh full --toolchain-only [--warm-caches]
+#        las cuatro toolchains, para la plantilla de las redes (nets.js); --warm-caches además calienta las cachés
+#        (npm, Gradle, NuGet, módulos de Go, imágenes de la infra) con una pasada corta de cada red de tipos sobre
+#        ~/workspace/keel-system.tgz, y luego borra el árbol y deja las cachés
 #
 # Lo ya instalado no se reinstala: en un sandbox creado desde una plantilla la toolchain se salta.
 #
@@ -25,11 +29,13 @@ SERVICE=""
 MODEL=""
 SETUP_ONLY=0
 TOOLCHAIN_ONLY=0
+WARM_CACHES=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --model) MODEL="$2"; shift 2 ;;
     --setup-only) SETUP_ONLY=1; shift ;;
     --toolchain-only) TOOLCHAIN_ONLY=1; shift ;;
+    --warm-caches) WARM_CACHES=1; shift ;;
     -*) echo "argumento desconocido: $1" >&2; exit 2 ;;
     *) SERVICE="$1"; shift ;;
   esac
@@ -70,53 +76,78 @@ if ! node -v 2>/dev/null | grep -q "^${NODE_VERSION%%.*}"; then
 fi
 node -v
 
+install_java() {
+  if ! java -version 2>&1 | grep -q "\"$JAVA_MAJOR"; then
+    curl -fsSL "https://api.adoptium.net/v3/binary/latest/$JAVA_MAJOR/ga/linux/x64/jdk/hotspot/normal/eclipse" -o /tmp/jdk.tgz
+    sudo mkdir -p /opt/jdk && sudo tar -xzf /tmp/jdk.tgz -C /opt/jdk --strip-components=1
+    echo 'export JAVA_HOME=/opt/jdk; export PATH=$JAVA_HOME/bin:$PATH' | sudo tee -a "$PERSISTENT_ENV" >/dev/null
+  fi
+  export JAVA_HOME=/opt/jdk PATH=/opt/jdk/bin:$PATH
+  # El sandbox inspecciona el HTTPS con su propia autoridad (PROXY_CA_CERT_B64). El sistema la
+  # tiene; el JDK trae su propio almacén y sin ella Gradle falla con PKIX.
+  if [ -n "${PROXY_CA_CERT_B64:-}" ] && ! keytool -list -cacerts -storepass changeit -alias sbx-proxy >/dev/null 2>&1; then
+    echo "$PROXY_CA_CERT_B64" | base64 -d > /tmp/sbx-proxy-ca.pem
+    sudo /opt/jdk/bin/keytool -importcert -noprompt -cacerts -storepass changeit -alias sbx-proxy -file /tmp/sbx-proxy-ca.pem >/dev/null
+  fi
+  java -version 2>&1 | head -1
+}
+
+install_dotnet() {
+  # La imagen no trae ICU y .NET aborta sin ella. No se usa el modo invariante: cambiaría
+  # la comparación y el formato de texto que miden las pruebas.
+  if ! ls /usr/lib/x86_64-linux-gnu/libicuuc.so.* >/dev/null 2>&1; then
+    sudo apt-get update -qq >/dev/null
+    ICU_PACKAGE=$(apt-cache search --names-only '^libicu[0-9]+$' | awk '{print $1}' | sort -V | tail -1)
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$ICU_PACKAGE" >/dev/null
+  fi
+  if ! command -v dotnet >/dev/null; then
+    curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+    sudo bash /tmp/dotnet-install.sh --channel "$DOTNET_CHANNEL" --install-dir /opt/dotnet
+    sudo ln -sf /opt/dotnet/dotnet /usr/local/bin/dotnet
+    echo 'export DOTNET_ROOT=/opt/dotnet; export DOTNET_CLI_TELEMETRY_OPTOUT=1; export PATH=$PATH:$HOME/.dotnet/tools' \
+      | sudo tee -a "$PERSISTENT_ENV" >/dev/null
+  fi
+  export DOTNET_ROOT=/opt/dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1
+  dotnet --version
+}
+
+install_go() {
+  if ! go version 2>/dev/null | grep -q "$GO_VERSION"; then
+    curl -fsSL "https://go.dev/dl/$GO_VERSION.linux-amd64.tar.gz" -o /tmp/go.tgz
+    sudo rm -rf /usr/local/go && sudo tar -xzf /tmp/go.tgz -C /usr/local
+    echo 'export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH' | sudo tee -a "$PERSISTENT_ENV" >/dev/null
+  fi
+  export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH
+  go version
+}
+
 step "toolchain de keel-$TECH"
 case "$TECH" in
   nest) ;;
-  spring)
-    if ! java -version 2>&1 | grep -q "\"$JAVA_MAJOR"; then
-      curl -fsSL "https://api.adoptium.net/v3/binary/latest/$JAVA_MAJOR/ga/linux/x64/jdk/hotspot/normal/eclipse" -o /tmp/jdk.tgz
-      sudo mkdir -p /opt/jdk && sudo tar -xzf /tmp/jdk.tgz -C /opt/jdk --strip-components=1
-      echo 'export JAVA_HOME=/opt/jdk; export PATH=$JAVA_HOME/bin:$PATH' | sudo tee -a "$PERSISTENT_ENV" >/dev/null
-    fi
-    export JAVA_HOME=/opt/jdk PATH=/opt/jdk/bin:$PATH
-    # El sandbox inspecciona el HTTPS con su propia autoridad (PROXY_CA_CERT_B64). El sistema la
-    # tiene; el JDK trae su propio almacén y sin ella Gradle falla con PKIX.
-    if [ -n "${PROXY_CA_CERT_B64:-}" ] && ! keytool -list -cacerts -storepass changeit -alias sbx-proxy >/dev/null 2>&1; then
-      echo "$PROXY_CA_CERT_B64" | base64 -d > /tmp/sbx-proxy-ca.pem
-      sudo /opt/jdk/bin/keytool -importcert -noprompt -cacerts -storepass changeit -alias sbx-proxy -file /tmp/sbx-proxy-ca.pem >/dev/null
-    fi
-    java -version 2>&1 | head -1
-    ;;
-  dotnet)
-    # La imagen no trae ICU y .NET aborta sin ella. No se usa el modo invariante: cambiaría
-    # la comparación y el formato de texto que miden las pruebas.
-    if ! ls /usr/lib/x86_64-linux-gnu/libicuuc.so.* >/dev/null 2>&1; then
-      sudo apt-get update -qq >/dev/null
-      ICU_PACKAGE=$(apt-cache search --names-only '^libicu[0-9]+$' | awk '{print $1}' | sort -V | tail -1)
-      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$ICU_PACKAGE" >/dev/null
-    fi
-    if ! command -v dotnet >/dev/null; then
-      curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
-      sudo bash /tmp/dotnet-install.sh --channel "$DOTNET_CHANNEL" --install-dir /opt/dotnet
-      sudo ln -sf /opt/dotnet/dotnet /usr/local/bin/dotnet
-      echo 'export DOTNET_ROOT=/opt/dotnet; export DOTNET_CLI_TELEMETRY_OPTOUT=1; export PATH=$PATH:$HOME/.dotnet/tools' \
-        | sudo tee -a "$PERSISTENT_ENV" >/dev/null
-    fi
-    export DOTNET_ROOT=/opt/dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1
-    dotnet --version
-    ;;
-  go)
-    if ! go version 2>/dev/null | grep -q "$GO_VERSION"; then
-      curl -fsSL "https://go.dev/dl/$GO_VERSION.linux-amd64.tar.gz" -o /tmp/go.tgz
-      sudo rm -rf /usr/local/go && sudo tar -xzf /tmp/go.tgz -C /usr/local
-      echo 'export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH' | sudo tee -a "$PERSISTENT_ENV" >/dev/null
-    fi
-    export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH
-    go version
-    ;;
+  spring) install_java ;;
+  dotnet) install_dotnet ;;
+  go) install_go ;;
+  full) install_java; install_dotnet; install_go ;;
   *) echo "tech desconocida: $TECH" >&2; exit 2 ;;
 esac
+
+# Las imágenes de Docker NO se precargan: el Docker del sandbox nace vacío aunque la plantilla se guardara con ellas
+# (medido el 2026-12-08: `docker images` vacío en un sandbox nuevo desde la plantilla). Cada red descarga las suyas.
+if [ "$WARM_CACHES" = 1 ]; then
+  step "cachés calientes: árbol de keel-system"
+  rm -rf keel-system && mkdir keel-system && tar -xzf keel-system.tgz -C keel-system
+  (cd keel-system && npm ci --no-audit --no-fund >/dev/null)
+  # Una pasada corta de cada red de tipos: descarga Gradle y sus dependencias, NuGet, los módulos y las
+  # herramientas de Go y los paquetes de npm del proyecto Nest. Un fallo no impide guardar la plantilla: solo
+  # deja esa caché más fría.
+  warm() { step "cachés calientes: $*"; (cd keel-system && "$@") > /tmp/warm.log 2>&1 || { echo "AVISO: falló ($*), cola:"; tail -5 /tmp/warm.log; }; }
+  warm node packages/keel-spring/scripts/compile-check.js
+  warm node packages/keel-nest/scripts/ts-check.js --only=notification-mailer
+  warm node packages/keel-dotnet/scripts/cs-check.js --fixtures --only=notification-mailer
+  warm node packages/keel-go/scripts/go-check.js
+  rm -rf keel-system keel-system.tgz /tmp/warm.log
+  docker container prune -f >/dev/null 2>&1 || true
+fi
 
 if [ "$TOOLCHAIN_ONLY" = 1 ]; then
   step "limpieza antes de guardar la plantilla"
@@ -125,7 +156,9 @@ if [ "$TOOLCHAIN_ONLY" = 1 ]; then
   # llamada, y un sandbox creado desde la plantilla no lo vuelve a escribir (medido: sin él,
   # Claude responde «Not logged in»). Ningún secreto real se escribe en disco.
   sudo rm -rf /tmp/node.tgz /tmp/jdk.tgz /tmp/go.tgz /tmp/dotnet-install.sh /tmp/sbx-proxy-ca.pem \
-    /var/lib/apt/lists/* "$HOME/.npm/_cacache" 2>/dev/null || true
+    /var/lib/apt/lists/* 2>/dev/null || true
+  # La caché de npm se queda en la plantilla de las redes: es lo que vuelve rápido su `npm ci`.
+  [ "$WARM_CACHES" = 1 ] || rm -rf "$HOME/.npm/_cacache"
   rm -f "$WORKSPACE/provision.log" "$WORKSPACE/$(basename "$0")"
   echo "toolchain lista"
   exit 0

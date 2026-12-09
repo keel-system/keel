@@ -1,0 +1,197 @@
+# Plan: el ciclo con sondas (robustecer los generadores con diseños sonda, corridas en paralelo y redes en sandboxes)
+
+## Contexto
+
+Hoy cada vuelta del ciclo de robustez (PLAN-ROBUSTEZ-GENERADORES.md) es lenta por tres motivos:
+
+- las corridas usan diseños grandes (notifications, room-bookings): de 1 a 2 h cada una;
+- se lanzan de una en una en la máquina local;
+- las redes en vivo (`db-check`, `broker-check`, `typecheck-all`…) corren en secuencia en podman y tardan de minutos a horas.
+
+`scripts/cloud-runs/` ya lanza una corrida por generador en sandboxes de la nube, desde plantillas small. El usuario quiere cuatro cosas: una skill que conduzca el ciclo entero, diseños cortos centrados en una característica, el mismo diseño con varios stacks, y las pruebas y redes también en sandboxes y en paralelo.
+
+### Evaluación del planteamiento
+
+El planteamiento es bueno. Estos son los ajustes que lo hacen efectivo:
+
+1. **Distinguir dos clases de paralelismo.**
+   - Las redes y las pruebas no gastan tokens. Paralelizarlas es ganancia pura, solo con coste de cómputo. Es la mayor ganancia y la más segura, así que va primero.
+   - Las corridas sí gastan la cuota de la suscripción. En paralelo terminan antes en reloj, pero no ahorran cuota.
+   - Decidido con el usuario: **4 corridas a la vez por defecto**.
+   - Mitigación del riesgo de quedarse sin cuota:
+     - diseños sonda cortos (menos tokens por corrida);
+     - medir los tokens de cada corrida desde `agent.jsonl` para saber cuánto cuesta una tanda;
+     - `--max-parallel` para bajar el número si la cuota no aguanta.
+2. **Los arreglos no se paralelizan.** Tocar keel-core y los cuatro generadores sigue siendo secuencial desde main (memoria `secuencial-desde-main`). Lo que se paraleliza es la verificación de cada arreglo, que pasa a hacerse en sandboxes.
+3. **El juez no puede ser el informe del agente.** Los agentes rodean defectos y los presentan como decisión propia (G19, G34). La clasificación sale de `corrida-metrics.js audit`, `generator-gaps.yaml` y `design-gaps.yaml`, y la hace un agente de contexto limpio con la rúbrica de `docs/corridas/README.md`.
+4. **Un diseño sonda es un activo que se reutiliza, no un desechable.**
+   - Llevarlo a `--ready` cuesta tokens, así que se hace una vez y se corre muchas veces, con matrices de stack y tras cada arreglo.
+   - El camino barato: **promover un sujeto compartido** de `keel-core/test/helpers/*-designs.js` (ya es un diseño pequeño centrado en una forma) añadiéndole escenarios, laterales y `DESIGN.md`.
+5. **Una matriz de stacks no es una matriz de diseños.**
+   - Mongo es otro diseño, porque cambia la capa `persistence`: va como gemelo `-mongo`.
+   - El motor relacional, el broker, la identidad y la pasarela son stack, así que van en variantes de `keel-stack.json`.
+
+## Arquitectura
+
+```
+skill harden-generators (sesión del host, en keel-system)
+  1. elegir la característica → diseño sonda en keel-probes (lo crea o lo reutiliza)
+  2. cloud-runs launch --matrix  → N sandboxes (diseño × tech × variante de stack), hasta 4 a la vez
+  3. cloud-runs watch            → fetch + triage automático (score, footprint, audit, gaps, tokens)
+  4. agente corrida-classifier (contexto limpio) → clasificación con la rúbrica
+  5. registrar en docs/corridas y abrir los G-nuevos en el plan
+  6. arreglar en secuencia (keel-core → generadores) → cloud-runs nets (redes en paralelo en sandboxes)
+  7. relanzar la misma matriz como control → cerrar con commit
+```
+
+## Incrementos (uno por sesión, secuencial desde main)
+
+### Inc. 1: las redes y las pruebas en sandboxes (sin tokens; la mayor ganancia)
+
+- **Nuevo `scripts/cloud-runs/nets.js`**, que reutiliza las funciones de sandbox de `cloud-runs.js`. Antes hay que moverlas a `scripts/cloud-runs/lib/sandbox.js`: `createSandbox`, `copyToSandbox`, `exec`, `fetchResults`, `listTemplates` y `templateName`.
+- **El catálogo de redes**, en `scripts/cloud-runs/lib/net-catalog.js`:
+  - Por cada red: `{ id, package, script, args, toolchains, size, minutes }`.
+  - `id` es el de `NETS` de `keel-core/scripts/lib/net-status.js` cuando existe, y `script` es el `npm run`.
+  - Grupos: `typecheck` (las cuatro de `NETS`), `live:<tech>` (db, doc, harness, broker, security…) y `unit` (`npm test` partido por workspace).
+- **Lo que viaja al sandbox es el ÁRBOL DE TRABAJO, no HEAD**, porque un arreglo en curso no está commiteado:
+  - un tar de `git ls-files -co --exclude-standard`;
+  - `commit` y `dirty` en `nets-batch.json`.
+- **Plantilla `keel-toolchain-full-<size>-<versions>`**:
+  - las cuatro toolchains;
+  - las CACHÉS CALIENTES: npm ci del repo, Gradle, NuGet, el módulo de Go y las imágenes de Docker de la infra (`docker pull` del catálogo de `infra-catalog.js`).
+  - En las corridas la plantilla ahorraba poco; en las redes ahorra horas: `typecheck-all` en frío tarda horas.
+  - Requiere ampliar `provision-sandbox.sh --toolchain-only` con `full` y un paso `--warm-caches`.
+- **Tamaño**: medium (8 GB) para las redes en vivo, porque Kafka y Keycloak se levantan a la vez; small para typecheck y unit. Se reajusta con lo que midan `peakMemoryMb` y `oomKills`, que `status` ya cuenta.
+- **Resultados**:
+  - por red, `exit`, log y minutos;
+  - las filas de `docs/redes/estado.json` que escribió `recordGreen` en el sandbox se FUSIONAN en el host solo si su `commit` coincide con el del lote y el árbol no ha cambiado desde el envío.
+  - Resumen: `OK / FALLA / sin terminar` por red.
+- **Política de red**: añadir los registries de imágenes (docker.io, mcr.microsoft.com, quay, ghcr) y proxy.golang.org/sum.golang.org con `sbx --cloud policy allow` (lo documenta CORRIDAS-EN-LA-NUBE.md).
+- **Cuidado**: el sandbox es Linux. Las redes en vivo ya corren en contenedores Linux, así que su veredicto vale. `npm test` en Linux NO sustituye al de Windows (CRLF, rutas, Git Bash), por eso el grupo `unit` es un adelanto y no la autoridad.
+- **Comandos**:
+  - `node scripts/cloud-runs/nets.js run --group typecheck,live:go [--sabotage-sweep]`
+  - `nets.js status|fetch|stop|remove`
+
+### Inc. 2: la matriz de stacks, los tokens y el triage automático en `cloud-runs.js`
+
+- **`launch --matrix <matrix.yaml>`**:
+  - El archivo lista entradas `{ tech, variant, stack: <ruta a keel-stack.json> }`, y una entrada sin stack usa el sembrado de siempre.
+  - Nombre del sandbox: `keel-<svc>-<tech>-<variant>-<HHMM>` (amplía `sandboxName`).
+  - `--max-parallel` (por defecto 4) encola el resto y `watch` lanza el siguiente cuando una termina.
+- **Tokens por corrida**: `status` y `fetch` suman el `usage` de los eventos `result` de `agent.jsonl` (entrada, salida y caché) y los guardan en `batch.json`. Con eso se calibra el tamaño de las tandas frente a la cuota.
+- **`fetch` hace el triage solo**: por cada proyecto traído escribe `<batch>/<tech>-<variant>/triage.json` y un `<batch>/TRIAGE.md` común con:
+  - la matriz (`score-scenarios`, la última línea de `scoreTail`);
+  - `corrida-metrics.js footprint` y `audit` (sellados y reformados sin declarar);
+  - `generator-gaps.yaml` y `design-gaps.yaml`;
+  - los tokens y los minutos.
+- **Corte por cuota**: si un agente termina por límite de uso (lo marca `agent.err`/el `result` del jsonl), el estado pasa a `quota-exhausted`. `watch` deja de lanzar los encolados y avisa.
+
+### Inc. 3: el workspace `keel-probes` y los primeros diseños sonda
+
+- `D:/keel-eval/../keel-probes`, o junto a keel-registry, como repo git. Se confirma la ruta al empezar: `keel init`.
+- **Convención de cada sonda** `specs/<probe>/`:
+  - Una raíz, de 2 a 5 operaciones, la característica bajo prueba, de 6 a 12 escenarios y `--ready` en verde con las decisiones aceptadas por escrito en `decisions.yaml`. Una sonda es sintética: el agente decide y lo deja escrito.
+  - Lateral propio fuera del DSL, `probe.yaml`: mecanismos que ejercita (ids de `gen/mechanisms.js`), gemelo `-mongo` si aplica, matriz de stacks por defecto (`matrix.yaml`) y duración objetivo (≤ 30 min).
+- **Creación**: se promueve un sujeto de `keel-core/test/helpers/` (el índice está en `subjects.js`) con `/keel-design` en una sesión del workspace (escenarios, careo, `DESIGN.md` de `/keel-handoff`).
+- **Primeras sondas**: las características con G recientes o sin corrida en los cuatro:
+  - `child-page` (G60/G62);
+  - `degrade-applied-on` (G56);
+  - `manual-trigger` (G53);
+  - `batch-keyed` (2.30).
+  - La lista final la decide la skill con la tabla de cobertura (inc. 4).
+
+### Inc. 4: la skill y el agente clasificador
+
+- **`.claude/skills/harden-generators/SKILL.md`**: configuración del repo, NO payload de `assets/`.
+  - Prosa en español; nombre, archivos y comandos en inglés.
+  - Orquesta los pasos 1 a 7 del diagrama, con el criterio de parada (un G por arreglo, red en verde en sandbox y control relanzado).
+  - Lleva las reglas del método que hoy viven en la memoria:
+    - secuencial desde main;
+    - no tocar una corrida en curso;
+    - `score-scenarios.sh` no se relanza sobre una corrida terminada;
+    - el sujeto va a los cuatro generadores;
+    - cada arreglo con su sabotaje;
+    - la red de ese generador sobre el corpus entero antes de cerrar.
+  - `references/`:
+    - `probe-design.md`: cómo promover un sujeto a sonda;
+    - `triage.md`: cómo leer `TRIAGE.md`;
+    - `fix-loop.md`: dónde se añade cada arreglo, que remite a la tabla de CLAUDE.md;
+    - `coverage.md`: mecanismo × generador → última corrida, derivado de `docs/corridas/` y de los `probe.yaml`.
+- **`.claude/agents/corrida-classifier.md`**:
+  - Herramientas de solo lectura y la rúbrica de `docs/corridas/README.md` § Clasificar un reescrito.
+  - Recibe el diseño, `triage.json` y los diffs de `audit`, SIN la conversación de diseño.
+  - Devuelve cada reescrito y cada hueco en una clase; el humano arbitra los desacuerdos.
+- **Salida de cada ciclo**:
+  - `docs/corridas/<fecha>-<probe>-<tech>-<variant>.md`, con las etiquetas fijas más `Tokens` y `Sandbox`;
+  - los G-nuevos en el plan abierto;
+  - un commit por arreglo.
+
+### Inc. 5: primer ciclo real y medida
+
+- Una sonda × 4 generadores × 2 variantes de stack, como máximo 4 a la vez.
+- Se mide:
+  - minutos y tokens por corrida frente a notifications;
+  - huecos del generador por corrida;
+  - tiempo del arreglo a la red en verde, con `nets.js` frente al local.
+- Se ajustan los tamaños y `--max-parallel` con lo medido.
+- Se actualizan CORRIDAS-EN-LA-NUBE.md (nueva sección «Redes en sandboxes» y «Matriz de stacks») y la memoria `corridas-en-la-nube`.
+
+## Archivos críticos
+
+- `scripts/cloud-runs/cloud-runs.js`: matriz, tokens, triage, cola; se extrae `lib/sandbox.js`.
+- `scripts/cloud-runs/provision-sandbox.sh`: toolchain `full` y `--warm-caches`.
+- Nuevos:
+  - `scripts/cloud-runs/nets.js`
+  - `scripts/cloud-runs/lib/{sandbox,net-catalog,triage}.js`
+- Se reutilizan:
+  - `packages/keel-core/scripts/lib/net-status.js` (`NETS`, `recordGreen`, `readStatus`);
+  - `packages/keel-spring/src/lib/corrida-metrics.js` (`footprint`, `audit`);
+  - `keel-core/test/helpers/subjects.js`;
+  - `keel-core/src/lib/gen/mechanisms.js`;
+  - `infra-catalog.js` (las imágenes que se calientan).
+- Nuevos de configuración:
+  - `.claude/skills/harden-generators/` (SKILL.md + references/)
+  - `.claude/agents/corrida-classifier.md`
+- Docs: `CORRIDAS-EN-LA-NUBE.md`, `PLAN-ROBUSTEZ-GENERADORES.md` (sección «Ciclo con sondas»).
+
+## Verificación
+
+- **Inc. 1**:
+  - `nets.js run --group typecheck` en 4 sandboxes; comparar el veredicto y los minutos con `npm run typecheck-all` local.
+  - Un sabotaje conocido (`--sabotage=child-page-order` en `db-check` de keel-go) cae en rojo en el sandbox igual que en local.
+  - `estado.json` fusionado solo cuando coinciden el commit y el árbol.
+- **Inc. 2**:
+  - `launch --matrix` con 2 variantes × 2 techs y `--setup-only`: nombres, cola y `batch.json`.
+  - Una corrida real corta: `TRIAGE.md` con la matriz, `audit` y tokens.
+  - Pruebas de `parseArgs`/`sandboxName`/el lector de la matriz y el de `usage` con `node --test` sobre las funciones exportadas.
+- **Inc. 3**: cada sonda pasa `keel validate --ready` y `keel-<tech> check` sin avisos en los cuatro.
+- **Inc. 4**: la skill se ejecuta en seco sobre una tanda ya traída (el lote de notifications en `D:/keel-eval/cloud-runs`) y el clasificador reproduce la clasificación registrada en `docs/corridas/2026-12-08-notifications-dotnet-control.md`.
+- **Inc. 5**: el ciclo completo, con el resultado registrado en `docs/corridas/`.
+
+Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada uno se cierra con «Para retomar» en § Estado y su commit.
+
+## Estado
+
+### Inc. 1 — las redes y las pruebas en sandboxes (HECHO, 2026-12-08)
+
+**Hecho (2026-12-08):**
+- `scripts/cloud-runs/nets.js` + `lib/net-catalog.js` + `lib/sandbox.js` + `run-net.sh`. La parte común sale de `cloud-runs.js`, que ahora la importa.
+- Plantilla `keel-toolchain-full-medium-…` y `provision-sandbox.sh full --toolchain-only --warm-caches`.
+- Pruebas puras en `scripts/cloud-runs/test/`.
+- Guía en `CORRIDAS-EN-LA-NUBE.md` § 11.
+- Medido con las cuatro redes de tipos en paralelo: spring OK 3,2 min, dotnet OK 8,3 min (medium), go OK 308/308 en 14,6 min (large), nest rojo por un defecto real.
+
+**Ajustes que salieron de la medida:**
+- `/tmp` es tmpfs: `TMPDIR` va al disco.
+- Las imágenes de Docker no sobreviven a la plantilla.
+- La caché de verdes de Linux es aparte de la del host.
+- El verde se fusiona si no cambió lo que la red juzga, y no el árbol entero.
+- La creación se reintenta.
+- Las cuatro plantillas small de las corridas se borraron (ahorraban segundos).
+
+**Hallazgo — G65 candidato (keel-nest):** ante SIGTERM el servidor emitido hace el apagado ordenado pero termina por la señal (código 143), no con 0. La causa es `app.enableShutdownHooks()` de Nest, que se reenvía la señal al terminar. `ts-check` solo lo mide fuera de Windows.
+
+**Para retomar:**
+- arreglar G65 con su sabotaje y `nets.js run --nets "keel-nest:ts-check"`;
+- lanzar un grupo `live:<pkg>` entero por primera vez y medir sus tamaños;
+- después, el inc. 2 (matriz de stacks, tokens y triage en `cloud-runs.js`).

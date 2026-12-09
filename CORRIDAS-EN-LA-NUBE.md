@@ -316,5 +316,58 @@ hora. La plantilla sirve más para **fijar** la toolchain (todas las corridas pa
 para acelerar. Los cuatro sandboxes de un lote salen listos en ~70 s desde plantilla, con build
 incluido. Si se borran todas, nada se rompe: `launch` instala la toolchain como antes.
 
-Hoy existen las cuatro en small, el tamaño por defecto. Para otro tamaño:
-`template build --size medium`.
+Se borraron el 2026-12-08 por ese ahorro tan pequeño: `launch` instala la toolchain en cada sandbox.
+Si se quieren recuperar: `template build` (small por defecto; otro tamaño con `--size medium`).
+
+## 11. Redes en sandboxes
+
+Las redes (`typecheck-all`, `db-check`, `broker-check`…) y las suites unitarias también corren en sandboxes, **una red
+por sandbox y en paralelo**, con `scripts/cloud-runs/nets.js`. No gastan tokens: solo cómputo.
+
+```bash
+node scripts/cloud-runs/nets.js list                                  # el catálogo, por grupos
+node scripts/cloud-runs/nets.js run --group typecheck                 # las cuatro redes de tipos a la vez
+node scripts/cloud-runs/nets.js run --group live:go,unit              # grupos: typecheck, unit, live, live:<paquete>
+node scripts/cloud-runs/nets.js run --nets "keel-go:db-check --sabotage=child-order;keel-go:doc-check"
+node scripts/cloud-runs/nets.js status|watch|fetch|merge|remove <lote>
+```
+
+**El catálogo no se escribe a mano.** Lo deduce `lib/net-catalog.js`:
+- de los `package.json`, donde cada script `*-check` es una red en vivo y cada `test` una suite;
+- y de `NETS` de keel-core, las redes de tipos que escriben `docs/redes/estado.json`.
+
+Solo las exclusiones llevan su motivo, por ejemplo las dos de keel-recover que leen `../keel-recover-lab`.
+
+**Qué viaja:**
+- el **árbol de trabajo tal como está**, también lo no commiteado (un arreglo en curso);
+- las **cachés de verdes de Linux**, que viven en `D:/keel-eval/cloud-nets/green-caches/`. La primera vez se siembran con las del host. La de `go-check` lleva `go version`, que incluye el sistema operativo, y la de Windows nunca acierta en Linux. Una red solo comprueba lo que cambió desde su último verde en un sandbox.
+
+**Qué ocurre, paso a paso:**
+1. `run` empaqueta el árbol y las cachés en `<lote>/` y crea hasta `--max-parallel` (6) sandboxes desde la plantilla `full` de su tamaño. Un tamaño sin plantilla instala la toolchain al crearse.
+2. `run-net.sh` hace en cada sandbox `npm ci`, con la caché de npm de la plantilla, y lanza la red con `setsid nohup`.
+3. `watch` (cada 2 min) trae cada red al terminar (`net.log`, `net.exit`, `resources.log`), **borra su sandbox** y lanza la siguiente de la cola.
+4. Al final, un resumen OK/FALLA con minutos y pico de memoria, y `merge`:
+   - escribe en `estado.json` la fila de cada red de tipos ENTERA en verde, pero solo si lo que esa red juzga (`judges`) sigue en el host como se envió;
+   - guarda las cachés de verdes que trajo cada red.
+
+**La plantilla `full`** (`cloud-runs.js template build --tech full`, 43 min, 5,5 GB) lleva:
+- las cuatro toolchains;
+- las cachés de descargas: Gradle, NuGet, módulos de Go y npm.
+
+Las cachés se calientan con una pasada corta de cada red de tipos. Las imágenes de Docker **no sobreviven** a la plantilla (el Docker del sandbox nace vacío), así que cada red descarga las suyas.
+
+**Tamaños**, medidos el 2026-12-08:
+
+| Red | Tamaño | Tiempo | Pico |
+|---|---|---|---|
+| keel-spring `compile-check --subjects` (con caché de verdes) | medium | 3,2 min | 2,0 GB |
+| keel-nest `ts-check` | medium | 10,4 min | 1,6 GB |
+| keel-dotnet `cs-check --fixtures` (828 ensamblados, 21 319 pruebas) | medium | 8,3 min | 5,4 GB |
+| keel-go `go-check --fixtures` (308 variantes, sin caché) | **large** | 14,6 min | 4,7 GB |
+
+Todas van en medium salvo `go-check --fixtures`: con 16 GB comprueba 4 fixtures a la vez en vez de 2. El tamaño de cada red está en `NET_SIZES` de `lib/net-catalog.js`, y `run --size <s>` lo fuerza para todas.
+
+**Trampas medidas:**
+- **En el sandbox `/tmp` es un tmpfs de la mitad de la RAM.** Los proyectos que generan las redes (`tmpDir()` de las pruebas) gastaban memoria y lo llenaban: en medium, una aparente falta de memoria; en large, «No space left on device». `run-net.sh` pone `TMPDIR` en el disco.
+- **La creación desde una plantilla recién guardada puede agotar la espera** («operation wait budget exceeded»). `createSandbox` reintenta.
+- **Linux mide lo que Windows no.** `ts-check` de keel-nest prueba el apagado con SIGTERM solo fuera de Windows, y en el sandbox salió rojo: el servidor termina por la señal y no con 0 (G65 candidato).

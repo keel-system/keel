@@ -5,7 +5,8 @@
 //   node scripts/cloud-runs/cloud-runs.js launch --design <workspace> --service <s> --tech nest,spring,dotnet,go
 //        [--size auto|micro|small|medium|large|xl] [--ttl 6h] [--model <id>] [--stack <keel-stack.json>]
 //        [--setup-only] [--template auto|none] [--dir <carpeta de lotes>] [--verbose]
-//   node scripts/cloud-runs/cloud-runs.js template build  [--tech <t,…>] [--size <s>]   guarda la toolchain como plantilla
+//   node scripts/cloud-runs/cloud-runs.js template build  [--tech <t,…|full>] [--size <s>] [--no-warm]   guarda la toolchain como plantilla
+//        (full: las cuatro toolchains y las cachés calientes, para las redes de nets.js)
 //   node scripts/cloud-runs/cloud-runs.js template list
 //   node scripts/cloud-runs/cloud-runs.js template remove --stale | --all | --tech <t,…> [--size <s>]
 //   node scripts/cloud-runs/cloud-runs.js status <batch>
@@ -17,31 +18,25 @@
 // Un LOTE (batch) es una carpeta (<dir>/<servicio>-<AAAAMMDD-HHMM>/) con batch.json, lo que se sube a
 // los sandboxes y, después de `fetch`, lo que vuelve: <tech>/<servicio>-<tech>/ (el proyecto, con su
 // git) y <tech>/agent.jsonl, resources.log, provision.log.
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import {
+  CLOUD_RUNS_DIR as SCRIPT_DIR, REPO_ROOT, REMOTE_WORKSPACE, PROVISION_SCRIPT, TECHS, TOOLCHAINS, SANDBOX_SIZES,
+  DEFAULT_BATCHES_DIR, TAR, parseArgs, parseKeyValues, parseToolchainVersions, templateName, toolchainVersions, safeName,
+  timestamp, lastLine, sbxCloud, execInSandbox, createSandbox, uploadFiles, downloadPacked, listTemplates,
+  RESOURCE_STATUS_LINES, resolveBatchDir as resolveDir, readJson, writeJson, packWorkingTree,
+} from './lib/sandbox.js';
 
-const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..');
-const REMOTE_WORKSPACE = '/home/agent/workspace';
-const PROVISION_SCRIPT = 'provision-sandbox.sh';
-export const TECHS = ['nest', 'spring', 'dotnet', 'go'];
+export { TECHS, SANDBOX_SIZES, parseArgs, parseKeyValues, parseToolchainVersions, templateName };
 
-// Los tamaños que factura la nube (CPU, memoria). Ver «Dimensionar» en CORRIDAS-EN-LA-NUBE.md.
-export const SANDBOX_SIZES = {
-  micro: { cpus: 1, memory: '2g' },
-  small: { cpus: 2, memory: '4g' },
-  medium: { cpus: 4, memory: '8g' },
-  large: { cpus: 8, memory: '16g' },
-  xl: { cpus: 16, memory: '32g' },
-};
 // `auto`: la corrida pasa casi todo su tiempo esperando al modelo (CPU en reposo), así que el
 // tamaño lo fija el PICO DE MEMORIA (infra + compilación + suite), no la CPU. Medido: 1,5 GB en
 // plena corrida de keel-nest con la infra arriba. small (4 GB) es la mitad de precio que medium; si
 // `status` cuenta muertes por falta de memoria en un generador, ese generador sube a medium.
-export const AUTO_SIZE = { nest: 'small', spring: 'small', dotnet: 'small', go: 'small' };
+// `full` es la plantilla de las redes (nets.js): levantan varios contenedores a la vez.
+export const AUTO_SIZE = { nest: 'small', spring: 'small', dotnet: 'small', go: 'small', full: 'medium' };
 
 // Estados de un sandbox en batch.json.
 const STATE = {
@@ -55,26 +50,10 @@ const STATE = {
   unreachable: 'unreachable',
 };
 
-const DEFAULT_BATCHES_DIR = fs.existsSync('D:/') ? 'D:/keel-eval/cloud-runs' : path.join(os.homedir(), 'keel-eval', 'cloud-runs');
-
 // ---------------------------------------------------------------- funciones puras
 
-export function parseArgs(argv) {
-  const options = { _: [] };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (!arg.startsWith('--')) { options._.push(arg); continue; }
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) options[key] = true;
-    else { options[key] = next; i++; }
-  }
-  return options;
-}
-
 export function sandboxName(service, tech, stamp) {
-  const raw = `keel-${service}-${tech}-${stamp.slice(-4)}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
-  return raw.slice(0, 63).replace(/-+$/, '');
+  return safeName(`keel-${service}-${tech}-${stamp.slice(-4)}`);
 }
 
 export function resolveSize(tech, requested = 'auto') {
@@ -83,110 +62,17 @@ export function resolveSize(tech, requested = 'auto') {
   return { name, ...SANDBOX_SIZES[name] };
 }
 
-export function parseKeyValues(text) {
-  const values = {};
-  for (const line of text.split(/\r?\n/)) {
-    const match = line.match(/^([a-zA-Z_]+)=(.*)$/);
-    if (match) values[match[1]] = match[2].trim();
-  }
-  return values;
-}
-
-// Las versiones de las toolchains, leídas de provision-sandbox.sh (su única fuente).
-export function parseToolchainVersions(scriptText) {
-  const read = (key) => {
-    const match = scriptText.match(new RegExp(`^${key}=(\\S+)`, 'm'));
-    if (!match) throw new Error(`${PROVISION_SCRIPT} no define ${key}`);
-    return match[1];
-  };
-  return { node: read('NODE_VERSION'), java: read('JAVA_MAJOR'), dotnet: read('DOTNET_CHANNEL'), go: read('GO_VERSION') };
-}
-
-// El nombre de la plantilla lleva el tamaño (la plantilla fija CPU y memoria) y las versiones de su
-// toolchain: si una cambia, el nombre cambia y `launch` deja de encontrar la vieja.
-export function templateName(tech, sizeName, versions) {
-  const node = `node${versions.node.replace(/^v/, '')}`;
-  const toolchain = {
-    nest: [node],
-    spring: [`jdk${versions.java}`, node],
-    dotnet: [`net${versions.dotnet}`, node],
-    go: [versions.go, node],
-  }[tech];
-  if (!toolchain) throw new Error(`tech desconocida: ${tech}`);
-  return ['keel-toolchain', tech, sizeName, ...toolchain].join('-').toLowerCase().replace(/[^a-z0-9-]/g, '-');
-}
-
-const toolchainVersions = () => parseToolchainVersions(fs.readFileSync(path.join(SCRIPT_DIR, PROVISION_SCRIPT), 'utf8'));
-
-function parseTechs(value) {
+function parseTechs(value, allowed = TECHS) {
   const techs = String(value ?? TECHS.join(',')).split(',').map((t) => t.trim()).filter(Boolean);
-  for (const tech of techs) if (!TECHS.includes(tech)) throw new Error(`tech desconocida: ${tech} (${TECHS.join(', ')})`);
+  for (const tech of techs) if (!allowed.includes(tech)) throw new Error(`tech desconocida: ${tech} (${allowed.join(', ')})`);
   return techs;
 }
 
-function timestamp(date = new Date()) {
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
-}
-
-// ---------------------------------------------------------------- procesos
-
-function runProcess(command, args, { cwd, quiet = false, prefix = '' } = {}) {
-  return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, windowsHide: true });
-    let output = '';
-    const onData = (chunk) => {
-      const text = chunk.toString();
-      output += text;
-      if (!quiet) for (const line of text.split(/\r?\n/)) if (line.trim()) process.stdout.write(`${prefix}${line}\n`);
-    };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
-    child.on('error', (err) => resolve({ code: 127, output: String(err) }));
-    child.on('close', (code) => resolve({ code, output }));
-  });
-}
-
-const lastLine = (text) => text.trim().split('\n').at(-1);
-
-async function sbxCloud(args, options = {}) {
-  const result = await runProcess('sbx', ['--cloud', ...args], options);
-  if (result.code !== 0 && !options.allowFailure) {
-    throw new Error(`sbx --cloud ${args.slice(0, 2).join(' ')} falló (${result.code}):\n${result.output.trim().split('\n').slice(-5).join('\n')}`);
-  }
-  return result;
-}
-
-const execInSandbox = (name, script, options) => sbxCloud(['exec', name, 'bash', '-lc', script], options);
-
-// Desde una plantilla, la CPU, la memoria, la plataforma y el agente los pone la plantilla: sbx no
-// admite combinar `--template` con ninguno de ellos.
-function createSandbox(name, { size, ttl, onTimeout, template }) {
-  const sizing = template
-    ? ['--template', template]
-    : ['--cpus', String(size.cpus), '--memory', size.memory, '--platform', 'linux/amd64', 'claude'];
-  return sbxCloud(['create', '--name', name, '--ttl', ttl, '--on-timeout', onTimeout, ...sizing], { quiet: true });
-}
-
-async function listTemplates() {
-  const result = await sbxCloud(['template', 'ls', '--quiet'], { quiet: true, allowFailure: true });
-  if (result.code !== 0) return new Set();
-  return new Set(result.output.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith('keel-toolchain-')));
-}
-
-// El tar de Windows (bsdtar) entiende rutas C:\…; el de Git Bash las tomaría por un host remoto.
-const TAR = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : 'tar';
-
 // ---------------------------------------------------------------- lote
 
-function resolveBatchDir(ref, batchesDir = DEFAULT_BATCHES_DIR) {
-  if (!ref) throw new Error('falta el lote (su carpeta o su nombre)');
-  const candidate = fs.existsSync(ref) ? ref : path.join(batchesDir, ref);
-  if (!fs.existsSync(path.join(candidate, 'batch.json'))) throw new Error(`no hay batch.json en ${candidate}`);
-  return path.resolve(candidate);
-}
-const readBatch = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'batch.json'), 'utf8'));
-const writeBatch = (dir, batch) => fs.writeFileSync(path.join(dir, 'batch.json'), JSON.stringify(batch, null, 2) + '\n');
+const resolveBatchDir = (ref, batchesDir = DEFAULT_BATCHES_DIR) => resolveDir(ref, batchesDir, 'batch.json');
+const readBatch = (dir) => readJson(path.join(dir, 'batch.json'));
+const writeBatch = (dir, batch) => writeJson(path.join(dir, 'batch.json'), batch);
 
 function findStackFile(options, designDir, service, tech) {
   const candidates = [
@@ -266,9 +152,7 @@ async function launch(options) {
       [PROVISION_SCRIPT, PROVISION_SCRIPT],
       [`stack-${tech}.json`, 'keel-stack.json'],
     ];
-    for (const [local, remote] of uploads) {
-      await sbxCloud(['cp', local, `${sandbox.name}:${REMOTE_WORKSPACE}/${remote}`], { cwd: batchDir, quiet: true });
-    }
+    await uploadFiles(sandbox.name, batchDir, uploads);
     const flags = [options.model ? `--model ${options.model}` : '', options['setup-only'] ? '--setup-only' : ''].join(' ');
     console.log(`${prefix}preparando (toolchain, generadores, diseño, build)…`);
     await execInSandbox(sandbox.name, `cd ${REMOTE_WORKSPACE} && bash ${PROVISION_SCRIPT} ${tech} ${service} ${flags}`,
@@ -293,9 +177,7 @@ echo "startedAt=$(cat $W/agent.start 2>/dev/null)"
 echo "endedAt=$(cat $W/agent.end 2>/dev/null)"
 echo "exitCode=$(cat $W/agent.exit 2>/dev/null)"
 echo "events=$(wc -l < $W/agent.jsonl 2>/dev/null)"
-echo "peakMemoryMb=$(awk 'm<$2{m=$2}END{print m}' $W/resources.log 2>/dev/null)"
-echo "averageLoad=$(awk '{s+=$3;n++}END{if(n)printf "%.2f",s/n}' $W/resources.log 2>/dev/null)"
-echo "oomKills=$(sudo dmesg 2>/dev/null | grep -ci 'killed process')"
+${RESOURCE_STATUS_LINES}
 echo "scoreTail=$(tail -n 3 $W/design/services/*/build/keel-scenarios/run.log 2>/dev/null | tr '\\n' ' ' | cut -c1-160)"`;
 
 async function querySandbox(sandbox) {
@@ -335,12 +217,8 @@ PROJECT=""; [ -d design/services/${project} ] && PROJECT="-C design/services ${p
 tar --exclude=node_modules --exclude=.gradle --exclude=bin --exclude=obj --exclude=dist \\
     --exclude=build/classes --exclude=build/libs --exclude=build/tmp --exclude=build/kotlin \\
     -czf /tmp/results.tgz $LOGS $PROJECT`;
-  await execInSandbox(sandbox.name, packScript, { quiet: true });
   const target = path.join(batchDir, tech);
-  fs.mkdirSync(target, { recursive: true });
-  await sbxCloud(['cp', `${sandbox.name}:/tmp/results.tgz`, 'results.tgz'], { cwd: target, quiet: true });
-  execFileSync(TAR, ['-xzf', 'results.tgz'], { cwd: target });
-  fs.rmSync(path.join(target, 'results.tgz'));
+  await downloadPacked(sandbox.name, packScript, target);
   console.log(`[${tech}] traído a ${target}`);
 }
 
@@ -396,10 +274,12 @@ async function watch(options) {
 
 // ---------------------------------------------------------------- plantillas
 
-// Una plantilla por generador y tamaño: un sandbox nuevo, solo la toolchain (provision-sandbox.sh
-// --toolchain-only, que limpia credenciales y descargas), `template save` y el sandbox se borra.
+// Una plantilla por toolchain y tamaño: un sandbox nuevo, solo la toolchain (provision-sandbox.sh
+// --toolchain-only, que limpia las descargas), `template save` y el sandbox se borra. La de `full` (las redes de
+// nets.js) además sube el árbol de trabajo y calienta las cachés (npm, Gradle, NuGet, módulos de Go e imágenes de la
+// infra) ejecutando una pasada corta de cada red de tipos: en frío, typecheck-all tarda horas.
 async function buildTemplates(options) {
-  const techs = parseTechs(options.tech);
+  const techs = parseTechs(options.tech, TOOLCHAINS);
   const versions = toolchainVersions();
   const existing = await listTemplates();
   const stamp = timestamp();
@@ -409,15 +289,29 @@ async function buildTemplates(options) {
     const builder = `keel-template-${tech}-${stamp.slice(-4)}`;
     const prefix = `[${tech}] `;
     const startedAt = Date.now();
+    const warm = tech === 'full' && !options['no-warm'];
     console.log(`${prefix}creando ${builder} para ${template}`);
-    await createSandbox(builder, { size, ttl: '2h', onTimeout: 'delete' });
+    await createSandbox(builder, { size, ttl: warm ? '4h' : '2h', onTimeout: 'delete' });
     try {
-      await sbxCloud(['cp', PROVISION_SCRIPT, `${builder}:${REMOTE_WORKSPACE}/${PROVISION_SCRIPT}`], { cwd: SCRIPT_DIR, quiet: true });
-      console.log(`${prefix}instalando la toolchain…`);
-      await execInSandbox(builder, `cd ${REMOTE_WORKSPACE} && bash ${PROVISION_SCRIPT} ${tech} --toolchain-only`, { prefix, quiet: !options.verbose });
+      const uploads = [[PROVISION_SCRIPT, PROVISION_SCRIPT]];
+      let workDir = SCRIPT_DIR;
+      if (warm) {
+        workDir = fs.mkdtempSync(path.join(DEFAULT_BATCHES_DIR, '..', 'template-'));
+        fs.copyFileSync(path.join(SCRIPT_DIR, PROVISION_SCRIPT), path.join(workDir, PROVISION_SCRIPT));
+        packWorkingTree(path.join(workDir, 'keel-system.tgz'));
+        uploads.push(['keel-system.tgz', 'keel-system.tgz']);
+      }
+      try {
+        await uploadFiles(builder, workDir, uploads);
+      } finally {
+        if (warm) fs.rmSync(workDir, { recursive: true, force: true });
+      }
+      console.log(`${prefix}instalando la toolchain${warm ? ' y calentando las cachés (largo)' : ''}…`);
+      await execInSandbox(builder, `cd ${REMOTE_WORKSPACE} && bash ${PROVISION_SCRIPT} ${tech} --toolchain-only${warm ? ' --warm-caches' : ''}`,
+        { prefix, quiet: !options.verbose });
       if (existing.has(template)) await sbxCloud(['template', 'rm', '--force', template], { quiet: true });
       console.log(`${prefix}guardando la plantilla (tarda varios minutos)…`);
-      await sbxCloud(['template', 'save', builder, template, '--description', `Keel: toolchain de keel-${tech}, tamaño ${size.name}`], { quiet: true });
+      await sbxCloud(['template', 'save', builder, template, '--description', `Keel: toolchain ${tech}, tamaño ${size.name}`], { quiet: true });
     } finally {
       await sbxCloud(['rm', '--force', builder], { quiet: true, allowFailure: true });
     }
@@ -428,9 +322,12 @@ async function buildTemplates(options) {
   });
 }
 
+const currentTemplates = (versions) =>
+  new Set(TOOLCHAINS.flatMap((tech) => Object.keys(SANDBOX_SIZES).map((size) => templateName(tech, size, versions))));
+
 async function listTemplatesCommand() {
   const versions = toolchainVersions();
-  const current = new Set(TECHS.flatMap((tech) => Object.keys(SANDBOX_SIZES).map((size) => templateName(tech, size, versions))));
+  const current = currentTemplates(versions);
   const templates = [...await listTemplates()].sort();
   if (!templates.length) return console.log('No hay plantillas de Keel. Créalas con: cloud-runs.js template build');
   for (const template of templates) console.log(`${current.has(template) ? 'vigente ' : 'obsoleta'}  ${template}`);
@@ -440,13 +337,13 @@ async function listTemplatesCommand() {
 // almacenamiento en la nube.
 async function removeTemplates(options) {
   const versions = toolchainVersions();
-  const current = new Set(TECHS.flatMap((tech) => Object.keys(SANDBOX_SIZES).map((size) => templateName(tech, size, versions))));
+  const current = currentTemplates(versions);
   const templates = [...await listTemplates()];
   let targets;
   if (options.all) targets = templates;
   else if (options.stale) targets = templates.filter((template) => !current.has(template));
   else if (options.tech) {
-    const wanted = new Set(parseTechs(options.tech).map((tech) => templateName(tech, resolveSize(tech, options.size ?? 'auto').name, versions)));
+    const wanted = new Set(parseTechs(options.tech, TOOLCHAINS).map((tech) => templateName(tech, resolveSize(tech, options.size ?? 'auto').name, versions)));
     targets = templates.filter((template) => wanted.has(template));
   } else throw new Error('template remove necesita --stale, --all o --tech <t,…> [--size <s>]');
   if (!targets.length) return console.log('Nada que borrar.');
