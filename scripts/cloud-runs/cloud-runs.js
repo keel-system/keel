@@ -306,7 +306,19 @@ async function triageBatch(batchDir) {
 async function fetchCommand(options) {
   const batchDir = resolveBatchDir(options._[1], options.dir);
   const batch = readBatch(batchDir);
-  const keys = options.tech ? [options.tech] : Object.keys(batch.sandboxes).filter((key) => batch.sandboxes[key].state !== STATE.queued);
+  // Sin --tech solo se traen las que siguen encendidas. Leer un sandbox detenido lo vuelve a arrancar (sbx exec), y lo
+  // detenido ya lo trajo watch al terminar: traerlo otra vez solo cuesta cómputo hasta el siguiente stop. Pasó el
+  // 2026-12-09 con tres corridas terminadas de stock-reservation-events. Uno detenido se trae nombrándolo con --tech.
+  const keys = options.tech
+    ? [options.tech]
+    : Object.keys(batch.sandboxes).filter((key) => {
+        const state = batch.sandboxes[key].state;
+        if (state === STATE.stopped || state === STATE.removed) {
+          console.log(`[${key}] ${state}: no se trae (ya lo trajo watch; para traerlo igualmente, --tech ${key})`);
+          return false;
+        }
+        return state !== STATE.queued;
+      });
   for (const key of keys) {
     await fetchResults(batchDir, batch, key).catch((err) => console.log(`[${key}] no se pudo traer: ${err.message}`));
   }

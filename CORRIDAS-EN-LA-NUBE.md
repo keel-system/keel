@@ -157,7 +157,10 @@ node scripts/cloud-runs/cloud-runs.js fetch notifications-20261208-1512 [--tech 
 ```
 
 Empaqueta dentro del sandbox el proyecto y los registros, lo baja con `sbx --cloud cp` y lo extrae en
-`<batch>/<tech>/`:
+`<batch>/<tech>/`. Sin `--tech` solo trae las corridas que siguen encendidas: leer un sandbox detenido lo vuelve a
+arrancar, y lo detenido ya lo trajo `watch`. Para traer uno detenido, se nombra con `--tech`, y después se detiene.
+
+Lo trae:
 
 - `<servicio>-<tech>/`: el proyecto con **su historial de git**: el commit de build y lo que hizo el agente. Sin `node_modules`, `.gradle`, `bin/obj` ni los binarios de build; sí `build/keel-scenarios` y `build/keel-failures`.
 - `agent.jsonl`, `resources.log`, `provision.log` y las marcas de tiempo.
