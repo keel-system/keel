@@ -13,6 +13,7 @@
 // lo que cuelga de capas que keel-dotnet todavía no genera (el almacén de idempotencia, el correo, los clientes
 // salientes) llega con su incremento: el handler de hoy solo inyecta lo que existe.
 
+import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
 import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
 import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
@@ -439,6 +440,9 @@ function renderHandler(model, operation) {
   if (lateTransitionNote(model, operation)) {
     usings.push(deadlinesNamespace(model));
     dependencies.push('TimeProvider', deadlinesClass(model));
+  } else if (clockedCreationNote(model, operation)) {
+    // G89: la operación que hace nacer una entidad cuyo campo es el inicio de un plazo recibe el reloj.
+    dependencies.push('TimeProvider');
   }
   const local = (type) => {
     const name = type.replace(/^I(?=[A-Z])/, '');
@@ -471,6 +475,8 @@ function handlerNotes(model, operation) {
   // Los plazos (DSL 2.26): la nota de la operación que caduca y la de las que salen del estado. Neutrales, las mismas en los cuatro.
   const expiring = deadlineHandlerNote(model, operation);
   if (expiring) notes.push(expiring);
+  const creation = clockedCreationNote(model, operation, { clock: 'timeProvider.GetUtcNow()' });
+  if (creation) notes.push(creation);
   const late = lateTransitionNote(model, operation);
   if (late) notes.push(`${late} En C#: timeProvider.GetUtcNow() y ${deadlinesLocal(model)}.`);
   // La guarda del agregado y sus derivados (DSL 2.31): neutrales, las mismas en los cuatro.

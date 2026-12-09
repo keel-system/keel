@@ -118,6 +118,25 @@ export function clockedSinceNote(entity, name = (field) => field.name) {
   );
 }
 
+/**
+ * G89 (segundo control de la sonda stock-reservation): la operación que hace NACER una entidad con un campo `clockedSince`
+ * (G88) necesita el reloj inyectable para dárselo a la factory, y build solo lo inyectaba a las que salen de un estado con
+ * plazo. spring, nest y dotnet lo añadían a mano; con la hora del sistema, ninguna puerta lo cazaba. Una operación de
+ * escritura SIN transiciones sobre esa entidad es la que la crea (la que la mueve declara su transición). La nota, la
+ * misma en los cuatro, con `clock` el nombre del reloj en el lenguaje del generador; null si no aplica.
+ */
+export function clockedCreationNote(model, operation, { clock = 'el reloj inyectable' } = {}) {
+  if ((operation.kind ?? 'command') !== 'command' || (operation.transitions ?? []).length > 0 || !operation.targetEntity) return null;
+  const entity = (model.entities ?? []).find((candidate) => candidate.name === operation.targetEntity);
+  const fields = (entity?.fields ?? []).filter((field) => field.clockedSince);
+  if (fields.length === 0) return null;
+  return (
+    `Reloj al nacer: ${fields.map((field) => field.name).join(', ')} de ${entity.name} es el inicio de un plazo. Si esta operación ` +
+    `hace nacer ${entity.name}, pásale a la factory la hora de ${clock} (now), nunca la del sistema: es la misma con la que ` +
+    'el rechazo tardío mide el plazo.'
+  );
+}
+
 // ─── El reloj inyectable ─────────────────────────────────────────────────────
 //
 // El inventario del incremento 0 lo midió: ninguno de los cuatro tenía reloj en el dominio ni en los handlers (todo es la

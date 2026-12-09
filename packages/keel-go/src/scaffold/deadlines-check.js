@@ -14,6 +14,7 @@
 // ErrNotImplemented) y lo cierra el agente. Caza la falta, no juzga el sitio. Y borra comentarios antes de mirar: las
 // notas que build deja en los stubs nombran lo que falta, y sin eso el gate saldría verde por su propia prosa.
 
+import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { lateTransitionNote, modelDeadlines } from '@keel-system/keel-core/gen/deadlines';
 import { constantOf } from './enums.js';
 import { goFileName, layout } from './render.js';
@@ -46,7 +47,7 @@ export function deadlineChecks(model) {
   }
   // Quien saca la entidad de un estado con plazo hacia otro destino le da al dominio la hora del reloj inyectable.
   for (const operation of operations(model)) {
-    if (lateTransitionNote(model, operation)) rows.push({ kind: 'clock', args: [operation.name, `${application.dir}/${goFileName(handlerType(operation))}.go`] });
+    if (lateTransitionNote(model, operation) || clockedCreationNote(model, operation)) rows.push({ kind: 'clock', args: [operation.name, `${application.dir}/${goFileName(handlerType(operation))}.go`] });
   }
   return rows;
 }

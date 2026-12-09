@@ -5,6 +5,7 @@
 // donde el agente implementa la lógica. Los handlers dependen del PUERTO de
 // dominio (domain/repository) y del mapper de aplicación, nunca del JPA.
 
+import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
 import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
 import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
@@ -578,6 +579,12 @@ function renderHandler(model, service, operation) {
     }
     inject(deadlinesClass(model), 'domain.deadline');
   }
+  // G89: la operación que hace nacer una entidad cuyo campo es el inicio de un plazo recibe el reloj (solo el reloj).
+  if (clockedCreationNote(model, operation) && !injected.has('Clock')) {
+    injected.add('Clock');
+    imports.add('java.time.Clock');
+    dependencies.push({ type: 'Clock', name: 'clock' });
+  }
   // La caché de lectura, por el mismo criterio: el diseño la atribuye a esta operación, así que recibe el
   // puerto delante. Sin él, el camino de menor resistencia era escribir otro con otro nombre (las dos
   // corridas de keel-spring: GetAssetCache y ResponseCache).
@@ -632,6 +639,8 @@ function renderHandler(model, service, operation) {
   // Los plazos (DSL 2.26): la nota de la operación que caduca y la de las que salen del estado. Neutrales, las mismas en los cuatro.
   const expiring = deadlineHandlerNote(model, operation);
   if (expiring) notes.push(expiring);
+  const creation = clockedCreationNote(model, operation, { clock: 'clock.instant()' });
+  if (creation) notes.push(creation);
   const late = lateTransitionNote(model, operation);
   if (late) notes.push(`${late} En Java: clock.instant() y ${decap(deadlinesClass(model))}.`);
   // La guarda del agregado y sus derivados (DSL 2.31): neutrales, las mismas en los cuatro.

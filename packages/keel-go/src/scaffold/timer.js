@@ -28,6 +28,7 @@
 // bucle. El modo POR RÉPLICA no se emite: su único usuario es el relay (inc. 9), y un modo sin sujeto no lo ejecuta ninguna
 // red.
 
+import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { towardsClocked as towards } from '@keel-system/keel-core/gen/deadlines';
 import {
   CLOCK_PORT,
@@ -2804,6 +2805,8 @@ export function deadlineNotes(model, operation) {
   const notes = [];
   const expiring = deadlineHandlerNote(model, operation);
   if (expiring) notes.push(expiring);
+  const creation = clockedCreationNote(model, operation, { clock: 'h.clock()' });
+  if (creation) notes.push(creation);
   const late = lateTransitionNote(model, operation);
   if (late) notes.push(`${late} En Go: h.${CLOCK.param}() y h.${DEADLINES.param}, que el método semántico pasa a transitionAt.`);
   return notes;

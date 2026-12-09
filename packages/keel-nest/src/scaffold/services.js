@@ -15,6 +15,7 @@
 // idempotencia, el correo, los clientes salientes) llega con su incremento: el handler de hoy solo
 // inyecta lo que existe.
 
+import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
 import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
 import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
@@ -416,8 +417,9 @@ function renderHandler(model, operation) {
   // Los plazos de negocio (DSL 2.26): quien saca la entidad de un estado con plazo hacia otro destino le da al dominio la
   // hora del reloj inyectable y la duración vigente de los plazos, con los que el método de transición hace el rechazo
   // tardío. Sin inyectarlos, el camino de menor resistencia es new Date(), que no deja probar el segundo exacto.
-  if (lateTransitionNote(model, operation)) {
-    for (const dep of clockDependencies(model)) {
+  // G89: la operación que hace nacer una entidad cuyo campo es el inicio de un plazo recibe el reloj.
+  if (lateTransitionNote(model, operation) || clockedCreationNote(model, operation)) {
+    for (const dep of clockDependencies(model).filter((candidate) => lateTransitionNote(model, operation) || /clock/i.test(candidate.name))) {
       if (dependencies.some((candidate) => candidate.type === dep.type)) continue;
       imports.push(dep.import);
       dependencies.push({ type: dep.type, name: dep.name });
@@ -519,6 +521,8 @@ function handlerNotes(model, operation) {
   // Los plazos (DSL 2.26): la nota de la operación que caduca y la de las que salen del estado. Neutrales, las mismas en los cuatro.
   const expiring = deadlineHandlerNote(model, operation);
   if (expiring) notes.push(expiring);
+  const creation = clockedCreationNote(model, operation, { clock: 'this.clock.now()' });
+  if (creation) notes.push(creation);
   const late = lateTransitionNote(model, operation);
   if (late) notes.push(`${late} ${lateTransitionHint(model)}`);
   // La guarda del agregado y sus derivados (DSL 2.31): neutrales, las mismas en los cuatro.
