@@ -80,6 +80,7 @@ Por cada G, en este orden: [references/fix-loop.md](references/fix-loop.md). En 
   ```bash
   node scripts/cloud-runs/nets.js run --nets "keel-nest:test;keel-nest:ts-check;keel-nest:ts-check --sabotage=<id>"
   node scripts/cloud-runs/nets.js run --group typecheck        # tocar un emisor exige la red de tipos de su generador
+  node scripts/cloud-runs/nets.js run --group unit --replace   # si cambiaste el árbol con una tanda en marcha: para la vieja y lanza esta
   ```
 
 - Las redes en sandbox corren en Linux: miden lo que Windows se salta (el SIGTERM de G65). `npm test` en Windows sigue siendo la referencia para lo que depende del sistema; el grupo `unit` en Linux es un adelanto.

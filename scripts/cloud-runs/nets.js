@@ -5,7 +5,9 @@
 //
 //   node scripts/cloud-runs/nets.js list [--group <g,…>]
 //   node scripts/cloud-runs/nets.js run --group typecheck,unit,live,live:<pkg> | --nets "<paquete>:<script> [args];…"
-//        [--size <tamaño para todas>] [--max-parallel 6] [--ttl 4h] [--detach] [--dir <carpeta de lotes>] [--verbose]
+//        [--size <tamaño para todas>] [--max-parallel 6] [--ttl 4h] [--detach] [--dir <carpeta de lotes>] [--verbose] [--replace]
+//        Se niega si ya hay otra tanda en marcha (sandboxes keel-net-* vivos): dos a la vez pagan el doble y la vieja ya no
+//        mide el árbol de ahora. --replace para la anterior (su proceso de watch y sus sandboxes) y lanza la nueva.
 //   node scripts/cloud-runs/nets.js status <batch>
 //   node scripts/cloud-runs/nets.js watch  <batch> [--every <min>]   trae cada red al terminar, BORRA su sandbox y lanza las encoladas
 //   node scripts/cloud-runs/nets.js fetch  <batch> [--net <slug>]
@@ -72,6 +74,60 @@ const FINAL = new Set([STATE.passed, STATE.failed, STATE.setupFailed, STATE.unre
 // ---------------------------------------------------------------- funciones puras
 
 export const netSandboxName = (slug, stamp) => stampedName('keel-net', slug, stamp);
+
+const WATCH_PID = 'watch.pid';
+
+/**
+ * Las tandas de redes vivas en la nube, a partir de la salida de `sbx --cloud ls`: sufijo HHMM del lote → nombres de sus
+ * sandboxes. Un sandbox de red se llama `keel-net-<red>-<HHMM>` (`netSandboxName`); el que nace sin plantilla lleva
+ * delante el prefijo del agente (`claude/keel-net-…`). Puro: lo prueba cloud-runs.test.js.
+ */
+export function liveNetBatches(lsOutput) {
+  const batches = new Map();
+  for (const line of String(lsOutput).split('\n').slice(1)) {
+    const name = line.trim().split(/\s+/)[0] ?? '';
+    const match = /^(?:[a-z]+\/)?keel-net-.+-(\d{4})$/.exec(name);
+    if (!match) continue;
+    if (!batches.has(match[1])) batches.set(match[1], []);
+    batches.get(match[1]).push(name);
+  }
+  return batches;
+}
+
+/**
+ * Antes de lanzar: si hay otra tanda viva, se niega (2026-12-09: se lanzó una segunda tanda sin parar la primera, que ya
+ * no medía el árbol de ahora, y las dos corrían a la vez). Con --replace, para el watch de la anterior y borra sus sandboxes.
+ */
+async function guardSingleBatch(batchesDir, options) {
+  const live = liveNetBatches((await sbxCloud(['ls'], { quiet: true, allowFailure: true })).output);
+  if (live.size === 0) return;
+  const dirs = fs.existsSync(batchesDir) ? fs.readdirSync(batchesDir) : [];
+  const describe = [...live].map(([hhmm, names]) => {
+    const dir = dirs.filter((name) => name.endsWith(`-${hhmm}`)).sort().at(-1);
+    return { hhmm, names, dir: dir ? path.join(batchesDir, dir) : null };
+  });
+  if (!options.replace) {
+    const list = describe.map(({ hhmm, names, dir }) => `  ${dir ? path.basename(dir) : `…-${hhmm}`}: ${names.length} sandbox(es)`).join('\n');
+    throw new Error(`ya hay una tanda de redes en marcha:\n${list}\nEspera a que termine, o relanza con --replace para pararla y borrar sus sandboxes.`);
+  }
+  for (const { names, dir } of describe) {
+    const pidFile = dir ? path.join(dir, WATCH_PID) : null;
+    if (pidFile && fs.existsSync(pidFile)) {
+      const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      try {
+        process.kill(pid);
+        console.log(`--replace: parado el watch de ${path.basename(dir)} (pid ${pid})`);
+      } catch {
+        // Ya había terminado.
+      }
+      fs.rmSync(pidFile, { force: true });
+    }
+    for (const name of names) {
+      await sbxCloud(['rm', '-f', name], { quiet: true, allowFailure: true });
+      console.log(`--replace: borrado ${name}`);
+    }
+  }
+}
 
 const splitList = (value, separator) => (typeof value === 'string' ? value.split(separator).map((item) => item.trim()).filter(Boolean) : null);
 
@@ -151,6 +207,7 @@ async function run(options) {
   const versions = toolchainVersions();
   const templates = await listTemplates();
   const batchesDir = options.dir ?? DEFAULT_NET_BATCHES_DIR;
+  await guardSingleBatch(batchesDir, options);
   const stamp = timestamp();
   const batchDir = createBatchDir(batchesDir, stamp);
   console.log(`lote: ${batchDir}`);
@@ -262,6 +319,10 @@ const removeSandbox = (entry) => sbxCloud(['rm', '--force', entry.sandbox], { qu
 // almacenamiento), y las encoladas ocupan los huecos.
 async function watchBatch(batchDir, options) {
   const intervalMs = Number(options.every ?? 2) * 60_000;
+  // Quién vigila el lote: lo que para `run --replace` de la tanda siguiente.
+  const pidFile = path.join(batchDir, WATCH_PID);
+  fs.writeFileSync(pidFile, String(process.pid));
+  process.on('exit', () => fs.rmSync(pidFile, { force: true }));
   for (;;) {
     const batch = readBatch(batchDir);
     const entries = Object.entries(batch.nets);

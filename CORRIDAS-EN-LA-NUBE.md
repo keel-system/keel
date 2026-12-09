@@ -332,8 +332,11 @@ node scripts/cloud-runs/nets.js list                                  # el catá
 node scripts/cloud-runs/nets.js run --group typecheck                 # las cuatro redes de tipos a la vez
 node scripts/cloud-runs/nets.js run --group live:go,unit              # grupos: typecheck, unit, live, live:<paquete>
 node scripts/cloud-runs/nets.js run --nets "keel-go:db-check --sabotage=child-order;keel-go:doc-check"
+node scripts/cloud-runs/nets.js run --group unit --replace           # para la tanda viva (su watch y sus sandboxes) y lanza esta
 node scripts/cloud-runs/nets.js status|watch|fetch|merge|remove <lote>
 ```
+
+**Una sola tanda de redes a la vez.** `run` mira antes los sandboxes `keel-net-*` vivos y se niega si hay otra tanda en marcha: dos a la vez pagan el doble de cómputo, y la vieja ya no mide el árbol de trabajo de ahora (pasó el 2026-12-09). Con `--replace` para el `watch` de la anterior (su pid está en `<lote>/watch.pid`) y borra sus sandboxes antes de lanzar.
 
 **El catálogo no se escribe a mano.** Lo deduce `lib/net-catalog.js`:
 - de los `package.json`, donde cada script `*-check` es una red en vivo y cada `test` una suite;

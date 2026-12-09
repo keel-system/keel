@@ -8,7 +8,7 @@ import { NETS } from '../../../packages/keel-core/scripts/lib/net-status.js';
 import { sandboxName, resolveSize, AUTO_SIZE } from '../cloud-runs.js';
 import { templateName, parseToolchainVersions, mapWithLimit, safeName, parseArgs } from '../lib/sandbox.js';
 import { catalog, selectNets, netSlug, EXCLUDED } from '../lib/net-catalog.js';
-import { greenRows, minutesBetween, netSandboxName, STATE } from '../nets.js';
+import { greenRows, liveNetBatches, minutesBetween, netSandboxName, STATE } from '../nets.js';
 
 const VERSIONS = { node: 'v24.23.0', java: '25', dotnet: '10.0', go: 'go1.27.4' };
 
@@ -214,4 +214,23 @@ test('sin --model, el lote y el sandbox usan claude-sonnet-5-5', () => {
   const provision = fs.readFileSync(new URL('../provision-sandbox.sh', import.meta.url), 'utf8');
   assert.match(provision, /^MODEL="claude-sonnet-5-5"$/m);
   assert.match(provision, /^MODEL_ARGS=\(--model "\$MODEL"\)$/m);
+});
+
+// Una sola tanda de redes a la vez (2026-12-09): run reconoce las vivas por los nombres de sus sandboxes.
+test('liveNetBatches agrupa los sandboxes de red por lote, también los que llevan el prefijo del agente', () => {
+  const ls = [
+    'SANDBOX                                       AGENT    ID     STATUS',
+    'keel-net-recover-test-1652                             sbx_1  ● running',
+    'keel-net-nest-ts-check-1652                            sbx_2  ● running',
+    'claude/keel-net-go-go-check-fixtures-1652     claude   sbx_3  ● running',
+    'keel-net-spring-test-1655                              sbx_4  ● running',
+    'keel-stock-reservation-go-rabbitmq-1617                sbx_5  ● stopped'
+  ].join('\n');
+  const live = liveNetBatches(ls);
+  assert.deepEqual([...live.keys()].sort(), ['1652', '1655']);
+  assert.equal(live.get('1652').length, 3);
+  assert.ok(live.get('1652').includes('claude/keel-net-go-go-check-fixtures-1652'));
+  assert.equal(liveNetBatches('SANDBOX AGENT ID STATUS\n').size, 0, 'sin sandboxes de red, ninguna tanda');
+  // El nombre que pone netSandboxName se reconoce.
+  assert.ok(liveNetBatches(`H\n${netSandboxName('keel-go:go-check --fixtures', '20261209-1655')}  x  y`).has('1655'));
 });
