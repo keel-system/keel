@@ -91,7 +91,7 @@ node scripts/cloud-runs/cloud-runs.js launch --design ../keel-registry --service
 | `--size` | `auto`, `micro`, `small`, `medium`, `large`, `xl` (ver § 7) | `auto` (small) |
 | `--template` | `auto`: parte de la plantilla de la toolchain si existe (§ 10); `none`: instala siempre | `auto` |
 | `--ttl` | vida máxima del sandbox antes de detenerse solo (máximo 24 h) | `6h` |
-| `--model` | modelo del agente (`--model` de Claude Code) | el de la suscripción (en la prueba, `claude-sonnet-5-5`) |
+| `--model` | modelo del agente (`--model` de Claude Code; los subagentes lo heredan) | `claude-sonnet-5-5`: nunca el de la cuenta, que puede ser Opus |
 | `--stack` | un `keel-stack.json` para todos | el de `<design>/services/<servicio>-<tech>/keel-stack.json` |
 | `--setup-only` | monta y genera, pero no lanza el agente (para probar sin gastar la suscripción) | — |
 | `--dir` | carpeta donde se guardan los lotes | `D:/keel-eval/cloud-runs` |

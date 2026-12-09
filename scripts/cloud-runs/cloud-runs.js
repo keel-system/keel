@@ -4,7 +4,7 @@
 //
 //   node scripts/cloud-runs/cloud-runs.js launch --design <workspace> --service <s> --tech nest,spring,dotnet,go
 //        [--matrix <matrix.yaml>] [--max-parallel 4] [--size auto|micro|small|medium|large|xl] [--ttl 6h]
-//        [--model <id>] [--stack <keel-stack.json>] [--setup-only] [--template auto|none] [--dir <carpeta>] [--verbose]
+//        [--model <id>, default claude-sonnet-5-5] [--stack <keel-stack.json>] [--setup-only] [--template auto|none] [--dir <carpeta>] [--verbose]
 //        --matrix: el mismo diseño con varios stacks (runs: [{ tech, variant, stack }]), una corrida por entrada
 //   node scripts/cloud-runs/cloud-runs.js template build  [--tech <t,…|full>] [--size <s>] [--no-warm]   guarda la toolchain como plantilla
 //        (full: las cuatro toolchains y las cachés calientes, para las redes de nets.js)
@@ -46,6 +46,7 @@ export { TECHS, SANDBOX_SIZES, parseArgs, parseKeyValues, parseToolchainVersions
 export const AUTO_SIZE = { nest: 'small', spring: 'small', dotnet: 'small', go: 'small', full: 'medium' };
 
 // Estados de un sandbox en batch.json.
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const STATE = {
   queued: 'queued', // espera hueco (--max-parallel)
   creating: 'creating',
@@ -171,7 +172,9 @@ async function launch(options) {
     commit,
     createdAt: new Date().toISOString(),
     ttl: options.ttl ?? '6h',
-    model: options.model ?? null,
+    // Sonnet 5.5 por defecto (decisión del usuario, 2026-12-09): sin --model, el sandbox usaría el modelo por defecto de la
+    // cuenta, que puede ser Opus. Los subagentes del pipeline heredan este (`model: inherit` en su frontmatter).
+    model: options.model ?? DEFAULT_MODEL,
     setupOnly: Boolean(options['setup-only']),
     // Las corridas comparten la cuota de la suscripción: 4 a la vez por defecto (decisión del usuario, 2026-12-08).
     maxParallel: Number(options['max-parallel'] ?? 4),
@@ -216,7 +219,7 @@ async function launchRun(batchDir, batch, key, options = {}) {
       [PROVISION_SCRIPT, PROVISION_SCRIPT],
       [`stack-${key}.json`, 'keel-stack.json'],
     ]);
-    const flags = [batch.model ? `--model ${batch.model}` : '', batch.setupOnly ? '--setup-only' : ''].join(' ');
+    const flags = [`--model ${batch.model ?? DEFAULT_MODEL}`, batch.setupOnly ? '--setup-only' : ''].join(' ');
     console.log(`${prefix}preparando (toolchain, generadores, diseño, build)…`);
     await execInSandbox(sandbox.name, `cd ${REMOTE_WORKSPACE} && bash ${PROVISION_SCRIPT} ${tech} ${batch.service} ${flags}`,
       { prefix, quiet: !options.verbose });
