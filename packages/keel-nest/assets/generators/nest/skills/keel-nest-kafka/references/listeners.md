@@ -91,6 +91,11 @@ una compensación que no ocurre. Y con el orden `tryRecord` el mensaje ya está 
 broker lo salvaría. El comentario del mensaje anota la carrera cuando build la ve; que no la anote no significa que no
 exista.
 
+El conflicto de versión se vuelve a despachar **también sin carrera**: una suscripción con el orden `tryRecord` (la
+operación no tiene guarda en el dominio) cuya operación escribe una raíz con bloqueo optimista que escriben otras. Su
+mensaje ya está marcado antes de despachar, así que el conflicto, que no es un fallo del handler, lo perdería sin
+error. El comentario del mensaje lo dice cuando se da.
+
 ## La correlación
 
 Todo el trabajo del mensaje dentro de `runInbound(envelope.metadata, ...)` (`infrastructure/messaging/inbound-context.ts`): los

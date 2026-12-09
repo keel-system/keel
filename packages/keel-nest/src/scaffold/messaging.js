@@ -45,6 +45,8 @@ import { OUTBOX_RELAY } from '@keel-system/keel-core/gen/messaging-stores';
 import { TIMER_SWITCH } from '@keel-system/keel-core/gen/timer-store';
 import { usesMessaging, usesBridge, usesProcessedEvents, usesRabbitMq, usesKafka, usesSnsSqs } from '@keel-system/keel-core/gen/features';
 import { raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
+import { claimedConflictLine, triggerWritesVersionedRoot } from '@keel-system/keel-core/gen/race-notes';
+import { repositoryOf as triggerRootOf } from '@keel-system/keel-core/gen/features';
 export { usesMessaging, usesBridge, usesProcessedEvents, usesRabbitMq, usesKafka, usesSnsSqs };
 
 const MESSAGING_DIR = 'infrastructure/messaging';
@@ -701,6 +703,8 @@ function contractDoc(model, sub) {
         ? `Orden: IdempotencyGuard.alreadyProcessed(...) antes de despachar y record(...) DESPUÉS de que el handler termine bien: ${guardReason}, y lo que no puede perderse es el mensaje — registrar ANTES haría que un fallo terminal se viera como «ya procesado» y su reintento no llegara nunca al descarte.`
         : 'Orden: IdempotencyGuard.tryRecord(...) antes de despachar — la operación no declara ninguna guarda de dominio que frene la repetición, así que la ventana se cierra reclamando antes. Un fallo del handler deja el mensaje marcado y perdido; si eso no es tolerable, lo que falta es la guarda de dominio en el diseño.'
     );
+    // G73: bajo tryRecord, el conflicto de versión pierde el mensaje marcado: se vuelve a despachar (keel-core/gen/race-notes.js).
+    if (!sub.triggerHasDomainGuard && triggerWritesVersionedRoot(model, sub, triggerRootOf)) lines.push(claimedConflictLine({ conflict: 'OptimisticLockConflict o WriteConflictExhausted' }));
     // Con storedIn (DSL 2.24) la clave del mensaje no es el campo de la clave natural: se dice cuál
     // es, o el agente busca por uno que la entidad no tiene. La frase es neutral y común a los cuatro.
     const storedIn = storedInNote(sub.triggerNaturalKeyGuard);

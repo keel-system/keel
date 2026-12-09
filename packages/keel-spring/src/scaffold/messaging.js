@@ -31,6 +31,8 @@ import { storedInNote } from '@keel-system/keel-core/gen/natural-key-guard';
 import { credentialFinderName } from './repositories.js';
 import { entryGateValue } from './services.js';
 import { raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
+import { claimedConflictLine, triggerWritesVersionedRoot } from '@keel-system/keel-core/gen/race-notes';
+import { repositoryOf as triggerRootOf } from '@keel-system/keel-core/gen/features';
 
 const MESSAGING_PKG = 'infrastructure.messaging';
 const INTEGRATION_PKG = 'infrastructure.messaging.events';
@@ -577,6 +579,8 @@ function contractJavadoc(sub, model) {
         ? `Orden: IdempotencyGuard.alreadyProcessed(...) antes de despachar y record(...) DESPUÉS de que el handler termine bien. ${guardReason} y lo que no puede perderse es el mensaje: registrar ANTES haría que un fallo terminal se viera como «ya procesado» y su reintento no llegara nunca al descarte.`
         : `Orden: IdempotencyGuard.tryRecord(...) antes de despachar — la operación no declara ninguna guarda de dominio (ni transiciones, ni una clave de idempotencia sobre la clave natural) que frene la repetición, así que la ventana se cierra reclamando antes. Ojo: un fallo del handler deja el mensaje marcado y perdido; si eso no es tolerable, lo que falta es la guarda de dominio en el diseño.`
     );
+    // G73: bajo tryRecord, el conflicto de versión pierde el mensaje marcado: se vuelve a despachar (keel-core/gen/race-notes.js).
+    if (!sub.triggerHasDomainGuard && triggerWritesVersionedRoot(model, sub, triggerRootOf)) lines.push(claimedConflictLine({ conflict: 'OptimisticLockingFailureException, la base de org.springframework.dao' }));
     // Con storedIn (DSL 2.24) la clave del mensaje no es el campo de la clave natural: se dice cuál
     // es, o el agente busca por uno que la entidad no tiene. La frase es neutral y común a los cuatro.
     const storedIn = storedInNote(sub.triggerNaturalKeyGuard);

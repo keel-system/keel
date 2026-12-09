@@ -41,6 +41,8 @@ import { componentChecks } from './endpoints.js';
 import { VALIDATION, patternsBlock } from './rest-support.js';
 import { entryGateField, messageType, operations, useCaseField } from './services.js';
 import { raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
+import { claimedConflictLine, triggerWritesVersionedRoot } from '@keel-system/keel-core/gen/race-notes';
+import { repositoryOf as triggerRootOf } from '@keel-system/keel-core/gen/features';
 
 const PROFILES = ['local', 'develop', 'production', 'test'];
 const PRESENCE = new Set(['notNull', 'notBlank', 'notEmpty']);
@@ -1137,6 +1139,8 @@ function contractDoc(model, sub) {
         ? `Orden: IdempotencyGuard.AlreadyProcessed antes de despachar y Record DESPUÉS de que el handler termine bien: ${guardReason}, y lo que no puede perderse es el mensaje —registrar ANTES haría que un fallo terminal se viera como «ya procesado» y su reintento no llegara nunca al descarte—.`
         : 'Orden: IdempotencyGuard.TryRecord antes de despachar —la operación no declara ninguna guarda de dominio que frene la repetición, así que la ventana se cierra reclamando antes—. Un fallo del handler deja el mensaje marcado y perdido; si eso no es tolerable, lo que falta es la guarda de dominio en el diseño.'
     );
+    // G73: bajo tryRecord, el conflicto de versión pierde el mensaje marcado: se vuelve a despachar (keel-core/gen/race-notes.js).
+    if (!sub.triggerHasDomainGuard && triggerWritesVersionedRoot(model, sub, triggerRootOf)) lines.push(claimedConflictLine({ conflict: 'domain.ErrConcurrentModification, o el error de concurrencia que declare el diseño' }));
     // Con storedIn (DSL 2.24) la clave del mensaje no es el campo de la clave natural: se dice cuál
     // es, o el agente busca por uno que la entidad no tiene. La frase es neutral y común a los cuatro.
     const storedIn = storedInNote(sub.triggerNaturalKeyGuard);

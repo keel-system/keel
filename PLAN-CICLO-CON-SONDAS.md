@@ -475,7 +475,7 @@ con `--setup-only` (los cuatro `build` limpios).
 - **G72:** no hay `design-gaps.yaml`. La regla nueva no se ejerce con el diseño ya en `false`; la miden la puerta, su mutación y la prueba de keel-core.
 - Los cuatro clasificadores coinciden en un residuo de G70: G73.
 
-**G73 (PENDIENTE, keel-core y los cuatro; `tryrecord-version-conflict-lost`):** el conflicto de versión de una suscripción `tryRecord` pierde el mensaje.
+**G73 (hecho, 2026-12-09, keel-core y los cuatro; `tryrecord-version-conflict-lost`):** el conflicto de versión de una suscripción `tryRecord` pierde el mensaje.
 - `noteStockCount` no transiciona: su suscripción marca el mensaje con `tryRecord` y despacha.
 - Un conflicto de versión con un StockReserved o un StockRejected simultáneo sobre la misma reserva pierde el recuento sin error. Va al descarte (dotnet) o se marca y se pierde (nest), y ni la reentrega lo salva.
 - La nota de redespacho de G70 solo sale con `triggerRaces`, que exige transiciones.
@@ -489,6 +489,8 @@ con `--setup-only` (los cuatro `build` limpios).
 - El TODO de la factory de la entidad pide aplicar los invariantes, cosa que desde DSL 2.31 hace el save.
 - El healthcheck de LocalStack sale `unhealthy` en nest-snssqs aunque `validate-infra.sh` pasa.
 
+- **Hecho:** `triggerWritesVersionedRoot` y `claimedConflictLine` en `race-notes.js`, tras la nota del orden `tryRecord` de los cuatro emisores. Sale en StockCountAdjusted y no en las suscripciones con guarda de dominio. Las 12 secciones de la carrera de las skills lo explican. Paridad en `race-note-parity.test.js` (12/12, falsada quitando la línea en go); suites y redes de tipos en verde (`20261209-0923`).
+
 **Para retomar:**
-1. G73 y su control (la misma matriz).
+1. Control de G73 con la misma matriz de stock-reservation-events (StockCountAdjusted redespacha el conflicto de versión).
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).

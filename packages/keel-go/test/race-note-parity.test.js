@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
-import { RACE_NOTE_MARKERS } from '@keel-system/keel-core/gen/race-notes';
+import { CLAIMED_CONFLICT_MARKERS, RACE_NOTE_MARKERS } from '@keel-system/keel-core/gen/race-notes';
 import { planService as planGo } from '../src/scaffold/index.js';
 import { planService as planDotnet } from '../../keel-dotnet/src/scaffold/index.js';
 import { planService as planNest } from '../../keel-nest/src/scaffold/index.js';
@@ -36,4 +36,19 @@ for (const [generator, spec] of Object.entries(GENERATORS)) {
       assert.doesNotMatch(flat, /las dos son esta carrera|DOS formas/, `${generator}: queda la nota vieja`);
     });
   }
+}
+
+// G73 (control de stock-reservation-events, 2026-12-09): StockCountAdjusted dispara noteStockCount, que no transiciona
+// (orden tryRecord) y escribe la misma raíz versionada que las otras dos. Su conflicto de versión perdía el mensaje ya
+// marcado: la nota dice que se vuelve a despachar. Las suscripciones con guarda de dominio no la llevan.
+for (const [generator, spec] of Object.entries(GENERATORS)) {
+  test(`${generator}: bajo tryRecord sobre una raíz versionada, la nota manda volver a despachar el conflicto de versión`, () => {
+    const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'stock-reservation-events'));
+    const plan = spec.plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker: 'kafka' } });
+    const flat = (pattern) => String(plan.files.find((file) => pattern.test(file.path))?.content).replace(/\n\s*(\/\/\/?|\*)\s*/g, ' ');
+    const counted = flat(/stock[-_]?count[-_]?adjusted[-_]?message\.(ts|cs|go|java)$/i);
+    for (const marker of CLAIMED_CONFLICT_MARKERS) assert.ok(counted.includes(marker), `${generator}: falta «${marker}» en StockCountAdjusted`);
+    assert.ok(counted.includes(spec.conflict), `${generator}: no nombra ${spec.conflict}`);
+    assert.ok(!flat(/stock[-_]?reserved[-_]?message\.(ts|cs|go|java)$/i).includes('no es un fallo del handler'), `${generator}: StockReserved tiene guarda de dominio`);
+  });
 }
