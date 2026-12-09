@@ -147,11 +147,21 @@ test('los tokens salen del result de stream-json; sin él, de los mensajes sin r
   assert.equal(partial.complete, false);
   assert.equal(partial.outputTokens, 12);
   assert.equal(partial.cacheReadTokens, 200);
-  const result = JSON.stringify({ type: 'result', is_error: false, num_turns: 42, duration_ms: 1_800_000, total_cost_usd: 3.5,
-    result: 'hecho', usage: { input_tokens: 1000, output_tokens: 2000, cache_read_input_tokens: 50000, cache_creation_input_tokens: 300 }, modelUsage: { 'claude-sonnet-5-5': {} } });
-  const done = agentUsage([assistant('a', 5), result].join('\n'));
+  // Sin modelUsage, la suma de los `usage` de los result.
+  const bare = JSON.stringify({ type: 'result', is_error: false, num_turns: 42, duration_ms: 1_800_000,
+    result: 'hecho', usage: { input_tokens: 1000, output_tokens: 2000, cache_read_input_tokens: 50000, cache_creation_input_tokens: 300 } });
+  const done = agentUsage([assistant('a', 5), bare].join('\n'));
   assert.deepEqual([done.complete, done.outputTokens, done.inputTokens, done.cacheReadTokens, done.turns, done.durationMinutes], [true, 2000, 1000, 50000, 42, 30]);
-  assert.deepEqual(done.models, ['claude-sonnet-5-5']);
+});
+
+test('con varios result, los tokens y el coste son el ACUMULADO del último (modelUsage), no la suma', async () => {
+  const { agentUsage } = await import('../lib/triage.js');
+  const result = (turns, out, cost) => JSON.stringify({ type: 'result', num_turns: turns, duration_ms: 60_000, total_cost_usd: cost, result: 'ok',
+    usage: { output_tokens: 100 }, modelUsage: { 'claude-sonnet-5-5': { inputTokens: 80, outputTokens: out, cacheReadInputTokens: 880_839, cacheCreationInputTokens: 143_842 } } });
+  const usage = agentUsage([result(7, 9000, 0.4), result(3, 18_634, 0.68)].join('\n'));
+  assert.deepEqual([usage.outputTokens, usage.inputTokens, usage.cacheReadTokens, usage.cacheCreationTokens, usage.costUsd, usage.turns],
+    [18_634, 80, 880_839, 143_842, 0.68, 10]);
+  assert.deepEqual(usage.models, ['claude-sonnet-5-5']);
 });
 
 test('el límite de uso se reconoce en agent.err o en el result con error, no en un result normal', async () => {
@@ -166,7 +176,7 @@ test('la matriz de escenarios es la ÚLTIMA línea RESULTADO de score-scenarios 
   const { scenarioVerdict } = await import('../lib/triage.js');
   const jsonl = [
     JSON.stringify({ type: 'user', content: 'RESULTADO: KO — 3 escenario(s) en FALLO.\nMATRIZ' }),
-    JSON.stringify({ type: 'user', content: 'MATRIZ\n  OK FL-1\nRESULTADO: OK — 40 escenario(s) al 100%.\n' }),
+    JSON.stringify({ type: 'user', content: 'MATRIZ\n  OK FL-1\nRESULTADO: OK — 40 escenario(s) al 100%.», y el esquema sigue igual' }),
   ].join('\n');
   assert.deepEqual(scenarioVerdict(jsonl), { verdict: 'OK', scenarios: 40, line: 'RESULTADO: OK — 40 escenario(s) al 100%.' });
   assert.equal(scenarioVerdict('{"type":"result"}'), null);

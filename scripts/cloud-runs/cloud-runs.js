@@ -229,8 +229,11 @@ async function launchRun(batchDir, batch, key, options = {}) {
   writeBatch(batchDir, batch);
 }
 
+// El agente terminó si dejó agent.exit. El pgrep es el respaldo para uno vivo, con un patrón que NO casa consigo mismo:
+// `pgrep -f 'claude -p'` encontraba el bash de esta misma comprobación (lleva el texto en su línea de órdenes), así que
+// watch no veía nunca el fin y los sandboxes seguían encendidos hasta su TTL (medido el 2026-12-09: 6 h de más).
 const STATUS_SCRIPT = `W=${REMOTE_WORKSPACE}
-echo "alive=$(pgrep -f 'claude -p' >/dev/null && echo yes || echo no)"
+echo "alive=$( [ -f $W/agent.exit ] && echo no || (pgrep -f '[c]laude -p' >/dev/null && echo yes || echo no))"
 echo "startedAt=$(cat $W/agent.start 2>/dev/null)"
 echo "endedAt=$(cat $W/agent.end 2>/dev/null)"
 echo "exitCode=$(cat $W/agent.exit 2>/dev/null)"

@@ -36,14 +36,21 @@ export function agentUsage(jsonlText) {
     cacheCreationTokens: total.cacheCreationTokens + (usage.cache_creation_input_tokens ?? 0),
   });
   if (results.length) {
-    const tokens = results.reduce((total, event) => add(total, event.usage), zero);
+    // Cada `result` (la sesión emite uno por vuelta: al terminar un subagente en segundo plano vuelve a contestar) trae el
+    // ACUMULADO de la sesión en `modelUsage` y `total_cost_usd`: se lee el último, no se suman (medido el 2026-12-09:
+    // sumar los `usage` daba 4 k de salida donde la sesión llevaba 18,6 k).
     const last = results.at(-1);
+    const models = Object.values(last.modelUsage ?? {});
+    const sum = (key) => models.reduce((total, model) => total + (model[key] ?? 0), 0);
+    const tokens = models.length
+      ? { inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), cacheReadTokens: sum('cacheReadInputTokens'), cacheCreationTokens: sum('cacheCreationInputTokens') }
+      : results.reduce((total, event) => add(total, event.usage), zero);
     return {
       complete: true,
       ...tokens,
       turns: results.reduce((total, event) => total + (event.num_turns ?? 0), 0),
       durationMinutes: Math.round(results.reduce((total, event) => total + (event.duration_ms ?? 0), 0) / 6000) / 10,
-      costUsd: results.reduce((total, event) => total + (event.total_cost_usd ?? 0), 0),
+      costUsd: last.total_cost_usd ?? null,
       isError: Boolean(last.is_error),
       resultText: typeof last.result === 'string' ? last.result.slice(0, 500) : null,
       models: Object.keys(last.modelUsage ?? {}),
@@ -67,7 +74,8 @@ export function hitQuota(usage, errText = '') {
 
 /** La última línea `RESULTADO: OK|KO …` de score-scenarios.sh que pasó por la salida del agente. */
 export function scenarioVerdict(jsonlText) {
-  const matches = [...jsonlText.matchAll(/RESULTADO: (OK|KO)\b((?:[^"\\]|\\[^n"])*)/g)];
+  // Hasta el primer punto: la línea que imprime el script acaba en él, y lo que sigue es prosa del agente.
+  const matches = [...jsonlText.matchAll(/RESULTADO: (OK|KO)\b((?:[^."\\]|\\[^n"])*\.?)/g)];
   if (!matches.length) return null;
   const [, verdict, rest] = matches.at(-1);
   const scenarios = rest.match(/(\d+) escenario/);
