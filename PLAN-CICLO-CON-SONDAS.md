@@ -601,6 +601,13 @@ Fixture de keel-system en keel-probes (`probes/stock-reservation/`): 13/13; `che
 - Candidatos sin G: el stub de la factory propone `Instant.now()`/`time.Now()`/`DateTimeOffset.UtcNow` para un `createdAt` del que cuenta un plazo, cuando el resto de notas exige el reloj inyectable; el diseño se contradice en prosa sobre si el barrido reencarga o se rinde, y `CHK-DEPS-CLOCK-NOT-OBSERVABLE` cita una vigilancia que build no emite (se arregla con G82); el primer flujo SNS→SQS en frío de LocalStack pasa de 30 s (una corrida).
 - Registrado en `docs/corridas/2026-12-09-stock-reservation-<tech>-<variante>.md`.
 
+**Control de G82-G84** (lote `stock-reservation-20261209-1617`, generadores en `36505ac0`, Sonnet 5.5 por defecto): las cuatro salen 23/23, sin `generator-gaps.yaml`.
+- G82: los cuatro estampan la marca en la transición que encarga. G84: el sondeo de SQS no se toca y los consumidores vuelven tras el corte de LocalStack. G83: dotnet y go saltan los dos casos y el plazo de go ya devuelve el conflicto.
+- **G85 (abierto, `sweep-conflict-name`, spring y nest):** la nota del barrido nombraba la excepción de la persistencia (`OptimisticLockingFailureException`; `OptimisticLockConflict`/`WriteConflictExhausted`), pero el barrido se despacha sin transacción y su `save` traduce el conflicto al error del diseño (`ConflictException` `CONCURRENT_MODIFICATION`). La captura de spring era una rama muerta, `application` importaba Spring, y nest no podía importar la de infraestructura. Arreglo: el barrido nombra el conflicto como el rescate de G69 (`rescueConflict`), en los cuatro.
+- **G87 (abierto, `late-guard-undeclared-edge`, los cuatro):** la transición sin la hora se negaba con un error de programación a salir de un estado con plazo hacia CUALQUIER destino salvo el suyo, también uno no declarado: un `StockReserved` sobre una reserva en `pending` daba un 500 en vez de la transición inválida que el listener trata como carrera. dotnet lo rodeó en silencio (`RejectFromPending`). Arreglo: `lateGuards` lleva `clocked` (las salidas declaradas) y la guarda solo mira esas (`towardsClocked`), en los cuatro.
+- Candidato sin G (lo vieron tres clasificadores): el TODO de la factory propone la hora del sistema (`Instant.now()`, `new Date()`, `DateTimeOffset.UtcNow`, `time.Now()`) para un `generated` que es el `since` de un plazo, mientras el rechazo tardío compara con el reloj inyectable. Sin efecto con el reloj del sistema; con uno fijo, el plazo se descuadra.
+- Registrado en `docs/corridas/2026-12-09-stock-reservation-<tech>-<variante>-control.md`.
+
 **Para retomar:**
 1. Decidir los candidatos que quedan arriba.
 2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
