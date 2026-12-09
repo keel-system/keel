@@ -161,3 +161,22 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
     assert.doesNotMatch(domain, SYSTEM_NOW, `${generator}: sigue proponiendo la hora del sistema`);
   });
 }
+
+// G89 (segundo control de stock-reservation): la operación que hace nacer la reserva recibe el reloj y la nota que le
+// dice que se lo pase a la factory; el gate de plazos exige que lo lea. G90 (keel-spring): el campo del plazo no lleva
+// @CreatedDate, que lo pisaba con la hora del sistema al persistir.
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: createReservation recibe el reloj y el gate de plazos lo exige`, () => {
+    const files = plan({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker: 'rabbitmq' } }).files;
+    const create = String(files.find((file) => /create.?reservation.?command.?handler/i.test(file.path)).content);
+    assert.match(flat(create), /Reloj al nacer: createdAt de Reservation es el inicio de un plazo/);
+    assert.match(create, /Clock clock|TimeProvider timeProvider|clock: Clock|private readonly clock|clock\s+Clock|clock func\(\) time\.Time|clock: \(\) => Date/i, `${generator}: el handler no recibe el reloj`);
+    const gate = String(files.find((file) => /check-deadlines\.sh$/.test(file.path)).content);
+    assert.match(gate, /createReservation/);
+  });
+}
+test('keel-spring: el inicio del plazo no lleva @CreatedDate', () => {
+  const files = planSpring({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker: 'rabbitmq' } }).files;
+  const jpa = String(files.find((file) => /ReservationJpa\.java$/.test(file.path)).content);
+  assert.doesNotMatch(jpa, /@CreatedDate\s+@Column\(name = "created_at"\)/);
+});

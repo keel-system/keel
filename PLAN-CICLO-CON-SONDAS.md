@@ -608,6 +608,13 @@ Fixture de keel-system en keel-probes (`probes/stock-reservation/`): 13/13; `che
 - **G88 (hecho, `643698c7`, `clocked-since`, los cuatro; antes candidato, lo vieron tres clasificadores):** el TODO de la factory proponía la hora del sistema (`Instant.now()`, `new Date()`, `DateTimeOffset.UtcNow`, `time.Now()`) para un `generated` que es el `since` de un plazo, mientras el rechazo tardío compara con el reloj inyectable. Sin efecto con el reloj del sistema; con uno fijo, el plazo se descuadra.
 - Registrado en `docs/corridas/2026-12-09-stock-reservation-<tech>-<variante>-control.md`.
 
+**Segundo control** (lote `stock-reservation-20261209-1714`, generadores en `35999105`): las cuatro 23/23, sin `generator-gaps.yaml`. G85, G87 y G88 (en el dominio) confirmados en los cuatro.
+- **G89 (hecho, `clocked-creation`, spring, nest y dotnet):** la operación que hace nacer la entidad con un campo `clockedSince` no recibía el reloj; los agentes lo añadían a mano y, con la hora del sistema, ninguna puerta lo cazaba. `clockedCreationNote` (neutral): la nota del handler, el reloj inyectado (solo el reloj) y la fila `clock` del gate de plazos de los cuatro. go ya lo recibía (G58).
+- **G90 (hecho, `created-date-overrides`, keel-spring):** `@CreatedDate` pisaba al persistir el `createdAt` que la factory estampa con el reloj. El campo `clockedSince` no lleva la anotación (JPA y documental).
+- **Guía (hecho):** `scenario-authoring.md` y el aviso de `CHK-SCEN-OUTBOX-UNAVAILABLE` pedían afirmar «el canal sigue vacío», una lectura que el arnés rechaza desde G42; ahora piden el evento retenido en el outbox.
+- Candidatos sin G (del clasificador de go): la familia `reconciliation` del gate no comprueba el ORDEN del barrido que deshace (guardar antes de cancelar), y el agente de go lo invirtió para esquivar una carrera de su prueba; el arnés no tiene una espera hasta N llamadas al proveedor, y la prueba de FL-REC-002 leía las llamadas sin esperar.
+- Registrado en `docs/corridas/2026-12-09-stock-reservation-<tech>-<variante>-control-2.md`.
+
 **Para retomar:**
 1. Decidir los candidatos que quedan arriba.
 2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
