@@ -1313,6 +1313,18 @@ export const MUTATIONS = [
     },
     expect: ['CHK-MSG-RETRY-NOT-FOUND-UNUSABLE']
   },
+  // G72 (corrida stock-reservation-events, 2026-12-09): el `true` es utilizable en sí mismo, pero otra suscripción del mismo
+  // canal y origen no reintenta, y el reintento se decide por destino: en Kafka y RabbitMQ no se cumple.
+  {
+    id: 'M-MSG-RETRY-NOT-FOUND-SHARED',
+    title: 'retryNotFound: true en una suscripción que comparte origen con otra que no reintenta',
+    extends: 'compensation',
+    mutate: (d) => {
+      // PageRejected reintenta el «no existe»; TicketEscalated, del mismo origen ahora, no reintenta: comparten topic y cola.
+      d.layers.messaging.subscriptions.TicketEscalated.source = 'pager';
+    },
+    expect: ['CHK-MSG-RETRY-NOT-FOUND-SHARED']
+  },
   {
     id: 'M-MSG-NO-SCHEMAREF',
     title: 'formato avro sin schemaRef',
@@ -3603,6 +3615,8 @@ export const MUTATIONS = [
     extends: 'compensation',
     mutate: (d) => {
       Object.assign(d.layers.messaging.subscriptions.PageRejected, { source: 'oncall', nature: 'request' });
+      // Con el origen de TicketEscalated compartiría su cola en RabbitMQ: sin esto saltaría también CHK-MSG-RETRY-NOT-FOUND-SHARED.
+      d.layers.messaging.subscriptions.PageRejected.onFailure.retryNotFound = false;
     },
     expect: ['CHK-DEPS-COMPENSATION-PROVIDER-UNTOLD']
   },

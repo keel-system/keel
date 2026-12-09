@@ -35,7 +35,7 @@ subscriptions:
       orderId: orderId
     onFailure:
       retry: { maxAttempts: 5, backoff: exponential, initialDelayMs: 500, maxDelayMs: 15000 }
-      retryNotFound: true
+      retryNotFound: false
       deadLetter: true
 
   StockCountAdjusted:
@@ -76,9 +76,11 @@ subscriptions:
       orderId: orderId
       reason: reason
     # Una compensación puede llegar ANTES del hecho que compensa: entre que se publica
-    # el encargo y que el almacén responde no hay orden garantizado. Los reintentos
-    # absorben esa carrera solos; la DLQ es la red.
+    # el encargo y que el almacén responde no hay orden garantizado. Esa carrera la absorben
+    # los dos `from` de releaseReservation, no los reintentos. El «no existe» va al descarte
+    # (retryNotFound: false): comparte origen con StockCountAdjusted, que no puede reintentar,
+    # así que en Kafka y RabbitMQ el reintento no se cumpliría (G72, 2026-12-09).
     onFailure:
       retry: { maxAttempts: 5, backoff: exponential, initialDelayMs: 500, maxDelayMs: 15000 }
-      retryNotFound: true
+      retryNotFound: false
       deadLetter: true

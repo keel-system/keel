@@ -3327,6 +3327,33 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
             ' — quita retryNotFound o declara lo que falta'
         );
       }
+      // G72 (corrida stock-reservation-events, 2026-12-09): el reintento del «no existe» se decide por DESTINO de consumo
+      // (keel-core/gen/dead-letter.js, missingTargetRetryDestinations), y en Kafka (`<origen>.events`) y en RabbitMQ (la cola
+      // del servicio sobre el origen) ese destino sale del ORIGEN de la suscripción (`source`, o su nombre si no lo
+      // declara: `topicDefault`/`queueDefault` de gen/model.js). Basta una del mismo origen que NO pueda reintentar —sin
+      // guarda en el dominio, sin retry o con retryNotFound: false— para que build anule el `true` de las demás en esos dos
+      // brokers, y no en SNS/SQS, que da una cola a cada suscripción: el mismo diseño se comporta distinto por broker. Con el
+      // `true` utilizable en sí misma, se mira solo a las compañeras.
+      if (declared === true && maxAttempts > 1 && guarded && notFound.length > 0) {
+        const originOf = (name, def) => def.source ?? name;
+        const cannotRetry = Object.entries(messaging?.subscriptions ?? {})
+          .filter(([other, def]) => other !== eventName && def && originOf(other, def) === originOf(eventName, sub))
+          .filter(([, def]) => {
+            const op = operations[def.triggers];
+            const otherGuarded = domainGuardKind(def.triggers, op, naturalKeyOfTarget(op, persistence), layers) !== null;
+            return !(otherGuarded && (def.onFailure?.retry?.maxAttempts ?? 1) > 1 && def.onFailure?.retryNotFound !== false);
+          })
+          .map(([other]) => other);
+        if (cannotRetry.length > 0) {
+          warn('CHK-MSG-RETRY-NOT-FOUND-SHARED',
+            `${where}.onFailure.retryNotFound: true no se cumple en Kafka ni en RabbitMQ — comparte origen (source: ` +
+              `${sub.source ?? eventName}), y con él el topic y la cola de consumo, con ${cannotRetry.join(', ')}, que no puede reintentar el ` +
+              '«no existe» (sin guarda en el dominio, sin retry o con retryNotFound: false), y el reintento se decide por destino; en SNS/SQS ' +
+              'sí se cumpliría. Decide qué quieres: retryNotFound: false (el «no existe» va al descarte), o que las del mismo origen puedan ' +
+              'reintentarlo todas'
+          );
+        }
+      }
     }
 
     // La identidad de quien pide el trabajo: no viene del payload, así que ni cuenta

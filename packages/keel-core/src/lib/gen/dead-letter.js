@@ -273,6 +273,31 @@ function redeclaresMissingTarget(model, operationName) {
  * generadores. Dos suscripciones que comparten destino lo reintentan solo si las DOS pueden: basta una
  * con `tryRecord` para que reintentar pierda sus mensajes.
  */
+export function ignoredRetryNotFound(model, broker) {
+  if (!broker) return [];
+  const retrying = new Set(missingTargetRetryDestinations(model, broker));
+  return (model.subscriptions ?? [])
+    .filter((sub) => sub.retryNotFound === true && retriesMissingTarget(sub, model) && !retrying.has(subscriptionDestination(broker, model, sub)))
+    .map((sub) => ({ subscription: sub.name, destination: subscriptionDestination(broker, model, sub) }));
+}
+
+/**
+ * El aviso de build para un `retryNotFound: true` que el destino compartido anula (G72): sin él, el valor declarado se
+ * descartaba en silencio en Kafka y RabbitMQ y se cumplía en SNS/SQS. Lo anticipa CHK-MSG-RETRY-NOT-FOUND-SHARED.
+ */
+export function ignoredRetryNotFoundWarnings(model, broker) {
+  return ignoredRetryNotFound(model, broker).map(
+    ({ subscription, destination }) =>
+      `messaging: subscriptions.${subscription} declara retryNotFound: true, pero con ${broker} consume de '${destination}', que comparte ` +
+      'con otra suscripción que no puede reintentar el «no existe»: build NO lo reintenta (va al descarte). ' +
+      'Decláralo false en el diseño, o haz que todas las suscripciones de ese origen puedan reintentarlo (CHK-MSG-RETRY-NOT-FOUND-SHARED)'
+  );
+}
+
+/**
+ * Los destinos de consumo en los que se reintenta el «no existe» (ver el comentario de arriba). `ignoredRetryNotFound`
+ * dice qué `retryNotFound: true` declarados no llegan al código por compartir destino.
+ */
 export function missingTargetRetryDestinations(model, broker) {
   const verdict = new Map();
   for (const sub of model.subscriptions ?? []) {

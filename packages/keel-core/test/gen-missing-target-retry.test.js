@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { retriesMissingTarget, missingTargetRetryDestinations, subscriptionDestination } from '../src/lib/gen/dead-letter.js';
+import { retriesMissingTarget, missingTargetRetryDestinations, subscriptionDestination, ignoredRetryNotFound } from '../src/lib/gen/dead-letter.js';
 import { loadService } from '../src/index.js';
 import { buildModel } from '../src/lib/gen/model.js';
 import { STACK_DEFAULTS, defaultDatabaseFor } from '../src/lib/gen/infra-catalog.js';
@@ -110,11 +110,36 @@ test('retryNotFound declarado manda sobre la heurística', () => {
   assert.equal(retriesMissingTarget({ ...redeclared.subscriptions[0], retryNotFound: true }, redeclared), true);
 });
 
+// G72 (corrida stock-reservation-events, 2026-12-09): con el retryNotFound: true que tenía la fixture, StockReserved y
+// StockRejected comparten origen con StockCountAdjusted (sin guarda): build lo anula en Kafka y RabbitMQ y lo dice en un
+// aviso del modelo; en SNS/SQS, con una cola por suscripción, se cumple y no avisa.
+test('un retryNotFound: true que el destino compartido anula se avisa, y solo en los brokers que lo comparten', () => {
+  const service = loadService(path.join(FIXTURES_DIR, 'stock-reservation'));
+  const layers = structuredClone(service.layers);
+  for (const name of ['StockReserved', 'StockRejected']) layers.messaging.subscriptions[name].onFailure.retryNotFound = true;
+  const warned = (broker) => {
+    const model = buildModel({ manifest: service.manifest, layers, stack: { ...STACK_DEFAULTS, broker }, projection: PROBE });
+    return { ignored: ignoredRetryNotFound(model, broker).map((entry) => entry.subscription).sort(), warnings: model.warnings.filter((w) => w.includes('CHK-MSG-RETRY-NOT-FOUND-SHARED')) };
+  };
+  for (const broker of ['kafka', 'rabbitmq']) {
+    const { ignored, warnings } = warned(broker);
+    assert.deepEqual(ignored, ['StockRejected', 'StockReserved'], broker);
+    assert.equal(warnings.length, 2, broker);
+  }
+  const sns = warned('snssqs');
+  assert.deepEqual(sns.ignored, []);
+  assert.equal(sns.warnings.length, 0);
+  // Y con la fixture tal cual (false desde G72), nada que avisar.
+  const clean = buildModel({ manifest: service.manifest, layers: service.layers, stack: { ...STACK_DEFAULTS, broker: 'kafka' }, projection: PROBE });
+  assert.deepEqual(ignoredRetryNotFound(clean, 'kafka'), []);
+});
+
 test('el modelo lleva retryNotFound de la suscripción, y null si el diseño no lo dice', () => {
   const service = loadService(path.join(FIXTURES_DIR, 'stock-reservation'));
   const built = buildModel({ manifest: service.manifest, layers: service.layers, stack: { ...STACK_DEFAULTS, broker: 'rabbitmq' }, projection: PROBE });
   const byName = Object.fromEntries(built.subscriptions.map((s) => [s.name, s]));
-  assert.equal(byName.StockReserved.retryNotFound, true);
+  // Desde G72 (2026-12-09) la fixture lo declara false: comparte origen con StockCountAdjusted, que no reintenta.
+  assert.equal(byName.StockReserved.retryNotFound, false);
   assert.equal(byName.StockCountAdjusted.retryNotFound, null);
   const layers = structuredClone(service.layers);
   layers.messaging.subscriptions.StockReserved.onFailure.retryNotFound = false;

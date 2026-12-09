@@ -993,6 +993,13 @@ export const CHECKS = {
     title: 'retryNotFound: true en una suscripción que no puede reintentar el «no existe»',
     closes: 'quitar retryNotFound, o declarar el retry, la guarda en el dominio o el 404 de la operación'
   },
+  'CHK-MSG-RETRY-NOT-FOUND-SHARED': {
+    layer: 'messaging',
+    severity: 'warning',
+    nature: 'incoherence',
+    title: 'retryNotFound: true en una suscripción que comparte origen (topic y cola de consumo) con otra que no puede reintentar: no se cumple en Kafka ni en RabbitMQ',
+    closes: 'retryNotFound: false, o que todas las suscripciones del mismo origen puedan reintentar el «no existe»'
+  },
   'CHK-MSG-NO-SCHEMAREF': {
     layer: 'messaging',
     severity: 'warning',

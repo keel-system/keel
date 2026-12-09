@@ -41,6 +41,7 @@ import { resolvedChecks, boundGuards, invariantPlan, guardsAggregate } from './e
 import { computedSpec } from './computed.js';
 import { uniqueFields } from './relational.js';
 import { attachClaimedTransitions } from './claimed-transitions.js';
+import { ignoredRetryNotFoundWarnings } from './dead-letter.js';
 
 const CRUD_PREFIXES = ['create', 'get', 'list', 'update', 'delete'];
 
@@ -225,7 +226,10 @@ function interpret({ manifest, layers, stack = null }) {
   // porque necesita el reclamo de RECONCILIACIÓN, que lo resuelve `collectDependencies`.
   stampClaimClocks(services);
 
-  return { service, layersPresent, persistenceKind, enums, valueObjects, formatTypes, entities, services, errors, childDtos, refDtos, refVariants, needDtos, hasFileUploads, events, messaging, subscriptions, pagination, api, audit, security, httpClients, dependencies, storage, mail, payments, warnings };
+  const model = { service, layersPresent, persistenceKind, enums, valueObjects, formatTypes, entities, services, errors, childDtos, refDtos, refVariants, needDtos, hasFileUploads, events, messaging, subscriptions, pagination, api, audit, security, httpClients, dependencies, storage, mail, payments, warnings };
+  // G72: el retryNotFound: true que el destino compartido anula en este broker se dice, no se descarta en silencio.
+  warnings.push(...ignoredRetryNotFoundWarnings(model, stack?.broker));
+  return model;
 }
 
 // El DTO de un dato ajeno expuesto, y su campo en la respuesta.
