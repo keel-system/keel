@@ -26,6 +26,7 @@
 // todavía quien lo use (su único usuario es el relay, inc. 9), así que no se emite: un modo sin sujeto sería código que
 // ninguna red ejecuta.
 
+import { towardsClocked as towards } from '@keel-system/keel-core/gen/deadlines';
 import { javaFile, javaPath, subPackage } from './render.js';
 import { pascalCase } from '../lib/naming.js';
 import { usesCorrelation, correlationImport } from './correlation.js';
@@ -197,7 +198,7 @@ export function lateGuardBlock(model, entity, imports) {
       : `new IllegalStateException("${guard.error}")`;
     return `        // Plazo de '${deadline.stateName}' (DSL 2.26): pasado ${guard.since} + el plazo vigente, salir hacia otro
         // destino que '${deadline.toName}' es ${guard.error}. Vence EN el instante (since + after <= now), no después.
-        if (${field} == ${enumType}.${guard.from} && target != ${enumType}.${guard.exempt}) {
+        if (${field} == ${enumType}.${guard.from} && ${towards(guard, (state) => `${enumType}.${state}`)}) {
             if (${guard.since} == null) {
                 throw new IllegalStateException("${entity.name} en ${deadline.stateName} sin ${guard.since}: el plazo no se puede medir");
             }
@@ -206,7 +207,7 @@ export function lateGuardBlock(model, entity, imports) {
             }
         }`;
   });
-  const guarded = guards.map((guard) => `(${field} == ${enumType}.${guard.from} && target != ${enumType}.${guard.exempt})`);
+  const guarded = guards.map((guard) => `(${field} == ${enumType}.${guard.from} && ${towards(guard, (state) => `${enumType}.${state}`)})`);
   return `    // Guard interno del lifecycle con el RECHAZO TARDÍO de los plazos (DSL 2.26): lo llaman los métodos semánticos,
     // nunca un handler. \`now\` es la hora del reloj inyectable (java.time.Clock, el puerto ${CLOCK_PORT.name}) y
     // \`deadlines\` la duración vigente de cada plazo: los dos los recibe el método semántico del handler.

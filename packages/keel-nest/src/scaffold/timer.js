@@ -28,6 +28,7 @@
 // no se aparca: se rearma. El relay sigue en su bucle: migra en el incremento 9. El modo POR RÉPLICA no se emite (su
 // único usuario es el relay, inc. 9).
 
+import { towardsClocked as towards } from '@keel-system/keel-core/gen/deadlines';
 import {
   modelDeadlines,
   usesDeadlines,
@@ -237,7 +238,7 @@ export function lateGuardBlock(model, entity, imports) {
       : '';
     return `    // Plazo de '${deadline.stateName}' (DSL 2.26): pasado ${guard.since} + el plazo vigente, salir hacia otro destino
     // que '${deadline.toName}' es ${guard.error}. Vence EN el instante (since + after <= now), no después.
-    if (this.#${field} === ${enumType}.${guard.from} && target !== ${enumType}.${guard.exempt}) {
+    if (this.#${field} === ${enumType}.${guard.from} && ${towards(guard, (state) => `${enumType}.${state}`, '===')}) {
       if (now === undefined || deadlines === undefined) {
         throw new Error('Esta transición sale de un estado con plazo: usa transitionTo(target, now, deadlines)');
       }${nullCheck}

@@ -75,17 +75,47 @@ export function deadlineOf(model, operation) {
  * destino que no es `exempt`, saliendo de `from` con el plazo vencido, es el `code`.
  */
 export function lateGuards(entity) {
+  const exits = (state) => (entity.lifecycle?.transitions ?? []).find((transition) => transition.from === state)?.to ?? [];
   return (entity.lifecycle?.deadlines ?? [])
     .filter((deadline) => deadline.lateAction && deadline.lateAction !== 'allow' && deadline.lateAction.error)
-    .map((deadline) =>
+    // G87 (control de la sonda stock-reservation): las salidas DECLARADAS del estado con plazo, salvo la suya. La guarda
+    // (el rechazo tardío y el «usa la variante con la hora») solo mira esos destinos: uno que el lifecycle no declara es
+    // la transición inválida de siempre, y no un error de programación. Antes un StockReserved sobre una reserva aún en
+    // pending daba un 500 en vez de la transición inválida que el listener trata como carrera resuelta.
+    .map((deadline) => ({ deadline, clocked: exits(deadline.state).filter((state) => state !== deadline.to) }))
+    .filter(({ clocked }) => clocked.length > 0)
+    .map(({ deadline, clocked }) =>
       Object.freeze({
         from: deadline.state,
         exempt: deadline.to,
+        clocked: Object.freeze(clocked),
         since: deadline.since,
         duration: deadlineDuration(deadline),
         error: deadline.lateAction.error
       })
     );
+}
+
+/**
+ * La condición «el destino es una salida con plazo» de una guarda (G87), en la sintaxis de un generador: `render` da el
+ * literal de un estado y `eq` el operador de igualdad. Una sola salida va sin paréntesis.
+ */
+export function towardsClocked(guard, render, eq = '==') {
+  const parts = guard.clocked.map((state) => `target ${eq} ${render(state)}`);
+  return parts.length === 1 ? parts[0] : `(${parts.join(' || ')})`;
+}
+
+/**
+ * G88: la línea del TODO de la factory para los campos generados de los que cuenta un plazo (`clockedSince`, del modelo).
+ * La misma en los cuatro; `name` pone el nombre del campo en el lenguaje del generador. null si no hay ninguno.
+ */
+export function clockedSinceNote(entity, name = (field) => field.name) {
+  const fields = (entity.fields ?? []).filter((field) => field.clockedSince);
+  if (fields.length === 0) return null;
+  return (
+    `${fields.map((field) => `${name(field)} (el inicio del plazo de '${field.clockedSince}')`).join(', ')} nace con la hora del reloj ` +
+    'inyectable: la factory la recibe (now) del handler, que la saca de su reloj, igual que la que compara el rechazo tardío. Nunca la hora del sistema.'
+  );
 }
 
 // ─── El reloj inyectable ─────────────────────────────────────────────────────

@@ -27,6 +27,7 @@
 // no se aparca: se rearma. El relay sigue en OutboxRelay: migra en el incremento 9. El modo POR RÉPLICA no se emite: su
 // único usuario es el relay, y un modo sin sujeto sería código que ninguna red ejecuta.
 
+import { towardsClocked as towards } from '@keel-system/keel-core/gen/deadlines';
 import { modelDeadlines, usesDeadlines, lateGuards, CLOCK_PORT, deadlineOwner, childDeadlineMessage, rootByChildFinder } from '@keel-system/keel-core/gen/deadlines';
 import { TIMER_DATABASES, claimDrains, clusterRecurrings, scheduledByTimer, timerPurges, timerSchedules, usesTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { agingSweeps } from '@keel-system/keel-core/gen/aging-targets';
@@ -207,7 +208,7 @@ export function lateGuardBlock(model, entity, usings, applyTransition) {
   const { field } = entity.lifecycle;
   const status = csMember(field);
   const deadlines = entity.lifecycle.deadlines;
-  const conditions = guards.map((guard) => `${status} == ${stateMember(model, entity, guard.from)} && target != ${stateMember(model, entity, guard.exempt)}`);
+  const conditions = guards.map((guard) => `${status} == ${stateMember(model, entity, guard.from)} && ${towards(guard, (state) => stateMember(model, entity, state))}`);
   const checks = guards.map((guard, index) => {
     const deadline = deadlines.find((candidate) => candidate.state === guard.from);
     const error = (model.errors ?? []).find((candidate) => candidate.code === guard.error);

@@ -28,6 +28,7 @@
 // bucle. El modo POR RÉPLICA no se emite: su único usuario es el relay (inc. 9), y un modo sin sujeto no lo ejecuta ninguna
 // red.
 
+import { towardsClocked as towards } from '@keel-system/keel-core/gen/deadlines';
 import {
   CLOCK_PORT,
   deadlineHandlerNote,
@@ -223,12 +224,12 @@ export function lateGuardParts(model, entity, receiver, apply) {
 		}`;
     return `	// Plazo de '${deadline.stateName}' (DSL 2.26): pasado ${guard.since} + el plazo vigente, salir hacia otro destino que
 	// '${deadline.toName}' es ${guard.error}. Vence EN el instante (since + after <= now), no después.
-	if ${inState(guard)} && target != ${constant(guard.exempt)} {
+	if ${inState(guard)} && ${towards(guard, constant)} {
 ${measured}
 	}`;
   });
   // Con un solo plazo, sin paréntesis: gofmt quita los que envuelven la condición entera de un if.
-  const guarded = guards.map((guard) => `${inState(guard)} && target != ${constant(guard.exempt)}`).map((condition, _i, all) => (all.length > 1 ? `(${condition})` : condition));
+  const guarded = guards.map((guard) => `${inState(guard)} && ${towards(guard, constant)}`).map((condition, _i, all) => (all.length > 1 ? `(${condition})` : condition));
   const file = `${goFileName(entity.name)}_behavior.go`;
   return {
     transitionAt: `// transitionAt es la guarda del lifecycle con el RECHAZO TARDÍO de los plazos (DSL 2.26): la llaman los métodos
