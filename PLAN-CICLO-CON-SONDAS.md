@@ -230,3 +230,26 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
   - 19 pruebas puras;
   - `triageRun` sobre la corrida previa notifications-go-1204: 35 reescritos de 369; audit con 5 ampliados, 27 con hueco, 3 sin juzgar y 0 sin declarar.
   - Falta la prueba en vivo de `--matrix`, que va en el inc. 5.
+
+### Inc. 3 — el workspace `keel-probes` y las primeras sondas (HECHO, 2026-12-08)
+
+- **El workspace:** `../keel-probes` (repo git propio, `keel init`).
+- **Las dos primeras sondas**, promovidas de fixtures listas de keel-system. Con su DESIGN.md en `docs/`, cada una da 13/13 de `--ready` y `keel-<tech> check` «Factible, sin avisos» en los cuatro generadores:
+  - `job-dispatch-cycles`: reloj, reclamo de la cola y rescate por plazo; 4 operaciones y 6 escenarios.
+  - `stock-reservation-events`: outbox, idempotencia de petición y de consumo, y compensación; 6 operaciones y 7 escenarios.
+- **Laterales fuera del DSL** (`probes/<sonda>/`):
+  - `probe.yaml`: los mecanismos del catálogo neutral que ejercita;
+  - `matrix.yaml`: en diagonal, cada generador con otro motor o broker;
+  - `stacks/`.
+- `scripts/cloud-runs/probe-coverage.js` cruza el catálogo con los `probe.yaml`: hoy hay 12 de 35 mecanismos con sonda.
+- **Prueba en vivo del inc. 2:** la matriz de `job-dispatch-cycles` con `--setup-only`.
+  - Crea los 4 sandboxes y hace el build de cada uno con el motor de su variante (nest y go en MySQL, spring y dotnet en PostgreSQL, comprobado en su `keel-stack.json`).
+  - `fetch` deja `TRIAGE.md` con la huella y `audit` de los cuatro: 204, 188, 212 y 189 archivos, 0 reescritos.
+
+### Inc. 4 — la skill y el agente clasificador (HECHO, 2026-12-08)
+
+- `.claude/skills/harden-generators/SKILL.md`: el ciclo de 7 pasos, las tres reglas (la cuota es de las corridas y no de las redes; los arreglos, secuenciales; el juez no es el informe) y lo que no se hace.
+  - `references/probe-design.md`: crear y promover una sonda.
+  - `references/triage.md`: leer TRIAGE.md.
+  - `references/fix-loop.md`: arreglar un G y verificarlo con nets.js.
+- `.claude/agents/corrida-classifier.md`: contexto limpio, solo lectura, la rúbrica de docs/corridas/README.md, y en cada caso la evidencia (diff contra el commit de build y cita del diseño).
