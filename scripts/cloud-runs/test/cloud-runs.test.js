@@ -110,3 +110,16 @@ test('el tamaño de una red: el de NET_SIZES, también con más argumentos, y si
   assert.equal(sizeFor('keel-dotnet:cs-check --fixtures'), 'medium');
   assert.equal(sizeFor('keel-go:db-check'), 'medium');
 });
+
+test('una spec es la orden exacta: sin argumentos no es la entrada del catálogo que los lleva', () => {
+  const [reference] = selectNets({ specs: ['keel-dotnet:cs-check'] });
+  assert.deepEqual(reference.command, ['npm', 'run', 'cs-check', '--workspace', 'packages/keel-dotnet']);
+  assert.equal(reference.statusId ?? null, null);
+  const [whole] = selectNets({ specs: ['keel-dotnet:cs-check  --fixtures'] });
+  assert.equal(whole.statusId, 'keel-dotnet:cs-check --fixtures');
+});
+
+test('cada caché de verdes la guarda solo una red de su paquete', async () => {
+  const { GREEN_CACHE_OWNERS } = await import('../nets.js');
+  assert.deepEqual(Object.values(GREEN_CACHE_OWNERS).sort(), ['keel-go', 'keel-spring']);
+});

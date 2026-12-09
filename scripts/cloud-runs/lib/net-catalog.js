@@ -86,8 +86,10 @@ export function selectNets({ groups = null, specs = null } = {}, all = catalog()
       if (EXCLUDED[head]) throw new Error(`${head} no corre en un sandbox: ${EXCLUDED[head]}`);
       const known = all.find((entry) => entry.pkg === pkg && entry.script === script);
       if (!known) throw new Error(`red desconocida: ${head} (lista: nets.js list)`);
-      // Con argumentos ya no es la red entera: no escribe estado.json (como en local con --only o un sabotaje).
-      selected.push(args.length ? { ...net({ pkg, script, args, group: known.group }), judges: known.judges } : known);
+      // La spec es la orden EXACTA: `keel-dotnet:cs-check` es la pasada de referencia, no la entrada del catálogo con
+      // `--fixtures`. Solo la entrada idéntica conserva su fila de estado.json; cualquier otra es parcial y no la escribe.
+      const exact = all.find((entry) => entry.id === spec.trim().split(/\s+/).join(' '));
+      selected.push(exact ?? { ...net({ pkg, script, args, group: known.group }), judges: known.judges });
     }
   }
   const unique = new Map(selected.map((entry) => [entry.id, entry]));

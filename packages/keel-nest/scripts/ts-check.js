@@ -17,7 +17,9 @@
 //
 // --sabotage=<id> rompe lo emitido de UNA silueta conservando la forma (sigue compilando), y sus pruebas emitidas tienen
 // que salir rojas en exactamente su caso. Los de la escritura condicional (PLAN-DSL-225-ESCRITURA-CONDICIONAL.md), con los
-// mismos ids que keel-dotnet: cw-no-428 (CW-6), cw-weak-match (CW-7), cw-error-map (CW-8) y cw-cors (CW-9).
+// mismos ids que keel-dotnet: cw-no-428 (CW-6), cw-weak-match (CW-7), cw-error-map (CW-8) y cw-cors (CW-9). Y uno sobre el
+// proyecto de REFERENCIA, no sobre una silueta: shutdown-signal (G65) vuelve al enableShutdownHooks() sin useProcessExit, y
+// el paso «SIGTERM → apagado ordenado con salida 0» tiene que caer; solo fuera de Windows, donde ese paso se mide.
 //
 // Además del diseño de referencia, compila con `strict` y ejecuta las pruebas emitidas del árbol que
 // emite build para TODAS las fixtures (planService, sin la frontera de build: el dominio y la aplicación de cualquier diseño
@@ -54,8 +56,12 @@ const SABOTAGES = {
   'cw-error-map': ['catalog-conditional', 'errors/precondition-failed-exception.ts', 'static readonly STATUS = 412;', 'static readonly STATUS = 409;'],
   'cw-cors': ['shop-conditional', 'security/cors-policy.ts', ", 'ETag'];", '];']
 };
-if (sabotage && !SABOTAGES[sabotage]) {
-  console.error(`No hay ningún sabotaje '${sabotage}'. Los hay: ${Object.keys(SABOTAGES).join(', ')}.`);
+/** Los sabotajes del proyecto de referencia: [archivo, texto emitido, texto saboteado]. */
+const REFERENCE_SABOTAGES = {
+  'shutdown-signal': ['src/main.ts', 'app.enableShutdownHooks([], { useProcessExit: true });', 'app.enableShutdownHooks();']
+};
+if (sabotage && !SABOTAGES[sabotage] && !REFERENCE_SABOTAGES[sabotage]) {
+  console.error(`No hay ningún sabotaje '${sabotage}'. Los hay: ${[...Object.keys(SABOTAGES), ...Object.keys(REFERENCE_SABOTAGES)].join(', ')}.`);
   process.exit(2);
 }
 const isWindows = process.platform === 'win32';
@@ -113,6 +119,17 @@ const secured = /^\s*security:/m.test(fs.readFileSync(path.join(workspace, 'spec
 const projectDir = path.join(workspace, 'services', `${NEST_READY_DESIGN.name}-nest`);
 if (!step('build genera el proyecto', generated.exitCode === undefined && fs.existsSync(projectDir), generated.exitCode ? generated.output : '')) {
   process.exit(1);
+}
+if (REFERENCE_SABOTAGES[sabotage]) {
+  const [file, from, to] = REFERENCE_SABOTAGES[sabotage];
+  const target = path.join(projectDir, file);
+  const content = fs.readFileSync(target, 'utf8');
+  if (!content.includes(from)) {
+    console.error(`El sabotaje '${sabotage}' no se aplica a lo emitido hoy (¿cambió el texto?).`);
+    process.exit(2);
+  }
+  fs.writeFileSync(target, content.replace(from, to));
+  console.log(`(sabotaje: ${sabotage}, en ${file} del proyecto de referencia)`);
 }
 
 const install = npm(projectDir, ['install', '--no-audit', '--no-fund']);
@@ -191,7 +208,7 @@ for (const { name: fixture, derived, broker, paymentGateway, telemetry } of silh
       : null;
   const { files } = planService({ manifest, layers, workspace: workspace, stack });
   const dir = path.join(workspace, 'fixtures-tsc', name);
-  const [target, suffix, from, to] = sabotage && SABOTAGES[sabotage][0] === fixture ? SABOTAGES[sabotage] : [];
+  const [target, suffix, from, to] = sabotage && SABOTAGES[sabotage]?.[0] === fixture ? SABOTAGES[sabotage] : [];
   for (const file of files) {
     const out = path.join(dir, file.path);
     fs.mkdirSync(path.dirname(out), { recursive: true });

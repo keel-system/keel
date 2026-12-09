@@ -59,8 +59,10 @@ const app = await NestFactory.create<NestFastifyApplication>(
   { ...HTTP_APPLICATION_OPTIONS, logger: KeelLogger.from(configuration${telemetry.loggerOptions}) }
 );
 configureHttp(app);
-// SIGTERM/SIGINT cierran la aplicación de forma ordenada (ver GracefulShutdown).
-app.enableShutdownHooks();
+// SIGTERM/SIGINT cierran la aplicación de forma ordenada (ver GracefulShutdown) y el proceso sale con 0. Sin
+// useProcessExit, Nest se reenvía la señal al terminar y el proceso muere por ella (143 en un contenedor), aunque el
+// apagado fuera bien.
+app.enableShutdownHooks([], { useProcessExit: true });
 // Fastify escucha por defecto solo en 127.0.0.1: dentro de un contenedor nadie llegaría.
 await app.listen(configuration.server.port, configuration.server.address);${telemetry.afterListen}
 `;

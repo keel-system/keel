@@ -191,7 +191,21 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
 
 **Hallazgo — G65 candidato (keel-nest):** ante SIGTERM el servidor emitido hace el apagado ordenado pero termina por la señal (código 143), no con 0. La causa es `app.enableShutdownHooks()` de Nest, que se reenvía la señal al terminar. `ts-check` solo lo mide fuera de Windows.
 
+**G65 (hecho, 2026-12-08):**
+- **Arreglo:** keel-nest emite `app.enableShutdownHooks([], { useProcessExit: true })`. La opción existe desde `@nestjs/common` 12.1.2, el mínimo que fija.
+- **Prueba:** `test/scaffold.test.js`.
+- **Falsado:** con `ts-check --sabotage=shutdown-signal`, que se aplica al proyecto de referencia y cae en exactamente el paso de SIGTERM.
+- **Medido en sandboxes:**
+  - `ts-check` OK;
+  - el sabotaje en rojo;
+  - `test` OK en Linux y 1472/1472 en Windows.
+- **Otros generadores:** keel-dotnet (`cs-check`) y keel-go (`go-check`) se midieron por primera vez en Linux y ya salían con 0.
+
+**Ajustes de las herramientas de esa medida:**
+- Una spec de `--nets` es la orden EXACTA: `keel-dotnet:cs-check` es la pasada de referencia, no la del catálogo con `--fixtures`.
+- Cada caché de verdes solo la devuelve una red de su paquete (`GREEN_CACHE_OWNERS`). Una red de otro paquete reponía la de un lote anterior.
+- Con eso, `go-check --fixtures` en el sandbox pasa de 15 min a 0,4 min cuando nada cambió.
+
 **Para retomar:**
-- arreglar G65 con su sabotaje y `nets.js run --nets "keel-nest:ts-check"`;
 - lanzar un grupo `live:<pkg>` entero por primera vez y medir sus tamaños;
 - después, el inc. 2 (matriz de stacks, tokens y triage en `cloud-runs.js`).

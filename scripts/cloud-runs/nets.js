@@ -32,7 +32,13 @@ import { catalog, selectNets, netSlug, sizeFor, EXCLUDED } from './lib/net-catal
 
 const RUNNER = 'run-net.sh';
 const BATCH_FILE = 'nets-batch.json';
-const GREEN_CACHES = ['node_modules/.cache/keel-go-check/fixtures.json', 'node_modules/.cache/keel-spring-compile-check/subjects.json'];
+// Cada caché de verdes, con el paquete cuyas redes la escriben: solo una red de ese paquete la devuelve al almacén. Las
+// demás la traen sin tocar, y con la de un lote anterior pisaban lo que acababa de guardar otro (medido el 2026-12-08).
+export const GREEN_CACHE_OWNERS = {
+  'node_modules/.cache/keel-go-check/fixtures.json': 'keel-go',
+  'node_modules/.cache/keel-spring-compile-check/subjects.json': 'keel-spring',
+};
+const GREEN_CACHES = Object.keys(GREEN_CACHE_OWNERS);
 const STATUS_FILE = 'docs/redes/estado.json';
 const greenCacheStore = (batchesDir) => path.join(batchesDir, 'green-caches');
 
@@ -314,8 +320,9 @@ function summarize(batchDir) {
 function storeGreenCaches(batchDir) {
   const batch = readBatch(batchDir);
   const store = greenCacheStore(path.dirname(batchDir));
-  for (const slug of Object.keys(batch.nets)) {
+  for (const [slug, entry] of Object.entries(batch.nets)) {
     for (const cache of GREEN_CACHES) {
+      if (!entry.id.startsWith(`${GREEN_CACHE_OWNERS[cache]}:`)) continue;
       const fetched = path.join(batchDir, slug, 'keel-system', cache);
       if (!fs.existsSync(fetched)) continue;
       const stored = path.join(store, cache);

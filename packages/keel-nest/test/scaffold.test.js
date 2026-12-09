@@ -73,7 +73,9 @@ test('el arranque carga y valida la configuración ANTES de crear la aplicación
   assert.ok(main.indexOf('loadConfiguration()') < main.indexOf('NestFactory.create'));
   // Fastify escucha por defecto solo en 127.0.0.1: la dirección tiene que pasarse.
   assert.ok(main.includes('app.listen(configuration.server.port, configuration.server.address)'));
-  assert.match(main, /app\.enableShutdownHooks\(\)/);
+  // Con useProcessExit sale con 0 tras el apagado; sin él, Nest se reenvía la señal y el proceso muere por ella (G65:
+  // solo se ve fuera de Windows, en el paso de SIGTERM de ts-check, falsado con --sabotage=shutdown-signal).
+  assert.match(main, /app\.enableShutdownHooks\(\[\], \{ useProcessExit: true \}\);/);
 });
 
 test('las sondas tienen el contrato de keel-spring: /livez y /readyz con {"status":…}', () => {
