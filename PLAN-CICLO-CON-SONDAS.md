@@ -254,7 +254,7 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
   - `references/fix-loop.md`: arreglar un G y verificarlo con nets.js.
 - `.claude/agents/corrida-classifier.md`: contexto limpio, solo lectura, la rúbrica de docs/corridas/README.md, y en cada caso la evidencia (diff contra el commit de build y cita del diseño).
 
-### Inc. 5 — primer ciclo real (EN CURSO, 2026-12-08)
+### Inc. 5 — primer ciclo real (EN CURSO, 2026-12-08/09)
 
 **Grupo `live:go` entero en sandboxes** (12 redes, 6 a la vez, medium):
 - 11 de 12 en verde; `deploy-check` en rojo (G66).
@@ -274,3 +274,57 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
 - **Nombres:** dos lotes en el mismo minuto compartían carpeta (`createBatchDir` añade `-2`, `-3`…), y truncar el nombre de un sandbox se comía su hora (`stampedName`).
 - **`CONTAINER_RUNTIME`:** `/etc/sandbox-persistent.sh` lo carga CADA bash (`BASH_ENV`), y su `export CONTAINER_RUNTIME=docker` pisaba el stub de kcadm de `keycloak-script-runs.test.js`: 6 rojos falsos en keel-spring. Ahora es un default (`${CONTAINER_RUNTIME:-docker}`), y run-net.sh corrige la línea en la plantilla ya guardada.
 - **Suites unitarias de los seis paquetes en paralelo:** cinco en verde, y keel-spring por esto último, 10/10 tras el arreglo. En Windows, keel-core 1941/1941.
+
+**Primera tanda real** (lote `job-dispatch-cycles-20261208-2212`, `claude-sonnet-5-5`, matriz en diagonal):
+
+| Corrida | Matriz | Huella | audit sin declarar | Tokens (salida / entrada+caché) | Min |
+|---|---|---|---|---|---|
+| spring-postgresql | 12/12 OK | 5 de 204 | 0 | 22 k / 1510 k | 8,3 |
+| nest-mysql | 12/12 OK | 7 de 188 | 0 (1 sellado declarado) | 34 k / 1716 k | 6,3 |
+| dotnet-postgresql | 12/12 OK | 6 de 212 | 0 | 19 k / 824 k | 4,3 |
+| go-mysql | 12/12 OK | 6 de 189 | 0 | 19 k / 1025 k | 4,6 |
+
+- **Las cuatro en paralelo, en menos de 9 minutos**, cuando una corrida de notifications tardaba de 1 a 2 h. La sonda corta cumple.
+- **Defectos de las herramientas que destapó la tanda** (arreglados, `62422651`):
+  - `watch` no veía el fin del agente, porque el `pgrep` se encontraba a sí mismo; los sandboxes siguieron encendidos 6 h.
+  - Los tokens se sumaban por `result` en vez de leer el acumulado de `modelUsage`.
+- **Hueco del diseño de la sonda (decidido por el usuario: diseño, no generador):** FL-RSC-001 no fijaba `runningSince` tras el rescate, que su arriendo reestampa. Corregido en keel-probes (`412f6c1`): el Then, la descripción del campo y la pasada 3 del careo; sigue 13/13 y sin avisos en los cuatro.
+
+**G67 (PENDIENTE, keel-nest; lo clasificó el agente corrida-classifier):** el arnés se bloquea a sí mismo.
+- **Causa:**
+  - `db()`, `mongoEval()` y `resetState()` del arnés emitido (`test/integration/support/flow.ts`) van por `run()`, que es `spawnSync`.
+  - El servidor del flujo corre en el MISMO proceso (`useFlow` → `startServer()`), con su `TimerPoller`, el relay y los barridos.
+  - Si una transacción del servidor tiene la fila que la orden del arnés escribe, el `spawnSync` congela el bucle de eventos y esa transacción no llega a su commit.
+  - El CLI espera un bloqueo que solo suelta él mismo. En MySQL cae a los 50 s (`innodb_lock_wait_timeout`, 23 errores 1205 en la corrida). En PostgreSQL probablemente se colgaría sin límite, aunque no está medido.
+- **Lo que hizo el agente de la corrida:** tocó el arnés sellado (declarado en `generator-gaps.yaml`) con reintentos síncronos que no corrigen la causa.
+- **Solo afecta a keel-nest:** los otros tres levantan el servidor en otros hilos o gorrutinas (go-mysql, 0 errores 1205). `harness-check` llama a `fireTimer` una sola vez y la carrera es rara, así que no lo veía.
+- **Arreglo diseñado:**
+  - `runAsync()` (`spawn`, sin bloquear) para `db()`, `mongoEval()` y `resetState()`, más un contador de órdenes en vuelo.
+  - `send()` lanza si hay alguna pendiente: «falta un await delante de su llamada». Así un ayudante sin `await` no es una carrera silenciosa.
+  - Se hacen `async` todos los ayudantes que pasan por ellos:
+    - `stallInFlight`, `putInFlight` e `inFlightWithoutClock` (integration-tests.js y document-harness.js);
+    - `fireTimer`, `fireSchedule`, `fireAgedSweeps` y `ageForDeadline` (timer.js);
+    - `ageForReconciliation` y `holdFromReconciliation` (http-stub-harness.js y document-harness.js);
+    - `ageDeletion` (data-lifecycle.js);
+    - los del outbox (messaging-harness.js: `clearAbandonedOutboxEvents`, `resumeOutboxRelay` y los que cuentan con `db`);
+    - la sonda de `infra-levers.js`.
+  - `run()` síncrono se queda para lo que no toca filas: parar y arrancar contenedores, y el broker.
+  - Se actualizan con `await`:
+    - el beforeAll (`await resetState()`) y SMOKE-1;
+    - las skills y docs de `assets/` que citan los ayudantes;
+    - `test/generator-docs.test.js` y `test/schedule-timer.test.js`;
+    - los flujos sonda de `scripts/harness-check.js`, `db-check.js` y `doc-harness-check.js`.
+- **Red:** en sandboxes Linux, a la vez:
+
+  ```bash
+  nets.js run --nets "keel-nest:test;keel-nest:ts-check;keel-nest:harness-check;keel-nest:doc-harness-check;keel-nest:db-check;keel-nest:doc-check;keel-nest:broker-check;keel-nest:stub-check"
+  ```
+
+  Sabotaje: devolver `db()` a `spawnSync` con una transacción del servidor abierta sobre la fila; tiene que caer por tiempo.
+- **Control:** relanzar la matriz de job-dispatch-cycles. La de nest-mysql tiene que salir sin tocar `flow.ts`.
+
+**Para retomar:**
+1. G67 (arriba), en una sesión nueva.
+2. Registrar la tanda en `docs/corridas/2026-12-09-job-dispatch-cycles-<tech>-<variante>.md`. El triage y la clasificación de nest están en `D:/keel-eval/cloud-runs/job-dispatch-cycles-20261208-2212/`.
+3. Control de job-dispatch-cycles.
+4. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).
