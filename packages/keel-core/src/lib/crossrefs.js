@@ -2806,7 +2806,8 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
           `ninguno en validation-scenarios.md con el canal INDISPONIBLE. Un escenario que solo afirme que el evento ` +
           `acaba publicado lo pasa igual un servidor que publica en línea dentro de la operación, así que la garantía ` +
           `que compra este campo queda sin verificar. Añade uno que, con el canal caído, afirme que la mutación responde ` +
-          `igual y que el canal sigue vacío, y que restablecido el evento llega exactamente una vez`
+          `igual y que el evento queda retenido en el outbox (no leyendo el canal caído, que el arnés rechaza), y que ` +
+          `restablecido el evento llega exactamente una vez`
       );
     }
   }
