@@ -33,6 +33,7 @@ import { fireScheduleCall, fireTimerMembers, firesTimer, relationalAgingMembers 
 import { fireTimerScript } from '@keel-system/keel-core/gen/mongo-probes';
 import { documentFlowMembers, documentSmokeCase } from './document-harness.js';
 import { relationalDeletionAgingMembers } from './data-lifecycle.js';
+import { relationalIdempotencyExpiryMembers } from './idempotency-expiry.js';
 import { csFile, csString, solution } from './render.js';
 import { messagingHarnessCs, messagingSmokeCase, usesMessagingHarness } from './messaging-harness.js';
 import { usesKafka } from './messaging.js';
@@ -150,7 +151,8 @@ function flowTestCs(model) {
     // El borrado envejecido (DSL 2.28): AgeDeletion, con la sentencia de keel-core.
     const deletions = relationalDeletionAgingMembers(model);
     // El cronómetro (inc. 8 del plan 2.26): FireTimer, y los helpers que adelantan el barrido tras fabricar su precondición.
-    helpers.push(...rescue, ...aging, ...deadlines, ...deletions, ...fireTimerMembers(model, fireTimerScript));
+    // La clave de idempotencia caducada (G74): ExpireIdempotencyKey, con la sentencia de keel-core.
+    helpers.push(...rescue, ...aging, ...deadlines, ...deletions, ...relationalIdempotencyExpiryMembers(model), ...fireTimerMembers(model, fireTimerScript));
     // El id como literal del motor: lo comparten el rescate, la reconciliación, los plazos y el borrado.
     if (rescue.length > 0 || aging.length > 0 || deadlines.length > 0 || deletions.length > 0) helpers.push(idLiteralMember(model));
   }

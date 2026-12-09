@@ -30,6 +30,7 @@ import { JUNIT_MATRIX_AWK, JUNIT_NON_SCENARIO_AWK, SCENARIO_DOCUMENT_SCORING, FO
 import { resetDbScript } from '@keel-system/keel-core/gen/infra-scripts';
 import { usesApi, usesRelational } from '@keel-system/keel-core/gen/features';
 import { documentFlowMembers, documentProbe, documentSmokeCase, mongoEvalSection } from './document-harness.js';
+import { relationalIdempotencyExpiryMembers } from './idempotency-expiry.js';
 import { MAIL_HARNESS_FILE, MAIL_HARNESS_IMPORTS, mailHarnessBody, mailSmokeCase } from './mail-harness.js';
 import { CACHE_HARNESS_FILE, cacheHarnessBody } from './cache.js';
 import { STORAGE_HARNESS_FILE, storageHarnessBody, usesStorageControl } from './storage.js';
@@ -352,6 +353,8 @@ func (s *Scenario) Db(sql string) string {
   // El borrado lógico (DSL 2.28): AgeDeletion retrasa la marca de borrado de una fila ya borrada.
   const deletionAging = relationalDeletionAgingMembers(model);
   helpers.push(...rescue, ...aging, ...deadlineAging, ...deletionAging);
+  // La clave de idempotencia caducada (G74): ExpireIdempotencyKey, con la sentencia de keel-core.
+  helpers.push(...relationalIdempotencyExpiryMembers(model));
   if (rescue.length > 0 || aging.length > 0 || deadlineAging.length > 0 || deletionAging.length > 0) helpers.push(idLiteralMember(model));
   if (inMemoryState(model)) helpers.push(restartMember());
   if (usesReplica(model)) helpers.push(...replicaMembers(model));

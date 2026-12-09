@@ -499,13 +499,24 @@ con `--setup-only` (los cuatro `build` limpios).
 - **Medida del ciclo, huecos del generador por corrida:** 2-3 en la primera tanda, 1 (G73) en el primer control y 0 en el segundo.
 
 **Candidatos que dejaron los clasificadores** (no son G todavía; decidir):
-- `harness-age-idempotency-key`: los flujos de idempotencia envejecen la clave con SQL a mano (en dotnet, sin `WHERE`). Se repite desde 2026-10-14 (corridas stock-reservation de dotnet y go). Un helper como `ageDeletion` en los cuatro arneses.
+- ~~`harness-age-idempotency-key`~~: abierto como G74 y hecho (abajo).
 - La nota del TODO de la factory de la entidad pide aplicar los invariantes, cosa que desde DSL 2.31 hace el save, y los agentes los repiten.
 - `validation-bounds-unnamed`: los agentes de pruebas afirman los 400 de las cotas de entrada sin id de escenario. Sería un `FL-RES-001-E` en la sonda.
 - Un helper de build para el redespacho ante el conflicto de versión: cada agente escribe el mismo bucle de 3 intentos.
 - `durationMinutes` del triage mide solo al orquestador, no la corrida.
 
+**G74 (hecho, 2026-12-09, keel-core y los cuatro; `harness-age-idempotency-key`):** los flujos de «la ventana de la clave caduca» envejecían la clave de idempotencia con SQL a mano, en dotnet con un UPDATE sin `WHERE` que caducaba las claves de todos los escenarios. Se repetía desde 2026-10-14.
+- **Lo neutral** (`keel-core/src/lib/gen/request-idempotency.js` y `mongo-probes.js`): `expireIdempotencyKeyStatement(engine)` para PostgreSQL y MySQL y `expireIdempotencyKeyScript()`. Caducan por la clave (el `operation_scope` lo compone build y el flujo no lo conoce), dejan `expires_at` un segundo antes de `created_at` e imprimen cuántas caducaron. La clave se valida con `EXPIRABLE_IDEMPOTENCY_KEY`, y `EXPIRE_IDEMPOTENCY_KEY_MISS` es el mensaje común.
+- **El arnés de los cuatro:** `expireIdempotencyKey(key)` en spring (`AbstractFlowIT`) y nest (`flow.ts`, asíncrono) y `ExpireIdempotencyKey` en dotnet (`FlowTest`) y go (`flow_test.go`). Se emite cuando el diseño registra claves; falla si no caducó ninguna.
+- **Redes:**
+  - `keel-core/test/idempotency-expiry.test.js`.
+  - La paridad de los cuatro, `keel-go/test/idempotency-expiry-parity.test.js`: cae en sus 3 casos sin la sección de nest.
+  - `timer-sql-check` ejecuta la sentencia en los dos motores, con `--sabotage=expire-key-all|expire-key-future`, cada uno en exactamente su caso.
+  - MONGO-13 de `mongo-check` de keel-spring ejecuta el script.
+  - `go-check --fixtures` destapó un `+` con espacios en la lista de argumentos que gofmt no admite.
+- **Documentado en** `validation-scenarios.md` y en la tabla de ayudantes de nest.
+
 **Para retomar:**
-1. Decidir los candidatos de arriba.
+1. Decidir los candidatos que quedan arriba.
 2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).

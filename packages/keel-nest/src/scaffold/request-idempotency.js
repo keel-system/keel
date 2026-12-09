@@ -24,7 +24,15 @@ import {
   usesRequestIdempotency as usesRegistryInDesign,
   usesIdempotencyHeader as usesHeaderInDesign
 } from '@keel-system/keel-core/gen/request-idempotency';
-import { DIRS, classPath, tsModule } from './render.js';
+import { DIRS, classPath, tsModule, tsString } from './render.js';
+import {
+  EXPIRABLE_IDEMPOTENCY_KEY,
+  EXPIRE_IDEMPOTENCY_KEY_ENGINES,
+  EXPIRE_IDEMPOTENCY_KEY_MISS,
+  expireIdempotencyKeyStatement,
+  usesRequestIdempotency as registersIdempotencyKeys
+} from '@keel-system/keel-core/gen/request-idempotency';
+import { expireIdempotencyKeyScript } from '@keel-system/keel-core/gen/mongo-probes';
 import { ORM_DIR, engineOf, physicalColumn, usesPersistence, usesDocument } from './persistence-entities.js';
 import { documentIdempotencyStore } from './document-stores.js';
 import { TRANSACTION_CONTEXT_TS, PERSISTENCE_ERRORS_TS } from './repositories.js';
@@ -381,4 +389,43 @@ export class IdempotencyStoreImpl extends IdempotencyStore {
   }
 }`
   );
+}
+
+/**
+ * `expireIdempotencyKey(clave)` en flow.ts (G74): caduca una clave de idempotencia ya usada, para el escenario de «la
+ * ventana caduca» sin esperar el ttlSeconds del diseño. La sentencia y el script son los de keel-core
+ * (`expireIdempotencyKeyStatement`, `expireIdempotencyKeyScript`), los mismos de los otros tres arneses. Relacional: sobre
+ * `db()`; documental: sobre `mongoEval()`. '' si el diseño no registra claves o el arnés no tiene con qué.
+ */
+export function idempotencyExpirySection(model, { relational = false, document = false } = {}) {
+  if (!registersIdempotencyKeys(model)) return '';
+  let call;
+  if (relational) {
+    const sql = expireIdempotencyKeyStatement(model.stack?.database);
+    if (!EXPIRE_IDEMPOTENCY_KEY_ENGINES.includes(model.stack?.database) || !sql) return '';
+    call = `db(${tsString(sql)}.replace(':key', key))`;
+  } else if (document) {
+    call = `mongoEval(${tsString(expireIdempotencyKeyScript())}.replace('{key}', key))`;
+  } else {
+    return '';
+  }
+  return `
+/**
+ * Caduca la clave de idempotencia \`key\` (la de la cabecera Idempotency-Key, o la del campo del cuerpo): deja su ventana
+ * en el pasado, para el escenario de «la ventana caduca» sin esperar el ttlSeconds del diseño. Va DESPUÉS de la petición
+ * que la registró, y falla si no caducó nada (la clave aún no se usó, o es otra). La tabla y las columnas son las del
+ * registro de build: no escribas el SQL a mano.
+ *
+ *   await expireIdempotencyKey(key);
+ *
+ * La clave admite letras, dígitos y . _ : - (lo que viaja en el literal sin escaparse mal).
+ */
+export async function expireIdempotencyKey(key: string): Promise<void> {
+  if (!new RegExp(${tsString(EXPIRABLE_IDEMPOTENCY_KEY)}).test(key)) throw new Error(\`expireIdempotencyKey: la clave '\${key}' tiene caracteres que el helper no admite\`);
+  const expired = await ${call};
+  if (Number(expired.trim().split('\\n').at(-1)?.trim() ?? '0') < 1) {
+    throw new Error(\`expireIdempotencyKey: \${key} ${EXPIRE_IDEMPOTENCY_KEY_MISS}.\`);
+  }
+}
+`;
 }

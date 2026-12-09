@@ -53,7 +53,7 @@ Lo genera build y **no se edita** (ver § El arnés es del generador). Lo que tr
 | `queryCount()` / `queryExecutions()` | las sentencias SQL que han emitido las peticiones HTTP (solo con API y persistencia relacional): para los `Then` de **coste**. `queryCount()` cuenta lecturas y escrituras; `queryExecutions()`, solo lecturas, y es la que va cuando el When **escribe**. El relay, las purgas y los barridos no cuentan: corren fuera de una petición. Ver § Afirmar el coste |
 
 **Todo ayudante que toca la base devuelve una promesa y va con `await`**: `db`, `mongoEval`, `resetState`,
-`fireTimer`, `ageForDeadline`, `ageDeletion`, `ageForReconciliation`, `holdFromReconciliation`, `stallInFlight`,
+`fireTimer`, `ageForDeadline`, `ageDeletion`, `expireIdempotencyKey`, `ageForReconciliation`, `holdFromReconciliation`, `stallInFlight`,
 `putInFlight`, `inFlightWithoutClock` y `clearAbandonedOutboxEvents`. El servidor del flujo corre en el MISMO proceso
 que la prueba, con su cronómetro, su relay y sus barridos: la orden se ejecuta sin bloquear el proceso para que una
 transacción del servidor que tenga la fila pueda llegar a su commit (con una orden síncrona esperaba un bloqueo que

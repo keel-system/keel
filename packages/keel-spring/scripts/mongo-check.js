@@ -53,6 +53,7 @@ import {
   abandonOutboxScript,
   clearAbandonedScript,
   ageDeletionScript,
+  expireIdempotencyKeyScript,
   printed
 } from '@keel-system/keel-core/gen/mongo-probes';
 
@@ -465,6 +466,33 @@ async function deletionAgingScenarios({ raw, probe }) {
   });
 }
 
+// expireIdempotencyKey (G74): el script con el que el arnés de los cuatro generadores caduca una clave de idempotencia. Va
+// sobre la colección del registro en el mismo Mongo, con el `_id` subdocumento de build ({ operation_scope,
+// idempotency_key }). Tiene que caducar solo los documentos de esa clave, con la ventana antes de la creación, e
+// IMPRIMIR cuántos tocó: el arnés exige al menos 1.
+async function idempotencyExpiryScenarios({ raw, probe }) {
+  const script = (key) => expireIdempotencyKeyScript().replace('{key}', key);
+  const alive = (key) => probe(`db.getCollection("idempotency_record").countDocuments({ "_id.idempotency_key": "${key}", expires_at: { $gt: new Date() } })`);
+
+  await check('MONGO-13', 'expireIdempotencyKey caduca solo la clave pedida, con la ventana antes de la creación, e imprime cuántas tocó', () => {
+    const seeded = raw(`
+      db.getCollection("idempotency_record").deleteMany({});
+      db.getCollection("idempotency_record").insertMany([
+        { _id: { operation_scope: "createReservation", idempotency_key: "k-used" }, signature: "s", resource_id: "r1", created_at: new Date(), expires_at: new Date(Date.now() + 3600000) },
+        { _id: { operation_scope: "createReservation", idempotency_key: "k-other" }, signature: "s", resource_id: "r2", created_at: new Date(), expires_at: new Date(Date.now() + 3600000) }
+      ]);
+      print("ok");
+    `);
+    if (seeded !== 'ok') throw new Error('la siembra no confirmó');
+    const used = raw(script('k-used'));
+    const missing = raw(script('k-missing'));
+    if (used !== '1') throw new Error(`sobre k-used imprimió ${JSON.stringify(used)}, esperaba 1`);
+    if (missing !== '0') throw new Error(`sobre una clave sin usar imprimió ${JSON.stringify(missing)}, esperaba 0`);
+    if (alive('k-used') !== '0') throw new Error('k-used sigue viva: la ventana no quedó en el pasado');
+    if (alive('k-other') !== '1') throw new Error('k-other dejó de estar viva: el filtro por clave no discrimina');
+  });
+}
+
 // El conflicto de escritura TRANSITORIO, que el UseCaseMediator del modelo documental reintenta
 // (hallazgo 7 de R9). Aquí no hay script del generador que probar: lo que se comprueba es la
 // PREMISA de la que depende ese Java, contra un mongod real y no contra la documentación, que no la
@@ -535,6 +563,7 @@ const PLAN = [
       await outboxScenarios(evaluate);
       await agingScenarios(evaluate);
       await deletionAgingScenarios(evaluate);
+      await idempotencyExpiryScenarios(evaluate);
     }
   }
 ];

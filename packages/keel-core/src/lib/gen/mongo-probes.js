@@ -232,3 +232,12 @@ export function abandonOutboxScript(attempts) {
 export function clearAbandonedScript(attempts) {
   return `db.getCollection("${OUTBOX.collection}").deleteMany({ ${OUTBOX.publishedAt}: null, ${OUTBOX.attempts}: { $gte: ${attempts} } })`;
 }
+
+/**
+ * Caduca la clave de idempotencia `{key}` en documental (`expireIdempotencyKey` del arnés, G74): `expires_at` un segundo
+ * antes de `created_at`, en todos los documentos con esa clave (el `_id` es `{ operation_scope, idempotency_key }`), e
+ * IMPRIME cuántos caducó. Es la sentencia de `expireIdempotencyKeyStatement` (request-idempotency.js) en documental.
+ */
+export function expireIdempotencyKeyScript() {
+  return printed('db.getCollection("idempotency_record").updateMany({ "_id.idempotency_key": "{key}" }, [{ $set: { expires_at: { $subtract: ["$created_at", 1000] } } }]).modifiedCount');
+}

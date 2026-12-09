@@ -30,6 +30,14 @@ import {
 import { needsMessagingProvisioning } from './messaging-provisioning.js';
 import { modelDeadlines } from '@keel-system/keel-core/gen/deadlines';
 import { AGE_DELETION_ENGINES, AGE_DELETION_MISS, ageDeletionStatement, deletionAgingTargets } from '@keel-system/keel-core/gen/data-lifecycle';
+import {
+  EXPIRABLE_IDEMPOTENCY_KEY,
+  EXPIRE_IDEMPOTENCY_KEY_ENGINES,
+  EXPIRE_IDEMPOTENCY_KEY_MISS,
+  expireIdempotencyKeyStatement,
+  usesRequestIdempotency as registersIdempotencyKeys
+} from '@keel-system/keel-core/gen/request-idempotency';
+import { expireIdempotencyKeyScript } from '@keel-system/keel-core/gen/mongo-probes';
 import { TIMER_ENGINES, scheduleKind, timerStatements } from '@keel-system/keel-core/gen/timer-store';
 import { agingSweeps } from '@keel-system/keel-core/gen/aging-targets';
 import { clusterRecurrings, scheduledByTimer, usesTimer } from '@keel-system/keel-core/gen/timer-plan';
@@ -2108,7 +2116,7 @@ ${hasIdempotency(model) ? `
     }
 
     // ── Estado e infraestructura ─────────────────────────────────────────────
-${resetSection(model)}${inMemoryResetSection(model)}${bashExecutableSection(model)}${httpStubSection(model)}${paymentHarnessSection(model)}${mailSection(model)}${usesMailRelayControl(model) ? mailRelayControlSection(model, mailContainer(model.service.name)) : ''}${devtoolsSection(model)}${brokerControlSection(model)}${storageControlSection(model)}${databaseControlSection(model)}${replicaSection(model)}${kafkaGroupsSection(model)}${dbSection(model)}${timerFireSection(model)}${deadlineAgingSection(model)}${deletionAgingSection(model)}${containerExecSection(model)}${securitySection(model)}}`;
+${resetSection(model)}${inMemoryResetSection(model)}${bashExecutableSection(model)}${httpStubSection(model)}${paymentHarnessSection(model)}${mailSection(model)}${usesMailRelayControl(model) ? mailRelayControlSection(model, mailContainer(model.service.name)) : ''}${devtoolsSection(model)}${brokerControlSection(model)}${storageControlSection(model)}${databaseControlSection(model)}${replicaSection(model)}${kafkaGroupsSection(model)}${dbSection(model)}${timerFireSection(model)}${deadlineAgingSection(model)}${deletionAgingSection(model)}${idempotencyExpirySection(model)}${containerExecSection(model)}${securitySection(model)}}`;
 }
 
 // Proveedor de prueba de las integraciones salientes. Es infraestructura, no un
@@ -5356,6 +5364,52 @@ ${arms}
         String[] lines = aged.strip().split("\\n");
         if (!"1".equals(lines[lines.length - 1].strip())) {
             throw new IllegalStateException("ageDeletion: " + entity + " " + id + " ${AGE_DELETION_MISS}.");
+        }
+    }
+`;
+}
+
+/**
+ * `expireIdempotencyKey(clave)` (G74): caduca una clave de idempotencia ya usada, para el escenario de «la ventana caduca»
+ * sin esperar el ttlSeconds del diseño. La sentencia y el script son los de keel-core, los mismos de los otros tres
+ * arneses. '' si el diseño no registra claves o el arnés no tiene con qué.
+ */
+function idempotencyExpirySection(model) {
+  const entry = dbEntry(model);
+  if (!entry?.cliQueryArgv || !registersIdempotencyKeys(model)) return '';
+  const document = entry.kind === 'document';
+  const engine = model.stack?.database;
+  if (!document && !EXPIRE_IDEMPOTENCY_KEY_ENGINES.includes(engine)) return '';
+  const dbName = model.service.name.replaceAll('-', '_');
+  const argv = entry
+    .cliQueryArgv({ user: entry.user ? entry.user(dbName) : '', pass: entry.password ?? '', db: dbName })
+    .map((part) => javaString(part))
+    .join(', ');
+  const call = document
+    ? `mongoEval(${javaString(expireIdempotencyKeyScript())}.replace("{key}", key))`
+    : statementCall(entry, argv, `"${expireIdempotencyKeyStatement(engine).replace(':key', '" + key + "')}"`);
+  return `
+    /**
+     * Caduca la clave de idempotencia {@code key} (la de la cabecera Idempotency-Key, o la del campo del cuerpo): deja su
+     * ventana en el pasado, para el escenario de «la ventana caduca» sin esperar el ttlSeconds del diseño. Va DESPUÉS de
+     * la petición que la registró, y falla si no caducó nada (la clave aún no se usó, o es otra). La tabla y las columnas
+     * son las del registro de build: no escribas el SQL a mano.
+     *
+     * <pre>{@code
+     * expireIdempotencyKey(key);
+     * }</pre>
+     *
+     * <p>La clave admite letras, dígitos y . _ : - (lo que viaja en el literal sin escaparse mal).
+     */
+    protected static void expireIdempotencyKey(String key) {
+        if (key == null || !key.matches(${javaString(EXPIRABLE_IDEMPOTENCY_KEY)})) {
+            throw new IllegalArgumentException("expireIdempotencyKey: la clave '" + key + "' tiene caracteres que el helper no admite");
+        }
+        String expired = ${call};
+        String[] lines = expired.strip().split("\\n");
+        String last = lines[lines.length - 1].strip();
+        if (last.isEmpty() || !last.chars().allMatch(Character::isDigit) || Long.parseLong(last) < 1) {
+            throw new IllegalStateException("expireIdempotencyKey: " + key + " ${EXPIRE_IDEMPOTENCY_KEY_MISS}.");
         }
     }
 `;

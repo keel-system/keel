@@ -261,6 +261,11 @@ alcanzan envejeciendo la marca de borrado de esa fila con `ageDeletion(<Entidad>
 generadores. El barrido de la retención se adelanta con `fireTimer`. La tabla y la columna las pone el helper desde el
 modelo: con el SQL a mano, tres de cinco corridas nombraron mal la tabla.
 
+La **ventana de una clave de idempotencia** salió igual (G74): un escenario de «la clave caduca y el reintento ya no
+deduplica» no espera el `ttlSeconds` del diseño, sino que caduca esa clave con `expireIdempotencyKey(clave)` del arnés,
+en los cuatro generadores, después de la petición que la registró. La tabla y las columnas las pone el helper: a mano,
+un agente escribió el UPDATE sin `WHERE` y caducó las claves de todos los escenarios.
+
 Dos matices que esa salida deja escritos, porque es donde se tuerce:
 
 - **Se envejece la fila, no el umbral.** `unansweredAfterSeconds` es global: bajarlo en el perfil de prueba se

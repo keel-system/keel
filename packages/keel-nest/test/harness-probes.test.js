@@ -86,7 +86,7 @@ test('todo ayudante que pasa por la base es asíncrono, y lo que lo llama lo esp
     flowOf('profile-directory'),
     flowOf('payment-checkout')
   ];
-  const helpers = ['db', 'mongoEval', 'resetState', 'fireTimer', 'fireSchedule', 'fireAgedSweeps', 'ageDeletion', 'ageForDeadline', 'ageForReconciliation', 'holdFromReconciliation', 'stallInFlight', 'putInFlight', 'inFlightWithoutClock', 'clearAbandonedOutboxEvents', 'databaseAccepts'];
+  const helpers = ['db', 'mongoEval', 'resetState', 'fireTimer', 'fireSchedule', 'fireAgedSweeps', 'ageDeletion', 'expireIdempotencyKey', 'ageForDeadline', 'ageForReconciliation', 'holdFromReconciliation', 'stallInFlight', 'putInFlight', 'inFlightWithoutClock', 'clearAbandonedOutboxEvents', 'databaseAccepts'];
   const seen = new Set();
   for (const text of flows) {
     for (const helper of helpers) {

@@ -16,6 +16,7 @@ import { rescueProbes } from '@keel-system/keel-core/gen';
 import { documentShape } from '@keel-system/keel-core/gen/document';
 import { csString } from './render.js';
 import { documentDeletionAgingMembers } from './data-lifecycle.js';
+import { documentIdempotencyExpiryMembers } from './idempotency-expiry.js';
 import { documentAgingTargets as agingTargets } from '@keel-system/keel-core/gen/aging-targets';
 
 /** Un par [prefijo, sufijo] de un script partido, como tupla C#. */
@@ -41,7 +42,7 @@ export function documentFlowMembers(model, probe) {
   // El cronómetro (inc. 8 del plan 2.26): FireTimer, y los helpers que adelantan el barrido tras fabricar su precondición.
   // El borrado envejecido (DSL 2.28): AgeDeletion, con el script de keel-core.
   const deletions = documentDeletionAgingMembers(model);
-  members.push(...rescue, ...aging, ...deadlines, ...deletions, ...fireTimerMembers(model, fireTimerScript));
+  members.push(...rescue, ...aging, ...deadlines, ...deletions, ...documentIdempotencyExpiryMembers(model), ...fireTimerMembers(model, fireTimerScript));
   if (rescue.length > 0 || aging.length > 0 || deadlines.length > 0 || deletions.length > 0) {
     members.push(`    /// <summary>Un id de documento para un script: valida la forma antes de meterlo dentro de <c>UUID("…")</c>.</summary>
     private static string DocumentId(string id) =>

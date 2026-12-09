@@ -17,7 +17,7 @@
 // Y las de los LOTES ASÍNCRONOS (DSL 2.30, fase B, gen/batch-store.js): el alta con su clave y su ventana (D13), la valla
 // del cursor (D9), la página de resultados, el final de una sola vez y la purga de lo terminado (D10).
 //
-// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease]
+// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease]
 //   (podman o docker; ~1 min). Con sabotaje, verde = el sabotaje cae en exactamente sus casos.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -27,6 +27,7 @@ import { DATABASES } from '../src/lib/gen/infra-catalog.js';
 import { timerStatements, expandList, NIL_ENTITY_ID, TIMER_ENGINES } from '../src/lib/gen/timer-store.js';
 import { GENERATOR_TABLES, schemaStepSql } from '../src/lib/gen/schema-steps.js';
 import { ageDeletionStatement } from '../src/lib/gen/data-lifecycle.js';
+import { expireIdempotencyKeyStatement } from '../src/lib/gen/request-idempotency.js';
 import { historyCountSql, historyFieldRows, historyPageSql, historyStatements } from '../src/lib/gen/history-store.js';
 import { batchStatements, batchSyncStatements } from '../src/lib/gen/batch-store.js';
 
@@ -53,6 +54,10 @@ const SABOTAGES = {
   'age-deletion-live': { breaks: ['ageDeletion'], onlyIn: 'postgresql', apply: (s) => s, aging: (q) => q.replace(' AND deleted_at IS NOT NULL', '') },
   // ageDeletion con el signo cambiado: la marca se va al futuro y la ventana no vence nunca.
   'age-deletion-sign': { breaks: ['ageDeletion'], apply: (s) => s, aging: (q) => q.replace(' - make_interval', ' + make_interval').replace('DATE_SUB(', 'DATE_ADD(') },
+  // expireIdempotencyKey sin el WHERE (lo que escribió a mano un agente, G74): caduca las claves de todos los escenarios.
+  'expire-key-all': { breaks: ['expireIdempotencyKey'], apply: (s) => s, expiry: (q) => q.replace(/ WHERE idempotency_key = ':key'/, '') },
+  // expireIdempotencyKey con el signo cambiado: la ventana se va después de la creación y la clave sigue viva.
+  'expire-key-future': { breaks: ['expireIdempotencyKey'], apply: (s) => s, expiry: (q) => q.replace("created_at - interval '1 second'", "created_at + interval '1 day'").replace('DATE_SUB(created_at', 'DATE_ADD(created_at').replace('INTERVAL 1 SECOND', 'INTERVAL 1 DAY') },
   // El cursor sin la valla (D9): avanza aunque otra réplica ya lo moviera, y el elemento de quien perdió el trabajo se confirma.
   'batch-fence': { breaks: ['lote-valla'], apply: (s) => s, batch: (b) => ({ ...b, advance: b.advance.replace(' AND next_index = :index', '') }) },
   // La repetición sin mirar la ventana de la clave (D13): una clave caducada sigue devolviendo el trabajo viejo.
@@ -352,6 +357,23 @@ async function check(engine) {
       'ageDeletion',
       agedGone === '1' && agedLive === '0' && agedNone === '0' && days > 30.9 && days < 31.1 && stillLive,
       `borrada ${agedGone}, viva ${agedLive}, otro id ${agedNone}; la borrada lo está hace ${days.toFixed(2)} días`
+    );
+
+    // expireIdempotencyKey (G74): la tabla del registro la creó el paso de esquema de arriba. Dos claves vivas; se caduca una.
+    const expiryReference = expireIdempotencyKeyStatement(engine);
+    const expiry = sabotage && SABOTAGES[sabotage].expiry ? SABOTAGES[sabotage].expiry(expiryReference) : expiryReference;
+    const nowSql = engine === 'postgresql' ? 'now()' : 'UTC_TIMESTAMP(6)';
+    const inAnHour = engine === 'postgresql' ? "now() + interval '1 hour'" : 'DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 1 HOUR)';
+    sql(engine, name, `INSERT INTO idempotency_record (operation_scope, idempotency_key, signature, resource_id, created_at, expires_at) VALUES ('createReservation', 'k-used', 'sig', 'r1', ${nowSql}, ${inAnHour}), ('createReservation', 'k-other', 'sig', 'r2', ${nowSql}, ${inAnHour});`);
+    const expire = (key) => sql(engine, name, expiry.replace(':key', key)).at(-1)?.[0];
+    const expiredUsed = expire('k-used');
+    const expiredMissing = expire('k-missing');
+    const alive = (key) => sql(engine, name, `SELECT count(*) FROM idempotency_record WHERE idempotency_key = '${key}' AND expires_at > ${nowSql};`).at(-1)?.[0];
+    step(
+      engine,
+      'expireIdempotencyKey',
+      expiredUsed === '1' && expiredMissing === '0' && alive('k-used') === '0' && alive('k-other') === '1',
+      `caducadas ${expiredUsed} (k-used), ${expiredMissing} (clave sin usar); viva k-used ${alive('k-used')}, viva k-other ${alive('k-other')}`
     );
 
     // El historial (DSL 2.29, gen/history-store.js): las dos tablas las creó el paso de esquema de arriba.

@@ -18,6 +18,7 @@ import { CLOCK, OUTBOX, PRINT_WRAPPER, abandonOutboxScript, ageClockScript, clea
 import { documentAgingTargets } from '@keel-system/keel-core/gen/aging-targets';
 import { rescueProbes } from '@keel-system/keel-core/gen/scheduling';
 import { alignRows, goString } from '../lib/go-source.js';
+import { documentIdempotencyExpiryMembers } from './idempotency-expiry.js';
 
 /** La base de prueba como contenedor al que se le pueden mandar scripts de mongosh (documental). */
 export function documentProbe(model) {
@@ -105,6 +106,8 @@ func (s *Scenario) MongoEval(script string) string {
   members.push(...documentDeadlineAgingMembers(model));
   // El borrado lógico (DSL 2.28): AgeDeletion retrasa la marca de borrado de un documento ya borrado.
   members.push(...documentDeletionAgingMembers(model));
+  // La clave de idempotencia caducada (G74): ExpireIdempotencyKey, con el script de keel-core.
+  members.push(...documentIdempotencyExpiryMembers(model));
   // Quien mete un id en un script: el rescate, la reconciliación, los plazos y el borrado. Sin ninguno, sería una función sin usar.
   if (members.length > 1) {
     members.push(String.raw`func (s *Scenario) documentID(id string) string {
