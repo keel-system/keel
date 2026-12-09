@@ -415,7 +415,7 @@ con `--setup-only` (los cuatro `build` limpios).
 - La matriz sale verde en las cuatro con defectos dentro. Los tres huecos los encontraron los clasificadores, no los agentes.
 - **Defecto de las herramientas** (arreglado, `6bb6a002`): `fetch` sobre el lote entero volvió a encender tres sandboxes ya detenidos (leer uno detenido lo arranca). Ahora sin `--tech` solo trae los encendidos.
 
-**G70 (PENDIENTE, los cuatro; `race-conflict-as-resolved`):** un conflicto de versión en un consumo se da por «carrera resuelta» y el mensaje se pierde.
+**G70 (hecho, 2026-12-09, `545acfad`, los cuatro; `race-conflict-as-resolved`):** un conflicto de versión en un consumo se da por «carrera resuelta» y el mensaje se pierde.
 - La nota de la carrera (`triggerRaces` de `racingOperations`, `keel-core/gen/model.js`) dice en nest, dotnet y go «Se rechaza de DOS formas y las dos son esta carrera: la transición inválida … y el conflicto de concurrencia; trátalas juntas». En keel-spring solo la primera frase.
 - Los cuatro agentes registran y confirman el mensaje ante `CONCURRENT_MODIFICATION`.
 - Un conflicto de versión solo dice que otro escribió la fila en medio (un `StockCountAdjusted`, o una confirmación tras la cual la liberación sigue siendo legal). La reserva se queda en `awaitingStock` o se pierde la compensación.
@@ -427,13 +427,13 @@ con `--setup-only` (los cuatro `build` limpios).
   - Cada generador pone el nombre del conflicto y de la transición inválida en su lenguaje (como en G69).
   - **Red:** paridad de la nota en los cuatro. Medir el redespacho en vivo pide un escenario de carrera que la sonda no trae; valorar una sonda de `broker-check`.
 
-**G71 (PENDIENTE, solo keel-spring; `spring-single-root-repository`):** el handler de una operación sin señal de entidad sale sin repositorio.
+**G71 (hecho, 2026-12-09, `eb0f6e3c`, solo keel-spring; `spring-single-root-repository`):** el handler de una operación sin señal de entidad sale sin repositorio.
 - `noteStockCount` no tiene payload de entidad, nombre ni transiciones, y el servicio tiene un solo agregado.
 - `repositoryOf` (`keel-core/gen/features.js`) cubre ese caso desde la corrida 9e. `keel-spring/src/scaffold/services.js` calcula los candidatos a mano y no lo cubre.
 - El agente añadió el campo y el constructor dentro del TODO, sin reportarlo.
 - **Arreglo:** el candidato de keel-spring cae a `repositoryOf` cuando los suyos no dan raíz. Prueba: `NoteStockCountCommandHandler` con el repositorio inyectado.
 
-**G72 (PENDIENTE, keel-core y los cuatro; `retry-not-found-shared-destination`):** un `retryNotFound: true` imposible pasa la puerta y build lo descarta sin avisar.
+**G72 (hecho, 2026-12-09, `6ab71122`, keel-core y los cuatro; `retry-not-found-shared-destination`):** un `retryNotFound: true` imposible pasa la puerta y build lo descarta sin avisar.
 - `missingTargetRetryDestinations` (`keel-core/gen/dead-letter.js`) decide por destino: una suscripción `tryRecord` en el mismo topic o cola anula el `true` de las otras.
 - En Kafka y RabbitMQ se descarta (`RETRIES_NOT_FOUND = Set.of()`, `RetriesNotFound = false`); en SNS/SQS, con cola por suscripción, se cumple. El mismo diseño se comporta distinto por broker.
 - `CHK-MSG-RETRY-NOT-FOUND-UNUSABLE` (`crossrefs.js`) mira cada suscripción por separado y no lo vio; el careo de FL-RES-004 tampoco.
@@ -442,7 +442,24 @@ con `--setup-only` (los cuatro `build` limpios).
   - La puerta avisa del `retryNotFound: true` sobre un destino que comparte con una suscripción `tryRecord`, con su mutación en el corpus.
   - Build avisa al descartarlo, desde lo neutral.
 
+**Cómo quedaron G70, G71 y G72:**
+- **G70:**
+  - `keel-core/src/lib/gen/race-notes.js` (`raceNoteLines`, `RACE_NOTE_MARKERS`) en los cuatro emisores de la nota del mensaje.
+  - Las 21 skills de broker reescritas; el ejemplo de Go con `redispatchOnConflict`.
+  - Paridad en `keel-go/test/race-note-parity.test.js`, falsada con la nota vieja.
+  - Sin red en vivo del redespacho: lo escribe el agente, y lo sostienen la nota y las skills.
+- **G71:** `services.js` de keel-spring cae a `repositoryOf`. Prueba `test/single-root-repository.test.js`, falsada.
+- **G72:**
+  - `CHK-MSG-RETRY-NOT-FOUND-SHARED` compara por ORIGEN: en Kafka y RabbitMQ el destino sale del `source`. Una primera versión por canal fallaba en las dos direcciones.
+  - Su mutación se apoya en la extensión `compensation` del corpus, que tenía el mismo defecto latente.
+  - Build avisa al descartar el `true` (`ignoredRetryNotFound`, `gen/dead-letter.js`).
+  - Las fixtures `stock-reservation` y `stock-reservation-events` pasan a `false` (decisión del usuario), y la sonda también (keel-probes `21ecd63`).
+  - `catalog-extended` no salta: orígenes distintos.
+- **Redes en sandboxes** (`20261209-0746`, `-0752` y `-0752-2`):
+  - las seis suites unitarias y las cuatro de tipos;
+  - `broker-check --broker=snssqs` de go, dotnet y nest;
+  - todo en verde.
+
 **Para retomar:**
-1. Corregir el diseño de la sonda (keel-probes): `retryNotFound: false`, careo y `--ready` 13/13.
-2. G72, G71 y G70, uno a uno.
-3. Control de stock-reservation-events con la misma matriz.
+1. Control de stock-reservation-events con la misma matriz (keel-probes `21ecd63`). Mide G70 (ningún listener confirma un conflicto de versión como carrera), G71 (spring sin tocar el constructor de `NoteStockCountCommandHandler`) y G72 (sin `design-gaps.yaml` de retryNotFound).
+2. Opcional: una red en vivo del redespacho de G70 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
