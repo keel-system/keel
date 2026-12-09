@@ -468,9 +468,12 @@ public sealed partial class SnsSqsConnection : IHostedService, IDisposable
             {
                 return;
             }
-            catch (Exception error) when (error is AmazonServiceException or AmazonClientException or HttpRequestException or TaskCanceledException)
+            catch (Exception error) when (!stopping.IsCancellationRequested)
             {
                 // La cola o el broker no están (LocalStack reiniciado, la topología sin sembrar): se resuelve otra vez.
+                // Cualquier fallo mientras no se pida parar, no solo los del SDK (G84, sonda stock-reservation): una
+                // IOException cruda del socket a mitad del sondeo escapaba del filtro y la tarea del consumidor moría sin
+                // log. Kafka ya reintenta así (kafka.js).
                 polling = false;
                 queueUrl = null;
                 deadLetterUrl = null;
