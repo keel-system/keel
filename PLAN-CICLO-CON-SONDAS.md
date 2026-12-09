@@ -460,6 +460,35 @@ con `--setup-only` (los cuatro `build` limpios).
   - `broker-check --broker=snssqs` de go, dotnet y nest;
   - todo en verde.
 
+**Control de stock-reservation-events** (lote `stock-reservation-events-20261209-0900`, generadores en `2fdd473c`; desde este lote, otra cuenta de Claude en los sandboxes):
+
+| Corrida | Matriz | Huella | audit sin declarar | Huecos del generador (1.ª tanda → control) | Tokens de salida |
+|---|---|---|---|---|---|
+| spring-kafka | 14/14 OK | 7 de 250 | 0 | 3 → 1 (G73) | 32 k |
+| nest-snssqs-mysql | 14/14 OK | 9 de 232 | 0 | 1 → 1 (G73) | 29 k |
+| dotnet-rabbitmq | 14/14 OK | 9 de 259 | 0 | 2 → 1 (G73) | 30 k |
+| go-kafka | 14/14 OK | 9 de 224 | 0 | 2 → 1 (G73) | 34 k |
+
+- Registrado en `docs/corridas/2026-12-09-stock-reservation-events-<tech>-<variante>-control.md`.
+- **G70:** los cuatro vuelven a despachar ante el conflicto de versión.
+- **G71:** spring ya no toca el constructor.
+- **G72:** no hay `design-gaps.yaml`. La regla nueva no se ejerce con el diseño ya en `false`; la miden la puerta, su mutación y la prueba de keel-core.
+- Los cuatro clasificadores coinciden en un residuo de G70: G73.
+
+**G73 (PENDIENTE, keel-core y los cuatro; `tryrecord-version-conflict-lost`):** el conflicto de versión de una suscripción `tryRecord` pierde el mensaje.
+- `noteStockCount` no transiciona: su suscripción marca el mensaje con `tryRecord` y despacha.
+- Un conflicto de versión con un StockReserved o un StockRejected simultáneo sobre la misma reserva pierde el recuento sin error. Va al descarte (dotnet) o se marca y se pierde (nest), y ni la reentrega lo salva.
+- La nota de redespacho de G70 solo sale con `triggerRaces`, que exige transiciones.
+- `decisions.yaml` de la sonda acepta perder la entrega ante «un fallo pasajero del handler». Pero un conflicto de versión se puede redespachar en el acto sin riesgo, y el usuario decidió abrirlo (2026-12-09).
+- **Arreglo:**
+  - La regla de `race-notes.js` se extiende a toda suscripción `tryRecord` cuya operación escribe una raíz con bloqueo optimista: vuelve a despachar ante el conflicto, hasta 3 veces.
+  - Lo neutral en keel-core: el predicado y la línea. Llega a los cuatro emisores y a la sección de las skills de broker. Con su paridad.
+
+**Observaciones de los clasificadores** (no son huecos):
+- FL-RES-001-D de dotnet envejece la clave de idempotencia con SQL a mano, sin `WHERE`: no hay helper como `ageDeletion`.
+- El TODO de la factory de la entidad pide aplicar los invariantes, cosa que desde DSL 2.31 hace el save.
+- El healthcheck de LocalStack sale `unhealthy` en nest-snssqs aunque `validate-infra.sh` pasa.
+
 **Para retomar:**
-1. Control de stock-reservation-events con la misma matriz (keel-probes `21ecd63`). Mide G70 (ningún listener confirma un conflicto de versión como carrera), G71 (spring sin tocar el constructor de `NoteStockCountCommandHandler`) y G72 (sin `design-gaps.yaml` de retryNotFound).
-2. Opcional: una red en vivo del redespacho de G70 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
+1. G73 y su control (la misma matriz).
+2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
