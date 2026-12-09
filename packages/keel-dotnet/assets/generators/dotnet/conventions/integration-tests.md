@@ -32,6 +32,7 @@ Lo genera build y **no se edita** (ver § El arnés es del generador). Un flujo 
 | `AssertJson(esperado, response)` | el cuerpo entero contra el JSON esperado, **estricto** (ni una clave de más ni de menos, números por su texto, listas en orden), con los comodines `"<uuid>"`, `"<instant>"` y `"<any>"` para lo que genera el servidor |
 | `RouteBase` | el prefijo de todas las rutas (basePath + versión) |
 | `Db(sql)` | una sentencia contra la base de prueba (solo con persistencia): para lo que no se ve por HTTP |
+| `ExpireIdempotencyKey(clave)` | caduca una clave de idempotencia ya usada (solo si el diseño registra claves), para el escenario de «la ventana caduca»: después de la petición que la registró, y nunca con `Db` a mano |
 | `await QueryCount()` / `await QueryExecutions()` | las sentencias SQL que han emitido las peticiones HTTP, contadas por el propio servidor (solo con API y persistencia relacional): para los `Then` de **coste**. `QueryCount()` cuenta lecturas y escrituras; `QueryExecutions()`, solo lecturas, y es la que va cuando el When **escribe**. El relay, las purgas y los barridos no cuentan: corren fuera de una petición. Ver § Afirmar el coste |
 | `ResetState()` | el reset, a mano (la base ya lo hace al empezar cada flujo) |
 | `Eventually(cond, plazo?, mensaje?)` | espera a que algo asíncrono se cumpla |

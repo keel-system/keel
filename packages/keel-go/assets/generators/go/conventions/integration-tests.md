@@ -46,6 +46,7 @@ Lo genera build en el mismo paquete (`flow_test.go`, `harness_test.go`, `server_
 | `s.AssertJSON(esperado, got)` | el cuerpo entero contra el JSON esperado, **estricto** (ni una clave de más ni de menos, números por su texto, listas en orden), con los comodines `"<uuid>"`, `"<instant>"` y `"<any>"` para lo que genera el servidor |
 | `RouteBase` | el prefijo de todas las rutas (basePath + versión) |
 | `s.Db(sql)` | una sentencia contra la base de prueba (solo con persistencia): para lo que no se ve por HTTP |
+| `s.ExpireIdempotencyKey(clave)` | caduca una clave de idempotencia ya usada (solo si el diseño registra claves), para el escenario de «la ventana caduca»: después de la petición que la registró, y nunca con `s.Db` a mano |
 | `s.QueryCount()` / `s.QueryExecutions()` | las sentencias SQL que han emitido las peticiones HTTP, contadas por el propio servidor (solo con API y persistencia relacional): para los `Then` de **coste**. `QueryCount` cuenta lecturas y escrituras; `QueryExecutions`, solo lecturas, y es la que va cuando el When **escribe**. Ver § Afirmar el coste |
 | `s.ResetState()` | el reset, a mano (`StartFlow` ya lo hace al empezar cada flujo) |
 | `s.Eventually(cond, plazo, mensaje)` | espera a que algo asíncrono se cumpla (plazo cero: 10 s) |

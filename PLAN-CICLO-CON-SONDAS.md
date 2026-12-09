@@ -516,6 +516,13 @@ con `--setup-only` (los cuatro `build` limpios).
   - `go-check --fixtures` destapó un `+` con espacios en la lista de argumentos que gofmt no admite.
 - **Documentado en** `validation-scenarios.md` y en la tabla de ayudantes de nest.
 
+**Control de G74** (lote `stock-reservation-events-20261209-1049`, generadores en `34b8f5a1`, `claude-sonnet-5-5`):
+- Las cuatro corridas salen 14/14, sin reescritos sin declarar y con 0 huecos del generador y del diseño según `corrida-classifier`.
+- **G74:** los cuatro flujos de FL-RES-001-D caducan la clave con el helper; ninguno escribe SQL sobre `idempotency_record`.
+- Tras el control, el helper entra en las convenciones de pruebas de go, spring y dotnet (el clasificador de go vio que solo la de nest lo nombraba).
+- Pendiente en la sonda: el Given de FL-RES-001-D aún dice «envejece `expires_at` directamente». Cambiarlo obliga a recarear el flujo, así que se deja para la próxima versión de la sonda.
+- `cloud-runs.js` usa ahora `claude-sonnet-5-5` por defecto (`386d21a0`): sin `--model` el sandbox usaba el modelo de la cuenta.
+
 **Para retomar:**
 1. Decidir los candidatos que quedan arriba.
 2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.

@@ -675,6 +675,11 @@ Toda afirmación del `Then` se comprueba, por orden de preferencia:
    `visibility: private` no hay URL pública —el `ResponseDto` lleva la key— y la vía es la
    operación del diseño que firma o media el acceso, no un atajo por la infraestructura.
 4. Por **la base de datos**, con `db("cli", "arg", …)` —`dbShell("…")` **solo** si hace falta un
+   pipe o una redirección—, para el efecto que ninguna operación del diseño devuelve. Antes de
+   escribir una sentencia, mira si hay helper: la ventana de una clave de idempotencia se caduca
+   con `expireIdempotencyKey(clave)` (después de la petición que la registró), nunca con un
+   `UPDATE` a mano; el resto de este punto vale para lo que no tiene helper. Con `db(...)`, igual:
+   `db("cli", "arg", …)` —`dbShell("…")` **solo** si hace falta un
    pipe o una redirección—, para el efecto que ninguna operación del diseño devuelve. Resuelve el
    contenedor correcto por sí solo: con Mongo y con Oracle la CLI vive dentro del contenedor de la
    BD, no en el toolbox, y esa regla no se escribe a mano en una clase de prueba. El javadoc del
