@@ -555,6 +555,25 @@ Ningún defecto de build rodeado en el código. Lo que vieron los cuatro clasifi
 
 - Candidatos sin G: un helper del arnés para sondear un trabajo de lote (spring escribió `awaitJob`; segunda evidencia); la `durationMinutes` del triage mide solo al orquestador (tercera vez que lo ve un clasificador).
 
+### Sonda `profile-directory` (ciclo de vida del dato e historial)
+
+Fixture de keel-system en keel-probes (`probes/profile-directory/`): 13/13 y `check` sin avisos en los cuatro. Mide `data-lifecycle` y `history` (17 de 35 mecanismos con sonda). Matriz con los motores al revés que product-catalog.
+
+**Primera tanda** (lote `profile-directory-20261209-1236`, generadores en `1252746c`, Sonnet 5.5 por defecto, verificado):
+
+| Corrida | Matriz | Huella | audit: sin declarar | Huecos del generador | Tokens de salida |
+|---|---|---|---|---|---|
+| spring-mysql | 37/37 OK | 6 de 228 | 0 | 0 (duplica la unicidad del correo) | 33 k |
+| nest-postgresql | 37/37 OK | 7 de 203 | 0 | 1 (duplica la unicidad del correo) | 28 k |
+| dotnet-mysql | 37/37 OK | 7 de 227 | 0 | 0 | 28 k |
+| go-postgresql | 37/37 OK | 7 de 198 | 0 | 0 | 29 k |
+
+Ningún defecto de build rodeado en los mecanismos de la sonda: los cuatro usan `ageDeletion` y `fireTimer`, y la ventana, la unicidad entre vivas, el historial y la purga los pone build.
+- **G79 (abierto, `adapter-error-note`):** hermano de G75. La nota del handler sigue diciendo «Error: lanzar/devolver …» para los códigos que produce build (el `error` de `restorableFor`, que lanza el adaptador, y los de las constraints únicas, que traduce `PersistenceErrors`). En `restoreMyCard` contradice la línea de arriba («no compruebes la ventana ni la clave a mano»). nest y spring añadieron una lectura previa con `findByEmail` (redundante, con carrera y con otro `message`); dotnet y go la ignoraron. Los cuatro builds la llevan.
+- **G80 (abierto, `history-note-absence`):** `historyNote` (`gen/history.js`) dice «vacío si la raíz no existe…» y el puerto de nest, dotnet y go devuelve null (o `found=false`): un agente que lo leyera literal haría 404 de una página sin elementos. Ninguno cayó.
+- Candidatos sin G: un helper del arnés para contar el historial de una raíz (los cuatro escribieron el `SELECT … FROM change_history` a mano; acertaron porque el diseño nombra la tabla, el mismo patrón que dio `ageDeletion`); el 409 de `uk_contact_cards_natural` lleva el mensaje del alta también en la restauración.
+- Registrado en `docs/corridas/2026-12-09-profile-directory-<tech>-<motor>.md`.
+
 **Para retomar:**
 1. Decidir los candidatos que quedan arriba.
 2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
