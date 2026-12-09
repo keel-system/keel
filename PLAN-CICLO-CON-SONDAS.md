@@ -537,9 +537,14 @@ Fixture de keel-system en keel-probes (`probes/product-catalog/`): 13/13 y `chec
 | go-mysql | 36/36 OK | 9 de 225 | 0 | 0 (duplica la guarda) | 35 k |
 
 Ningún defecto de build rodeado en el código. Lo que vieron los cuatro clasificadores, todo neutral de keel-core:
-- **G75 (abierto, `invariant-note-contradiction`):** cuando el `code` de un error de la operación es el `error` de un check de la raíz que se guarda, la nota del handler dice «no repitas la guarda» y a la vez «Error: lanzar …» (`operationError`), y el TODO del método semántico de la entidad pide «que valide la regla del diseño». nest, dotnet y go duplicaron el check en `activate()`. Por eso el 422 de FL-PRD-007-D sale del código del agente y la guarda del `save` queda sin medir: con ella rota, la suite seguiría en verde.
-- **G76 (abierto, `guard-note-by-name`):** `guardedRootsWrittenBy` lee `targetEntity`, que sin payload con entidad sale de `entityFromOperationName`. `importProducts` lleva la nota de la guarda; `importCatalog`, con la misma forma, no. Sin efecto en esta tanda.
-- **G77 (abierto, puerta):** ningún escenario manda `?sort=` y no hay `CHK-SCEN-SORTABLE-UNCOVERED`, al contrario que con lotes, lectura acotada e historial. La tanda no midió el orden del cliente.
+- **G75 (hecho, `77021d5e`, `invariant-note-contradiction`):** cuando el `code` de un error de la operación es el `error` de un check de la raíz que se guarda, la nota del handler dice «no repitas la guarda» y a la vez «Error: lanzar …» (`operationError`), y el TODO del método semántico de la entidad pide «que valide la regla del diseño». nest, dotnet y go duplicaron el check en `activate()`. Por eso el 422 de FL-PRD-007-D sale del código del agente y la guarda del `save` queda sin medir: con ella rota, la suite seguiría en verde.
+- **G76 (hecho, `77021d5e`, `guard-note-by-name`):** `guardedRootsWrittenBy` lee `targetEntity`, que sin payload con entidad sale de `entityFromOperationName`. `importProducts` lleva la nota de la guarda; `importCatalog`, con la misma forma, no. Sin efecto en esta tanda.
+- **G77 (hecho, `c254131e`, puerta):** ningún escenario manda `?sort=` y no hay `CHK-SCEN-SORTABLE-UNCOVERED`, al contrario que con lotes, lectura acotada e historial. La tanda no midió el orden del cliente.
+- **Los arreglos:**
+  - G75: la línea del error que produce la guarda dice que no es del handler (`guardedErrorNote`) y el TODO del método semántico excluye las invariantes (`semanticRuleClause`).
+  - G76: `guardedRootsWrittenBy` suma la raíz de `repositoryOf`.
+  - G77: `CHK-SCEN-SORTABLE-UNCOVERED` con su mutación; la fixture y la sonda ganan `FL-PRD-005-D` (`?sort=sku,desc` y el 400 de `?sort=apiToken`), careado como pasada 2.
+  - Paridad de los cuatro en `guarded-error-note-parity.test.js`, falsada; unit y typecheck en verde (`20261209-1137`).
 - Candidatos sin G: un helper del arnés para sondear un trabajo de lote (spring escribió `awaitJob`; segunda evidencia); la `durationMinutes` del triage mide solo al orquestador (tercera vez que lo ve un clasificador).
 
 **Para retomar:**
