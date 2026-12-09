@@ -371,3 +371,38 @@ Todas van en medium salvo `go-check --fixtures`: con 16 GB comprueba 4 fixtures 
 - **En el sandbox `/tmp` es un tmpfs de la mitad de la RAM.** Los proyectos que generan las redes (`tmpDir()` de las pruebas) gastaban memoria y lo llenaban: en medium, una aparente falta de memoria; en large, «No space left on device». `run-net.sh` pone `TMPDIR` en el disco.
 - **La creación desde una plantilla recién guardada puede agotar la espera** («operation wait budget exceeded»). `createSandbox` reintenta.
 - **Linux mide lo que Windows no.** `ts-check` de keel-nest prueba el apagado con SIGTERM solo fuera de Windows, y en el sandbox salió rojo: el servidor termina por la señal y no con 0 (G65 candidato).
+
+## 12. Matriz de stacks, cola, tokens y triage
+
+Una **sonda** se corre con una **matriz**: el mismo diseño con varios stacks, una corrida por entrada. Las sondas viven
+en el workspace `../keel-probes`, cada una con su `probes/<sonda>/matrix.yaml` y sus `stacks/`.
+
+```bash
+cd ../keel-probes
+node ../keel-system/scripts/cloud-runs/cloud-runs.js launch --design . --service job-dispatch-cycles \
+     --matrix probes/job-dispatch-cycles/matrix.yaml --model claude-sonnet-5-5 [--max-parallel 4] [--setup-only]
+node ../keel-system/scripts/cloud-runs/cloud-runs.js watch  <lote>      # trae, hace el triage, detiene y lanza la cola
+node ../keel-system/scripts/cloud-runs/cloud-runs.js triage <lote>      # rehace TRIAGE.md
+node ../keel-system/scripts/cloud-runs/cloud-runs.js resume <lote>      # tras el límite de uso: lanza lo encolado
+```
+
+```yaml
+# probes/<sonda>/matrix.yaml: en diagonal, cada generador con otro stack
+runs:
+  - { tech: spring, variant: postgresql, stack: stacks/postgresql.json }
+  - { tech: nest,   variant: mysql,      stack: stacks/mysql.json }
+```
+
+- **La clave de cada corrida es `<tech>-<variante>`.** Va en el nombre del sandbox y en la carpeta de lo traído.
+- **`--max-parallel`** vale 4 por defecto. Las demás corridas quedan `queued`, y `watch` las lanza cuando una termina.
+- **El límite de uso de la suscripción.** Si una corrida para por él (lo dicen `agent.err` o el `result` del agente), queda `quota-exhausted` y `watch` deja de lanzar lo encolado: gastaría la cuota para parar igual. `resume` lo retoma.
+- **`TRIAGE.md`** sale de lo que dejó cada corrida y NUNCA de su informe:
+  - la matriz: la última línea `RESULTADO:` de `score-scenarios.sh`;
+  - la huella y `audit` de `corrida-metrics`, con los sellados y reformados sin declarar;
+  - `generator-gaps.yaml` y `design-gaps.yaml`;
+  - los tokens del `result` de stream-json: salida, entrada y caché, turnos y minutos.
+  
+  Cómo leerlo: `.claude/skills/harden-generators/references/triage.md`.
+- **Probar una matriz nueva sin gastar cuota:** `--setup-only` crea los sandboxes y hace el build de cada variante sin lanzar al agente. Después, `fetch` y `remove`.
+
+El ciclo entero (elegir la sonda, la tanda, el triage, clasificar, arreglar uno a uno y verificar con `nets.js`, y el control) lo conduce la skill `harden-generators`.
