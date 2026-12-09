@@ -52,6 +52,7 @@ import { uploadHandlerNotes } from './storage.js';
 import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
 import { READ_SCOPE_FIELD, readScopeHandlerNote } from './read-scope.js';
 import { EXPECTED_VERSIONS, carriesExpectedVersions, conditionalHandlerNote, returnsVersioned, versionedType } from './conditional-writes.js';
+import { claimedTransition, claimedTransitionNote } from '@keel-system/keel-core/gen/claimed-transitions';
 
 export function generate(model) {
   const files = [];
@@ -559,9 +560,13 @@ function handlerNotes(model, operation) {
     );
   }
   for (const transition of operation.transitions ?? []) {
+    // La que aplica el reclamo de cola de esta operación no la aplica ningún método semántico (G68).
+    const claim = claimedTransition(operation, transition);
     notes.push(
-      `Transición: ${transition.entity} ${(transition.from ?? []).join('|')} → ${transition.to}. La aplica el método semántico ` +
-        'del agregado (que llama a transitionTo), nunca el handler asignando el estado.'
+      claim
+        ? claimedTransitionNote(claim, transition)
+        : `Transición: ${transition.entity} ${(transition.from ?? []).join('|')} → ${transition.to}. La aplica el método semántico ` +
+            'del agregado (que llama a transitionTo), nunca el handler asignando el estado.'
     );
   }
   const mailing = mailNote(model, operation);

@@ -14,6 +14,7 @@ import { DIRS, classPath, declType, entityDir, fieldImports, tsModule, tsdoc } f
 import { INVALID_TRANSITION_TS } from './exceptions.js';
 import { DOMAIN_EVENT_TS } from './events.js';
 import { lateGuardBlock, transitionNeedsClock } from './timer.js';
+import { claimedLifecycleLine } from '@keel-system/keel-core/gen/claimed-transitions';
 import { invariantMembers } from './entity-checks.js';
 
 export function generate(model) {
@@ -206,6 +207,9 @@ function renderTransitions(entity) {
   const todos = transitions
     .flatMap(({ from, to }) =>
       to.map((state) => {
+        // La aplica un reclamo de cola y ninguna otra operación (G68): sin método semántico.
+        const claimed = claimedLifecycleLine(entity.lifecycle, from, state);
+        if (claimed) return `  // ${claimed}`;
         const ops = executedBy[`${from}|${state}`] ?? [];
         const origin = ops.length ? ` (lo ejecuta ${ops.join(', ')})` : '';
         // Si la transición sale de un estado con plazo (DSL 2.26), el método recibe la hora y los plazos vigentes.

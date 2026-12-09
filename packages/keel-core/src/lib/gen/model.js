@@ -40,6 +40,7 @@ import { historyShape } from './history.js';
 import { resolvedChecks, boundGuards, invariantPlan, guardsAggregate } from './entity-checks.js';
 import { computedSpec } from './computed.js';
 import { uniqueFields } from './relational.js';
+import { attachClaimedTransitions } from './claimed-transitions.js';
 
 const CRUD_PREFIXES = ['create', 'get', 'list', 'update', 'delete'];
 
@@ -162,6 +163,8 @@ function interpret({ manifest, layers, stack = null }) {
       }
     : null;
   classifyClaims(services, entities, layers, warnings, service);
+  // Lo que un reclamo de cola ya transiciona no lo ejecuta ningún método semántico (G68).
+  attachClaimedTransitions(entities, services);
   classifyGuardClaims(services, entities, layers);
   const subscriptions = collectSubscriptions(layers, services, domainTypes, inlineEnumName, warnings, stack, service);
   const pagination = layers.api?.pagination ?? null;

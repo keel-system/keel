@@ -61,6 +61,7 @@ import { deadlineHandlerNote, lateTransitionNote } from '@keel-system/keel-core/
 import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
 import { deadlinesClass, deadlinesNamespace } from './timer.js';
 import * as history from './history.js';
+import { claimedTransition, claimedTransitionNote } from '@keel-system/keel-core/gen/claimed-transitions';
 
 /** El campo con el que un handler recibe los plazos vigentes: `verificationCodesDeadlines`. */
 export const deadlinesLocal = (model) => `${deadlinesClass(model)[0].toLowerCase()}${deadlinesClass(model).slice(1)}`;
@@ -580,9 +581,13 @@ function handlerNotes(model, operation) {
     );
   }
   for (const transition of operation.transitions ?? []) {
+    // La que aplica el reclamo de cola de esta operación no la aplica ningún método semántico (G68).
+    const claim = claimedTransition(operation, transition);
     notes.push(
-      `Transición: ${transition.entity} ${(transition.from ?? []).join('|')} → ${transition.to}. La aplica el método semántico ` +
-        'del agregado (que llama a TransitionTo), nunca el handler asignando el estado.'
+      claim
+        ? claimedTransitionNote(claim, transition)
+        : `Transición: ${transition.entity} ${(transition.from ?? []).join('|')} → ${transition.to}. La aplica el método semántico ` +
+            'del agregado (que llama a TransitionTo), nunca el handler asignando el estado.'
     );
   }
   if (sendsMail(model, operation)) {

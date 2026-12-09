@@ -341,11 +341,18 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
 - Desacuerdo con el clasificador: el `design-gaps.yaml` de spring (`runningSince` tras el rescate) lo cuenta como consulta, porque el arriendo lo fija build y `persistence.keel.yaml` lo dice en prosa. Manda el arbitraje del usuario: hueco del diseño de la sonda.
 - Dos huecos del generador que ningún agente reportó, comunes a los cuatro. Salieron dentro de TODO bien llenados, así que la matriz y `audit` no los ven:
 
-**G68 (PENDIENTE, los cuatro; `queue-claim-semantic-todo`):** build pide un método semántico para una transición que ya aplica el reclamo de cola.
+**G68 (hecho, 2026-12-09, los cuatro; `queue-claim-semantic-todo`):** build pide un método semántico para una transición que ya aplica el reclamo de cola.
 - `dispatchJobs` declara `queued → running`. `queued` es una cola, así que el reclamo generado deja la fila en running con `runningSince` en el mismo UPDATE.
 - Aun así, la entidad lleva «TODO (agente): método semántico QUEUED → RUNNING (lo ejecuta dispatchJobs)», y la nota del handler dice a la vez «el reclamo devuelve los Job ya en running» y «Transición: Job queued → running. La aplica el método semántico».
 - Los cuatro agentes escribieron un método que nadie llama: `dispatch` (spring), `startRunning` (nest), `Dispatch` (dotnet y go).
-- **Arreglo:** lo neutral en keel-core. `lifecycle.executedBy` (`gen/model.js`) no cuenta una transición que aplica un reclamo de cola (`classifyClaims`), y la nota del handler no la lista como transición del método semántico. Los cuatro `entities.js` y `services.js` leen de ahí.
+- **Arreglo:** lo neutral en `keel-core/src/lib/gen/claimed-transitions.js`.
+  - `attachClaimedTransitions` (llamado tras `classifyClaims` en `gen/model.js`) indexa `lifecycle.claimedBy` y quita la operación que reclama de `executedBy`. Si otra operación declara la misma transición, su TODO sigue.
+  - La entidad de los cuatro escribe `claimedLifecycleLine`: «la aplica el reclamo … No lleva método semántico: no lo escribas».
+  - La nota del handler de nest, dotnet y go escribe `claimedTransitionNote` en lugar de «la aplica el método semántico». keel-spring no tenía esa línea.
+  - El rescate no cambia: arrienda, y la transición es del dominio.
+  - Afecta también a `job-dispatch[-mongo]`, `notification-mailer[-mongo]` (accepted → queued) y `payout-runs` (requested → sending). Comprobado que su UPDATE escribe `status = :to`.
+- **Pruebas:** `keel-core/test/claimed-transitions.test.js` y `keel-go/test/claimed-transition-parity.test.js` (los cuatro, relacional y documental). Sin el enganche caen 2 y 8.
+- **Redes en sandboxes** (`20261209-0602`): las seis suites unitarias y las cuatro de tipos (`compile-check --subjects`, `ts-check`, `cs-check --fixtures`, `go-check --fixtures`) en verde. La de keel-go cayó en un test de paridad que G67 dejó con la firma vieja de `ageDeletion` (arreglado aparte, `ea1b5375`).
 
 **G69 (PENDIENTE, los cuatro; `rescue-save-catch-unnamed`):** la nota del rescate no nombra la carrera.
 - La nota dice «un fallo en una fila NO corta el lote: cada Save va en su try, y un conflicto de versión es la carrera… sigue con la siguiente».
@@ -358,6 +365,6 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
 - **Arreglo:** la nota nombra la excepción del conflicto de cada generador (lo que llega a Application) y fija que cualquier otro fallo se registra y el lote sigue.
 
 **Para retomar:**
-1. G68 y G69, uno a uno.
+1. G69.
 2. Control de job-dispatch-cycles (la de nest-mysql mide G67: sin tocar `flow.ts` y sin errores 1205).
 3. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).

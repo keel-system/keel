@@ -17,6 +17,7 @@
 // La persistencia vive aparte (incremento 6): el dominio no sabe cómo se guarda.
 
 import { LOCK_VERSION } from '@keel-system/keel-core/gen';
+import { claimedLifecycleLine } from '@keel-system/keel-core/gen/claimed-transitions';
 import { goExported } from '../lib/go-projection.js';
 import { alignRows, commentLines, goString, keyedLiteral } from '../lib/go-source.js';
 import { constantOf } from './enums.js';
@@ -268,6 +269,9 @@ function lifecycleTodos(model, entity, receiver) {
   return transitions
     .flatMap(({ from, to }) =>
       to.map((target) => {
+        // La aplica un reclamo de cola y ninguna otra operación (G68): sin método semántico.
+        const claimed = claimedLifecycleLine(entity.lifecycle, from, target);
+        if (claimed) return `// ${claimed}`;
         const ops = executedBy[`${from}|${target}`] ?? [];
         const origin = ops.length ? ` (lo ejecuta ${ops.join(', ')})` : '';
         // Si sale de un estado con plazo hacia otro destino (DSL 2.26), el método recibe la hora y los plazos vigentes.
