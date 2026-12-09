@@ -489,16 +489,16 @@ export const MECHANISMS = {
       pair: 'job-dispatch',
       markers: {
         relational: [
-          'test/integration/support/flow.ts::export function stallInFlight(',
-          'test/integration/support/flow.ts::export function putInFlight(',
-          'test/integration/support/flow.ts::export function inFlightWithoutClock(',
+          'test/integration/support/flow.ts::export async function stallInFlight(',
+          'test/integration/support/flow.ts::export async function putInFlight(',
+          'test/integration/support/flow.ts::export async function inFlightWithoutClock(',
           'test/integration/support/flow.ts::UPDATE jobs SET'
         ],
         document: [
-          'test/integration/support/flow.ts::export function stallInFlight(',
-          'test/integration/support/flow.ts::export function putInFlight(',
-          'test/integration/support/flow.ts::export function inFlightWithoutClock(',
-          'test/integration/support/flow.ts::export function mongoEval('
+          'test/integration/support/flow.ts::export async function stallInFlight(',
+          'test/integration/support/flow.ts::export async function putInFlight(',
+          'test/integration/support/flow.ts::export async function inFlightWithoutClock(',
+          'test/integration/support/flow.ts::export async function mongoEval('
         ]
       }
     },

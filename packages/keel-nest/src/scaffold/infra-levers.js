@@ -40,7 +40,7 @@ export function infraLeverSection(model, probes) {
   if (database) {
     // El sondeo, por el MISMO camino que el resto del arnés (db o mongoEval): con la base parada el exec falla. En MongoDB
     // se espera además a que el replica set tenga primario: sin él, la primera escritura del servicio fallaría.
-    const probe = usesRelational(model) ? "db('SELECT 1');\n    return true;" : "return mongoEval('db.hello().isWritablePrimary').trim() === 'true';";
+    const probe = usesRelational(model) ? "await db('SELECT 1');\n    return true;" : "return (await mongoEval('db.hello().isWritablePrimary')).trim() === 'true';";
     parts.push(`
 const DATABASE_CONTAINER = ${tsString(databaseContainer(model.service.name))};
 const DATABASE_READY_TIMEOUT_MS = 120_000;
@@ -65,14 +65,14 @@ export async function startDatabase(): Promise<void> {
 async function awaitDatabase(up: boolean): Promise<void> {
   const until = Date.now() + DATABASE_READY_TIMEOUT_MS;
   while (Date.now() < until) {
-    if (databaseAccepts() === up) return;
+    if ((await databaseAccepts()) === up) return;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw new Error(\`La base de prueba no \${up ? 'volvió a aceptar sentencias' : 'dejó de aceptarlas'} en \${DATABASE_READY_TIMEOUT_MS / 1000} s\`);
 }
 
 /** Sondeo de disponibilidad: aquí el fallo es la respuesta, no un error. */
-function databaseAccepts(): boolean {
+async function databaseAccepts(): Promise<boolean> {
   try {
     ${probe}
   } catch {
@@ -115,7 +115,7 @@ async function awaitMailRelay(up: boolean): Promise<void> {
 `);
   }
   const restores = [
-    ...(database ? ['  if (!databaseAccepts()) await startDatabase();'] : []),
+    ...(database ? ['  if (!(await databaseAccepts())) await startDatabase();'] : []),
     ...(mail ? ['  if (!(await mailAnswers())) await startMailRelay();'] : [])
   ];
   parts.push(`

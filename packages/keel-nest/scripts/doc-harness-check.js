@@ -123,50 +123,50 @@ fs.writeFileSync(
 import { randomUUID } from 'node:crypto';
 
 const jobs = 'db.getCollection("jobs")';
-const count = (filter: string) => Number(mongoEval(\`\${jobs}.countDocuments(\${filter})\`).trim());
-const field = (id: string, name: string) => mongoEval(\`\${jobs}.findOne({ _id: UUID("\${id}") }).\${name}\`).trim();
+const count = async (filter: string) => Number((await mongoEval(\`\${jobs}.countDocuments(\${filter})\`)).trim());
+const field = async (id: string, name: string) => (await mongoEval(\`\${jobs}.findOne({ _id: UUID("\${id}") }).\${name}\`)).trim();
 const seed = (id: string, status: string, clock: string) =>
   mongoEval(\`\${jobs}.insertOne({ _id: UUID("\${id}"), reference: "probe-\${id}", status: "\${status}", running_since: \${clock} }).acknowledged\`);
 
 describe('FL-PROBE-101 · el arnés documental', () => {
   useFlow();
-  it('FL-PROBE-101-A: mongoEval hace llegar las comillas y devuelve lo impreso', () => {
-    expect(mongoEval('db.getCollection("keel_probe").insertOne({ a: "x \\'y\\'" }).acknowledged').trim()).toBe('true');
-    expect(mongoEval('db.getCollection("keel_probe").countDocuments({ a: "x \\'y\\'" })').trim()).toBe('1');
+  it('FL-PROBE-101-A: mongoEval hace llegar las comillas y devuelve lo impreso', async () => {
+    expect((await mongoEval('db.getCollection("keel_probe").insertOne({ a: "x \\'y\\'" }).acknowledged')).trim()).toBe('true');
+    expect((await mongoEval('db.getCollection("keel_probe").countDocuments({ a: "x \\'y\\'" })')).trim()).toBe('1');
   });
-  it('FL-PROBE-101-B: resetState vacía los documentos y conserva los índices', () => {
-    mongoEval('db.getCollection("keel_probe").createIndex({ a: 1 }, { name: "ix_keel_probe_a" })');
-    resetState();
-    expect(mongoEval('db.getCollection("keel_probe").countDocuments({})').trim()).toBe('0');
-    expect(mongoEval('db.getCollection("keel_probe").getIndexes().map((ix) => ix.name).join(",")').trim()).toContain('ix_keel_probe_a');
-    expect(mongoEval('db.getCollection("jobs").getIndexes().map((ix) => ix.name).join(",")').trim()).toContain('uk_jobs_natural');
+  it('FL-PROBE-101-B: resetState vacía los documentos y conserva los índices', async () => {
+    await mongoEval('db.getCollection("keel_probe").createIndex({ a: 1 }, { name: "ix_keel_probe_a" })');
+    await resetState();
+    expect((await mongoEval('db.getCollection("keel_probe").countDocuments({})')).trim()).toBe('0');
+    expect((await mongoEval('db.getCollection("keel_probe").getIndexes().map((ix) => ix.name).join(",")')).trim()).toContain('ix_keel_probe_a');
+    expect((await mongoEval('db.getCollection("jobs").getIndexes().map((ix) => ix.name).join(",")')).trim()).toContain('uk_jobs_natural');
   });
-  it('FL-PROBE-101-C: stallInFlight deja el estado y el reloj rancio; putInFlight, el reloj a ahora', () => {
+  it('FL-PROBE-101-C: stallInFlight deja el estado y el reloj rancio; putInFlight, el reloj a ahora', async () => {
     const stalled = randomUUID();
     const current = randomUUID();
-    seed(stalled, 'QUEUED', 'null');
-    seed(current, 'QUEUED', 'null');
-    stallInFlight('dispatchJobs', stalled);
-    putInFlight('dispatchJobs', current);
-    expect(field(stalled, 'status')).toBe('RUNNING');
-    expect(field(stalled, 'running_since.getTime()')).toBe('0');
-    expect(field(current, 'status')).toBe('RUNNING');
-    expect(Date.now() - Number(field(current, 'running_since.getTime()'))).toBeLessThan(60_000);
+    await seed(stalled, 'QUEUED', 'null');
+    await seed(current, 'QUEUED', 'null');
+    await stallInFlight('dispatchJobs', stalled);
+    await putInFlight('dispatchJobs', current);
+    expect(await field(stalled, 'status')).toBe('RUNNING');
+    expect(await field(stalled, 'running_since.getTime()')).toBe('0');
+    expect(await field(current, 'status')).toBe('RUNNING');
+    expect(Date.now() - Number(await field(current, 'running_since.getTime()'))).toBeLessThan(60_000);
   });
-  it('FL-PROBE-101-D: inFlightWithoutClock discrimina: cero con reloj, uno sin él', () => {
-    expect(inFlightWithoutClock('dispatchJobs')).toBe(0);
-    seed(randomUUID(), 'RUNNING', 'null');
-    seed(randomUUID(), 'QUEUED', 'null');
-    expect(inFlightWithoutClock('dispatchJobs')).toBe(1);
+  it('FL-PROBE-101-D: inFlightWithoutClock discrimina: cero con reloj, uno sin él', async () => {
+    expect(await inFlightWithoutClock('dispatchJobs')).toBe(0);
+    await seed(randomUUID(), 'RUNNING', 'null');
+    await seed(randomUUID(), 'QUEUED', 'null');
+    expect(await inFlightWithoutClock('dispatchJobs')).toBe(1);
     // Dentro del flujo el estado se acumula (el reset es por flujo): los dos de C y el de aquí.
-    expect(count('{ status: "RUNNING" }')).toBe(3);
+    expect(await count('{ status: "RUNNING" }')).toBe(3);
   });
-  it('FL-PROBE-101-E: el script de ageForReconciliation (el que emite asset-vault) envejece solo su marca', () => {
+  it('FL-PROBE-101-E: el script de ageForReconciliation (el que emite asset-vault) envejece solo su marca', async () => {
     const id = randomUUID();
-    mongoEval(\`db.getCollection("assets").insertOne({ _id: UUID("\${id}"), status: "SCANNING", last_scanned_at: new Date() }).acknowledged\`);
-    mongoEval(${JSON.stringify(aging.prefix)} + id + ${JSON.stringify(aging.suffix)});
-    expect(mongoEval(\`db.getCollection("assets").findOne({ _id: UUID("\${id}") }).last_scanned_at.getTime()\`).trim()).toBe('0');
-    expect(mongoEval(\`db.getCollection("assets").findOne({ _id: UUID("\${id}") }).status\`).trim()).toBe('SCANNING');
+    await mongoEval(\`db.getCollection("assets").insertOne({ _id: UUID("\${id}"), status: "SCANNING", last_scanned_at: new Date() }).acknowledged\`);
+    await mongoEval(${JSON.stringify(aging.prefix)} + id + ${JSON.stringify(aging.suffix)});
+    expect((await mongoEval(\`db.getCollection("assets").findOne({ _id: UUID("\${id}") }).last_scanned_at.getTime()\`)).trim()).toBe('0');
+    expect((await mongoEval(\`db.getCollection("assets").findOne({ _id: UUID("\${id}") }).status\`)).trim()).toBe('SCANNING');
   });
 });
 `

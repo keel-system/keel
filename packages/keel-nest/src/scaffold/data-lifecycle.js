@@ -777,15 +777,15 @@ function deletionId(id: string): string {
  * borrada, y falla si no envejeció ninguna: un id equivocado, o la llamada antes del DELETE. La tabla y la columna salen
  * del modelo, no de un SQL escrito a mano.
  *
- * No purga nada: la purga la hace el barrido de la retención en su próxima pasada, que se adelanta con \`fireTimer\`.
+ * No purga nada: la purga la hace el barrido de la retención en su próxima pasada, que se adelanta con \`await fireTimer(…)\`.
  *
- *   ageDeletion('${targets[0].entity}', id, 31);
+ *   await ageDeletion('${targets[0].entity}', id, 31);
  *
  * Entidades con borrado lógico en este diseño: ${known}.
  */
-export function ageDeletion(entity: string, id: string, days: number): void {
+export async function ageDeletion(entity: string, id: string, days: number): Promise<void> {
   if (!Number.isSafeInteger(days) || days <= 0) throw new Error(\`Los días tienen que ser un entero positivo: \${days}\`);
-  const aged = ((): string => {
+  const aged = await ((): Promise<string> => {
     switch (entity) {
 ${arms}
       default:

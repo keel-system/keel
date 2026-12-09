@@ -66,17 +66,17 @@ expect((await sendForgedGatewayNotice(flow, 'order-1')).status).toBe(401); // fi
 ## El barrido
 
 El barrido lo dispara su cron, como en producción. Para que tome un cobro concreto sin esperar el umbral real:
-`ageForReconciliation('<barrido>', id)` deja rancia su `awaitingSince` (el nombre es el de
+`await ageForReconciliation('<barrido>', id)` deja rancia su `awaitingSince` (el nombre es el de
 `payments.reconciliation.sweep`), y después se espera con `eventually` a que el estado cambie. No escribas un
 UPDATE a mano para eso.
 
 Para lo contrario —un cobro que acaba de entrar en vuelo y que el barrido NO tiene que tocar—,
-`holdFromReconciliation('<barrido>', id)` deja su `awaitingSince` en el futuro. Con el umbral local en segundos y el
+`await holdFromReconciliation('<barrido>', id)` deja su `awaitingSince` en el futuro. Con el umbral local en segundos y el
 cron en minutos, sin él ese cobro también estaría rancio cuando llegue el ciclo:
 
 ```ts
-ageForReconciliation('sweepPendingPayments', atascado);      // el que el barrido tiene que rescatar
-holdFromReconciliation('sweepPendingPayments', recienEnVuelo); // el que tiene que dejar en paz
+await ageForReconciliation('sweepPendingPayments', atascado);      // el que el barrido tiene que rescatar
+await holdFromReconciliation('sweepPendingPayments', recienEnVuelo); // el que tiene que dejar en paz
 await eventually(async () => (await gatewayRequests(GatewayCall.STATUS)).length >= 1, 6 * 60_000);
 ```
 

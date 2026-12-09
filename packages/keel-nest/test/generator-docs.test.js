@@ -202,7 +202,7 @@ test('cada ruta src/… que cita la skill de los clientes HTTP existe, y lo que 
   for (const helper of ['StubResponse', 'stubFor', 'stubFailure', 'stubConnectionFault', 'stubTimeout', 'stubSequence', 'stubCallCount', 'stubRequests', 'stubRequestBody', 'stubRequestHeader']) {
     assert.ok(flow.includes(helper), `flow.ts exporta ${helper}`);
   }
-  assert.match(flow, /export function ageForReconciliation\(activation: string, id: string\): void/);
+  assert.match(flow, /export async function ageForReconciliation\(activation: string, id: string\): Promise<void>/);
   assert.match(rabbit['test/integration/support/http-stub.ts'], /export async function stubSequence\(method: string, pathPattern: string, \.\.\.responses: object\[\]\): Promise<void>/);
 });
 
@@ -230,12 +230,12 @@ test('cada ruta src/… que cita la skill documental existe, y los ayudantes que
     assert.doesNotMatch(text, /\.claude\/|\.opencode\//, path.basename(source));
   }
   const jobsFlow = jobsMongo['test/integration/support/flow.ts'];
-  assert.match(jobsFlow, /export function mongoEval\(script: string\): string/);
-  assert.match(jobsFlow, /export function resetState\(\): void/);
-  for (const helper of ['stallInFlight', 'putInFlight']) assert.ok(jobsFlow.includes(`export function ${helper}(operation: string, id: string): void`), helper);
-  assert.match(jobsFlow, /export function inFlightWithoutClock\(operation: string\): number/);
+  assert.match(jobsFlow, /export async function mongoEval\(script: string\): Promise<string>/);
+  assert.match(jobsFlow, /export async function resetState\(\): Promise<void>/);
+  for (const helper of ['stallInFlight', 'putInFlight']) assert.ok(jobsFlow.includes(`export async function ${helper}(operation: string, id: string): Promise<void>`), helper);
+  assert.match(jobsFlow, /export async function inFlightWithoutClock\(operation: string\): Promise<number>/);
   const vaultFlow = vaultMongo['test/integration/support/flow.ts'];
-  assert.match(vaultFlow, /export function ageForReconciliation\(activation: string, id: string\): void/);
+  assert.match(vaultFlow, /export async function ageForReconciliation\(activation: string, id: string\): Promise<void>/);
   assert.match(vaultFlow, /export async function clearAbandonedOutboxEvents\(\): Promise<void>/, 'la skill dice que es asíncrona');
   // Las reglas citan bson-values.ts: los conversores que enseña existen.
   for (const helper of ['toUuid', 'toDecimal128', 'toDay', 'toEnumName']) assert.ok(jobsMongo['src/infrastructure/persistence/bson-values.ts'].includes(`export function ${helper}`), helper);

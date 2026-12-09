@@ -167,7 +167,7 @@ function flowSupportTs(model) {
  * propio archivo del flujo.
  */
 import 'reflect-metadata';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -343,7 +343,7 @@ export function useFlow(): Flow {
       const address = app.getHttpServer().address() as AddressInfo;
       baseUrl = \`http://127.0.0.1:\${address.port}\`;${statements ? `
       countStatements(app);` : ''}${reset ? `
-      resetState();` : ''}${stub ? `
+      await resetState();` : ''}${stub ? `
       // El reset ya vació el stub; las secuencias que programó el flujo anterior, también se olvidan.
       forgetSequences();` : ''}${messaging ? `
       // El broker arriba (un flujo anterior pudo dejarlo parado) y la conexión del servicio hecha, con su
@@ -406,6 +406,7 @@ ${replica ? replicaSection(model) : ''}/**
  */
 async function send(baseUrl: string, method: string, route: string, body?: unknown, headers: Headers = {}): Promise<Response> {
   if (!baseUrl) throw new Error('El servidor no está arrancado: useFlow() se llama dentro del describe del flujo.');
+  assertNoPendingProbe(\`\${method} \${route}\`);
   // Un formulario (una subida) lo escribe fetch con su frontera; todo lo demás viaja como JSON.
   const form = typeof FormData !== 'undefined' && body instanceof FormData ? body : null;
   const payload = form ? null : body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body);
@@ -462,13 +463,66 @@ function parseJson(text: string, status: number, exact: boolean): any {
  */
 export function run(command: string, args: readonly string[], hint = '', input?: string): string {
   const result = spawnSync(command, args, { encoding: 'utf8', input });
-  const output = \`\${result.stdout ?? ''}\${result.stderr ?? ''}\${result.error ? String(result.error) : ''}\`;
-  lastProbe = { command: [command, ...args].join(' '), exitCode: result.status, output };
-  if (result.status !== 0) {
-    const tail = output.trim().split(/\\r?\\n/).slice(-12).join('\\n') || '(no escribió nada)';
-    throw new Error(\`\${command} \${args.join(' ')} falló (código \${result.status}). \${hint}\\n\${tail}\`);
+  return probed(command, args, hint, result.stdout ?? '', result.stderr ?? '', result.error, result.status);
+}
+
+/** Las órdenes de \`runAsync\` que aún no han terminado: \`send()\` se niega a hablar con el servidor mientras quede alguna. */
+let pendingProbes = 0;
+
+/**
+ * Lo mismo que \`run()\`, SIN bloquear el proceso. Es la vía de toda orden que lee o escribe FILAS (\`db()\`,
+ * \`mongoEval()\`, \`resetState()\` y los ayudantes que pasan por ellos): el servidor del flujo corre en ESTE proceso,
+ * con su cronómetro, su relay y sus barridos, y una transacción suya puede tener la fila que la orden espera. Con
+ * \`spawnSync\` el bucle de eventos se congela, esa transacción no llega a su commit y la orden espera un bloqueo que
+ * solo suelta ella misma (en MySQL, 50 s y el error 1205; en PostgreSQL, sin límite). \`run()\` síncrono queda para lo
+ * que no toca filas: parar y arrancar contenedores, y el broker.
+ */
+export function runAsync(command: string, args: readonly string[], hint = '', input?: string): Promise<string> {
+  pendingProbes += 1;
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    // Sin el ejecutable llega 'error' y puede no llegar 'close': se resuelve con el primero, una sola vez.
+    const settle = (status: number | null, failure?: Error) => {
+      if (settled) return;
+      settled = true;
+      pendingProbes -= 1;
+      try {
+        resolve(probed(command, args, hint, stdout, stderr, failure, status));
+      } catch (error) {
+        reject(error);
+      }
+    };
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+    child.on('error', (error) => settle(null, error));
+    child.on('close', (status) => settle(status));
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(input ?? '');
+  });
+}
+
+/**
+ * Una orden sin \`await\` delante sería una carrera silenciosa: la petición siguiente saldría antes de que la orden
+ * escribiera. Se convierte en un error que nombra la causa.
+ */
+function assertNoPendingProbe(request: string): void {
+  if (pendingProbes > 0) {
+    throw new Error(\`\${request}: hay \${pendingProbes} orden(es) del arnés sin terminar (db, mongoEval, resetState o un ayudante que pasa por ellas). Falta un await delante de su llamada.\`);
   }
-  return result.stdout ?? '';
+}
+
+/** Registra la salida de una orden como el último SONDEO y lanza nombrando sus últimas líneas si salió mal. */
+function probed(command: string, args: readonly string[], hint: string, stdout: string, stderr: string, error: Error | undefined, status: number | null): string {
+  const output = \`\${stdout}\${stderr}\${error ? String(error) : ''}\`;
+  lastProbe = { command: [command, ...args].join(' '), exitCode: status, output };
+  if (status !== 0) {
+    const tail = output.trim().split(/\\r?\\n/).slice(-12).join('\\n') || '(no escribió nada)';
+    throw new Error(\`\${command} \${args.join(' ')} falló (código \${status}). \${hint}\\n\${tail}\`);
+  }
+  return stdout;
 }
 
 /**
@@ -502,8 +556,8 @@ ${reset ? `
  * que no esté en esa lista NO se puede dar por limpio. \`useFlow()\` ya lo llama al empezar cada
  * flujo; llamarlo a mano solo tiene sentido para un escenario que necesite empezar de cero.
  */
-export function resetState(): void {
-  run(bashExecutable(), ['infra/reset-db.sh'], '¿Está la infraestructura arriba (bash infra/up.sh)?');
+export async function resetState(): Promise<void> {
+  await runAsync(bashExecutable(), ['infra/reset-db.sh'], '¿Está la infraestructura arriba (bash infra/up.sh)?');
 }
 ` : ''}${probe ? `
 const DB_CONTAINER = ${tsString(probe.container)};
@@ -517,8 +571,8 @@ const DB_QUERY_ARGV: readonly string[] = ${JSON.stringify(probe.argv)};
  * servicio lo expone por su API, se comprueba por ahí, que es lo que haría un cliente. La sentencia
  * viaja como UN argumento más, nunca armada para un shell.
  */
-export function db(sql: string): string {
-  return run(containerRuntime(), ['exec', DB_CONTAINER, ...DB_QUERY_ARGV, sql], '¿Está la base arriba (bash infra/up.sh)?');
+export function db(sql: string): Promise<string> {
+  return runAsync(containerRuntime(), ['exec', DB_CONTAINER, ...DB_QUERY_ARGV, sql], '¿Está la base arriba (bash infra/up.sh)?');
 }
 ${rescueSection(model)}${httpStubHarness.reconciliationAgingSection(model, { idLiteralDeclared: rescueSection(model) !== '' })}${deadlineAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${deletionAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${timerFireSection(model, { relational: true })}` : ''}${statementCountSection(model)}${documentHarnessSection(model)}${documentProbe(model) ? deadlineAgingSection(model, { document: true, ageDeadlineScript }) + deletionAgingSection(model, { document: true }) + timerFireSection(model, { document: true, fireTimerScript }) : ''}${identitySection(model)}${messagingHarnessSection(model)}${cacheHarnessSection(model)}${storageHarnessSection(model)}${infraLeverSection(model, { relationalProbe: probe, documentProbe: documentProbe(model) })}
 
@@ -553,9 +607,9 @@ function harnessSmokeTs(model) {
   ].filter(Boolean);
   const cases = [];
   if (reset) {
-    cases.push(`  it('SMOKE-1: el reset de estado se ejecuta sin error', () => {
+    cases.push(`  it('SMOKE-1: el reset de estado se ejecuta sin error', async () => {
     // Sin él, ningún flujo arranca con el Given que declara.
-    expect(() => resetState()).not.toThrow();
+    await expect(resetState()).resolves.toBeUndefined();
   });`);
   }
   cases.push(`  it('SMOKE-2: el servidor responde', async () => {
@@ -563,16 +617,16 @@ function harnessSmokeTs(model) {
     expect(response.status, response.body).toBe(200);
   });`);
   if (probe) {
-    cases.push(`  it('SMOKE-3: la base de prueba responde a una sentencia', () => {
+    cases.push(`  it('SMOKE-3: la base de prueba responde a una sentencia', async () => {
     // Es la vía de los Then que miran el almacén: si no responde, fallarían por la fontanería.
-    expect(db('SELECT 1').trim()).toBe('1');
+    expect((await db('SELECT 1')).trim()).toBe('1');
   });`);
   }
   if (documentDb) {
-    cases.push(`  it('SMOKE-3: la base de prueba responde a un script', () => {
+    cases.push(`  it('SMOKE-3: la base de prueba responde a un script', async () => {
     // Es la vía de los Then que miran el almacén y de las precondiciones del rescate y la reconciliación: el
     // script viaja por ARCHIVO e impreso. Si esto no devuelve 1, devolverían vacío, que parece un cero.
-    expect(mongoEval('db.runCommand({ ping: 1 }).ok').trim()).toBe('1');
+    expect((await mongoEval('db.runCommand({ ping: 1 }).ok')).trim()).toBe('1');
   });`);
   }
   if (api) {
@@ -936,8 +990,8 @@ function idLiteral(id: string): string {
  * Deja la fila \`id\` EN VUELO con el reloj infinitamente rancio: el estado exacto en el que queda una réplica
  * que murió con ella en la mano, que es lo que el rescate busca. ${firesTimer(model, { relational: true }) ? 'Adelanta además el barrido en el cronómetro (fireTimer): vence ya y lo ejecuta UNA réplica en su próxima pasada, como en producción' : 'No dispara el barrido —lo dispara su cron, como en producción—'}, y no siembra la fila: mueve una creada por la API.
  */
-export function stallInFlight(operation: string, id: string): void {
-  db(rescueOf(operation).stall + idLiteral(id));
+export async function stallInFlight(operation: string, id: string): Promise<void> {
+  await db(rescueOf(operation).stall + idLiteral(id));
 ${fireScheduleCall(model, 'operation', { relational: true })}}
 
 /**
@@ -945,16 +999,16 @@ ${fireScheduleCall(model, 'operation', { relational: true })}}
  * que separa rescatar de robarle el trabajo a quien lo está haciendo: un rescate sin cota temporal pasa el
  * escenario del rescate y falla aquí.
  */
-export function putInFlight(operation: string, id: string): void {
-  db(rescueOf(operation).put + idLiteral(id));
+export async function putInFlight(operation: string, id: string): Promise<void> {
+  await db(rescueOf(operation).put + idLiteral(id));
 ${fireScheduleCall(model, 'operation', { relational: true })}}
 
 /**
  * Cuántas filas quedaron EN VUELO con el reloj sin estampar. Tiene que valer cero siempre: si el reclamo mueve el
  * estado sin estampar la marca en el MISMO UPDATE, la fila que caiga en esa ventana queda irrescatable.
  */
-export function inFlightWithoutClock(operation: string): number {
-  const output = db(rescueOf(operation).missing).trim();
+export async function inFlightWithoutClock(operation: string): Promise<number> {
+  const output = (await db(rescueOf(operation).missing)).trim();
   const count = Number(output.split(/\\s+/).pop());
   if (!Number.isInteger(count)) throw new Error(\`La cuenta de filas sin reloj no es un número: '\${output}'\`);
   return count;

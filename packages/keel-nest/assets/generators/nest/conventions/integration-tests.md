@@ -29,8 +29,8 @@ Lo genera build y **no se edita** (ver § El arnés es del generador). Lo que tr
 | `response.jsonExact()` | el cuerpo con **cada número como su texto exacto** (`2.50` → `'2.50'`): para afirmar la escala de un decimal o un `long` |
 | `ROUTE_BASE` | el prefijo de todas las rutas (basePath + versión) |
 | `UUID_SHAPE`, `INSTANT_SHAPE` | matchers de forma para lo generado por el servidor. Son comparadores de `expect`, **no RegExp**: van dentro de `toEqual`/`toStrictEqual` (`{ id: UUID_SHAPE }`, o `expect(body.id).toEqual(UUID_SHAPE)`), nunca en `toMatch`, que los compara como texto y falla con un valor correcto |
-| `db(sql)` | una sentencia contra la base de prueba (solo con persistencia): para lo que no se ve por HTTP |
-| `resetState()` | el reset, a mano (useFlow ya lo hace al empezar cada flujo) |
+| `await db(sql)` | una sentencia contra la base de prueba (solo con persistencia): para lo que no se ve por HTTP |
+| `await resetState()` | el reset, a mano (useFlow ya lo hace al empezar cada flujo) |
 | `eventually(cond, ms, msg)` | espera a que algo asíncrono se cumpla |
 | `bearer(token)` | la cabecera `Authorization` de un token (solo con capa `security`) |
 | `tokenFor(rol, n?)` | token de usuario del rol; `n = 2` es el segundo usuario del mismo rol (titularidad) y `tokenFor('no-role')` el autenticado sin roles |
@@ -48,9 +48,16 @@ Lo genera build y **no se edita** (ver § El arnés es del generador). Lo que tr
 | `await pendingOutboxEvents(evento)` | cuántos eventos de ese tipo siguen en el outbox sin publicar (rendidos incluidos): la aserción del canal indisponible ANTES de `startBroker()`; lo entregado se afirma leyendo el canal después |
 | `await stopDatabase()` / `await startDatabase()` | el almacén indisponible (con persistencia): para la base y la levanta esperando a que acepte sentencias; los datos sobreviven. Restáurala en un `finally`; si el escenario no llega, la levanta `useFlow()` al empezar el flujo siguiente. Nunca el runtime de contenedores a mano |
 | `await deadLetteredEvents()` | cuántos eventos se rindió el outbox: el Then natural de un escenario del outbox es que siga en 0 |
-| `await abandonOutboxEvent(evento)`, `clearAbandonedOutboxEvents()` | agota los reintentos de un evento pendiente (la rendición, sin esperar 40 intentos) y lo retira después |
+| `await abandonOutboxEvent(evento)`, `await clearAbandonedOutboxEvents()` | agota los reintentos de un evento pendiente (la rendición, sin esperar 40 intentos) y lo retira después |
 | `await pauseOutboxRelay()` / `resumeOutboxRelay()` | deja filas pendientes sin entregar mientras el escenario lo necesite |
 | `queryCount()` / `queryExecutions()` | las sentencias SQL que han emitido las peticiones HTTP (solo con API y persistencia relacional): para los `Then` de **coste**. `queryCount()` cuenta lecturas y escrituras; `queryExecutions()`, solo lecturas, y es la que va cuando el When **escribe**. El relay, las purgas y los barridos no cuentan: corren fuera de una petición. Ver § Afirmar el coste |
+
+**Todo ayudante que toca la base devuelve una promesa y va con `await`**: `db`, `mongoEval`, `resetState`,
+`fireTimer`, `ageForDeadline`, `ageDeletion`, `ageForReconciliation`, `holdFromReconciliation`, `stallInFlight`,
+`putInFlight`, `inFlightWithoutClock` y `clearAbandonedOutboxEvents`. El servidor del flujo corre en el MISMO proceso
+que la prueba, con su cronómetro, su relay y sus barridos: la orden se ejecuta sin bloquear el proceso para que una
+transacción del servidor que tenga la fila pueda llegar a su commit (con una orden síncrona esperaba un bloqueo que
+solo soltaba ella misma: G67). Sin el `await`, la petición siguiente lanza «Falta un await delante de su llamada».
 
 **Un actor con identidad concreta pide su token con la persona, nunca con el realm.** Si el escenario nombra al actor por el valor de su identidad (un `sub`, un email como `customer1@email.com`, un token sin email), ese valor va en los claims de la persona con su rol. No se cambian los usuarios de `infra/init-keycloak.sh` ni el realm: son de build, se regeneran, y los escenarios de otro flujo cuentan con ellos tal cual (en la corrida de control de shop-api el agente de pruebas metió los emails del seed en el script y `--refresh` lo habría pisado).
 
@@ -210,7 +217,7 @@ no es dejarla en el estado que el escenario declara.
 | `p1 sin imágenes` | crear `p1` | nada más, pero decláralo en un comentario |
 
 Si el `Given` **no se puede materializar por la API**, es `designGap`: no se siembra por la base.
-`db(...)` es para **leer** lo que la API no expone (que una escritura llegó al almacén), y solo
+`await db(...)` es para **leer** lo que la API no expone (que una escritura llegó al almacén), y solo
 excepcionalmente para una precondición que ninguna operación puede fabricar — y entonces se dice en
 `assumptions`. Si esa fila lleva una columna sombra `<campo>_normalized` (un campo con `compare`), va con el
 valor plegado del campo, nunca con `''`: es la columna que lleva la unicidad, y dos filas con cadena vacía chocan
@@ -226,15 +233,15 @@ un barrido rescata un estado EN VUELO, `flow.ts` trae tres helpers (y nada más 
 
 | | |
 |---|---|
-| `stallInFlight(<barrido>, id)` | deja la fila en vuelo con el reloj **infinitamente rancio** |
-| `putInFlight(<barrido>, id)` | lo mismo con el reloj **a ahora** |
-| `inFlightWithoutClock(<barrido>)` | cuántas filas quedaron en vuelo **sin reloj** (vale cero siempre) |
+| `await stallInFlight(<barrido>, id)` | deja la fila en vuelo con el reloj **infinitamente rancio** |
+| `await putInFlight(<barrido>, id)` | lo mismo con el reloj **a ahora** |
+| `await inFlightWithoutClock(<barrido>)` | cuántas filas quedaron en vuelo **sin reloj** (vale cero siempre) |
 
 ```ts
 const id = await createByApi();
-stallInFlight('dispatchJobs', id);                     // como si su réplica hubiera muerto
+await stallInFlight('dispatchJobs', id);               // como si su réplica hubiera muerto
 await eventually(async () => (await statusOf(id)) === 'done', 90_000);
-expect(inFlightWithoutClock('dispatchJobs')).toBe(0);
+expect(await inFlightWithoutClock('dispatchJobs')).toBe(0);
 ```
 
 - Se mueve una fila **creada por la API**; el helper solo cambia el estado y el reloj.

@@ -279,15 +279,15 @@ ${idLiteral}
  * que busca («lleva esperando más de lo tolerado») sin esperar el plazo real, y solo para esta fila. Bajar el
  * umbral por configuración sería global y se llevaría las filas de los demás escenarios.
  *
- *   ageForReconciliation(${tsString([...targets.keys()][0])}, id);
+ *   await ageForReconciliation(${tsString([...targets.keys()][0])}, id);
  *   await eventually(async () => (await flow.get(\`\${ROUTE_BASE}/…/\${id}\`)).json().status === '…', 90_000);
  *
  * Deja margen para un tick del cron.
  */
-export function ageForReconciliation(activation: string, id: string): void {
+export async function ageForReconciliation(activation: string, id: string): Promise<void> {
   const statements = RECONCILIATION_AGING[activation];
   if (statements == null) throw new Error(\`No hay barrido para la activación '\${activation}'. Las que lo tienen: ${known}\`);
-  for (const statement of statements) db(statement + idLiteral(id));
+  for (const statement of statements) await db(statement + idLiteral(id));
 ${fireAgedCall(model, 'activation', { relational: true })}}
 ${
     entry.heldTimestamp
@@ -305,13 +305,13 @@ ${[...targets]
  * entrar en vuelo no se toca»: con el umbral de prueba en segundos y el cron en minutos, sin ella esa fila también
  * estaría rancia cuando llegue el ciclo, y el escenario no sería determinista.
  *
- *   ageForReconciliation(${tsString([...targets.keys()][0])}, atascado);
- *   holdFromReconciliation(${tsString([...targets.keys()][0])}, recienEnVuelo);
+ *   await ageForReconciliation(${tsString([...targets.keys()][0])}, atascado);
+ *   await holdFromReconciliation(${tsString([...targets.keys()][0])}, recienEnVuelo);
  */
-export function holdFromReconciliation(activation: string, id: string): void {
+export async function holdFromReconciliation(activation: string, id: string): Promise<void> {
   const statements = RECONCILIATION_HOLDING[activation];
   if (statements == null) throw new Error(\`No hay barrido para la activación '\${activation}'. Las que lo tienen: ${known}\`);
-  for (const statement of statements) db(statement + idLiteral(id));
+  for (const statement of statements) await db(statement + idLiteral(id));
 }
 `
       : ''

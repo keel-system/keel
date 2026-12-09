@@ -85,6 +85,6 @@ siguiente arranque y los flujos parten de datos limpios). Detalle en la skill `k
 
 ## Inspeccionar durante un escenario
 
-Para **explicar** un fallo se puede mirar la base (con `db(...)` desde una prueba, o con `docker exec`
+Para **explicar** un fallo se puede mirar la base (con `await db(...)` desde una prueba, o con `docker exec`
 como arriba). Inspeccionar por dentro sirve para explicar, jamás para definir el criterio de aceptación:
 el `Then` se afirma por la API.

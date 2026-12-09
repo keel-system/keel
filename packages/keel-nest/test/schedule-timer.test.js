@@ -67,15 +67,15 @@ test('los reclamos generados avisan del lote lleno, en las dos ramas y en la rec
 test('el arnés adelanta el barrido en el cronómetro tras fabricar su precondición', () => {
   const flow = (name, stack) => content(planFixture(name, { stack }).files, 'test/integration/support/flow.ts');
   const rescue = flow('job-dispatch', STACK);
-  assert.match(rescue, /export function fireTimer\(kind: string\): void/);
-  const stall = rescue.slice(rescue.indexOf('export function stallInFlight'), rescue.indexOf('export function putInFlight'));
-  assert.ok(stall.includes('fireSchedule(operation);'), stall);
+  assert.match(rescue, /export async function fireTimer\(kind: string\): Promise<void>/);
+  const stall = rescue.slice(rescue.indexOf('export async function stallInFlight'), rescue.indexOf('export async function putInFlight'));
+  assert.ok(stall.includes('await fireSchedule(operation);'), stall);
   const reconciliation = flow('stock-reservation', STACK);
-  const aged = reconciliation.slice(reconciliation.indexOf('export function ageForReconciliation'));
-  assert.ok(aged.slice(0, aged.indexOf('\n}\n')).includes('fireAgedSweeps(activation);'), aged.slice(0, 400));
+  const aged = reconciliation.slice(reconciliation.indexOf('export async function ageForReconciliation'));
+  assert.ok(aged.slice(0, aged.indexOf('\n}\n')).includes('await fireAgedSweeps(activation);'), aged.slice(0, 400));
   const documental = flow('job-dispatch-mongo', { database: 'mongodb' });
   assert.ok(documental.includes('db.getCollection("keel_timer").updateMany({ kind: "'), 'fireTimer documental');
-  assert.ok(documental.includes('fireSchedule(operation);'));
+  assert.ok(documental.includes('await fireSchedule(operation);'));
 });
 
 test('el gate lleva el registro del barrido de reconciliación en el cronómetro, el mismo sujeto que keel-spring', () => {

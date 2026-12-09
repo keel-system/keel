@@ -199,22 +199,22 @@ function flows(broker, model) {
     ? `
   it('FL-BRK-002-B: una fila cuyo topic no existe no se da por publicada (la conexión no lo crea)', async () => {
     const id = randomUUID();
-    db(\`INSERT INTO outbox_event (id, destination, routing_key, event_type, payload, created_at, attempts) VALUES ('\${id}', 'keel-sin-topic', '${routingKey}', '${event.name}', '{}', now(), 0)\`);
+    await db(\`INSERT INTO outbox_event (id, destination, routing_key, event_type, payload, created_at, attempts) VALUES ('\${id}', 'keel-sin-topic', '${routingKey}', '${event.name}', '{}', now(), 0)\`);
     // Hasta que el relay la intente o la dé por publicada: lo segundo es el fallo que se mide, y tiene que decirlo.
-    await eventually(() => db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND (attempts >= 1 OR published_at IS NOT NULL)\`).trim() === '1', 20_000, 'el relay no lo intentó');
-    expect(db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND published_at IS NULL\`).trim(), 'se dio por publicada').toBe('1');
-    db(\`DELETE FROM outbox_event WHERE id = '\${id}'\`);
+    await eventually(async () => (await db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND (attempts >= 1 OR published_at IS NOT NULL)\`)).trim() === '1', 20_000, 'el relay no lo intentó');
+    expect((await db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND published_at IS NULL\`)).trim(), 'se dio por publicada').toBe('1');
+    await db(\`DELETE FROM outbox_event WHERE id = '\${id}'\`);
   });
 `
     : rabbit
     ? `
   it('FL-BRK-002-B: lo que no tiene cola (mandatory) no se da por publicado', async () => {
     const id = randomUUID();
-    outboxRow(id, 'keel.sin-ruta', envelope(randomUUID()));
+    await outboxRow(id, 'keel.sin-ruta', envelope(randomUUID()));
     // Hasta que el relay la intente o la dé por publicada: lo segundo es el fallo que se mide, y tiene que decirlo.
-    await eventually(() => db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND (attempts >= 1 OR published_at IS NOT NULL)\`).trim() === '1', 20_000, 'el relay no lo intentó');
-    expect(db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND published_at IS NULL\`).trim(), 'se dio por publicada').toBe('1');
-    db(\`DELETE FROM outbox_event WHERE id = '\${id}'\`);
+    await eventually(async () => (await db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND (attempts >= 1 OR published_at IS NOT NULL)\`)).trim() === '1', 20_000, 'el relay no lo intentó');
+    expect((await db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND published_at IS NULL\`)).trim(), 'se dio por publicada').toBe('1');
+    await db(\`DELETE FROM outbox_event WHERE id = '\${id}'\`);
   });
 `
     : '';
@@ -252,7 +252,7 @@ import {
 import { ATTEMPTS } from '../../src/infrastructure/messaging/${CONNECTIONS[broker].dir}/probe-listener.js';
 
 const ORDER = ${JSON.stringify(JSON.stringify({ orderId }))};
-const processed = (eventId: string) => Number(db(\`SELECT COUNT(*) FROM processed_event WHERE handler_id = 'ProbeListener' AND event_id = '\${eventId}'\`).trim());
+const processed = async (eventId: string) => Number((await db(\`SELECT COUNT(*) FROM processed_event WHERE handler_id = 'ProbeListener' AND event_id = '\${eventId}'\`)).trim());
 const outboxRow = (id: string, routingKey: string, payload: string) =>
   db(\`INSERT INTO outbox_event (id, destination, routing_key, event_type, payload, created_at, attempts) VALUES ('\${id}', '${destination}', '\${routingKey}', '${event.name}', '\${payload.replaceAll("'", "''")}', now(), 0)\`);
 const envelope = (eventId: string) => ${JSON.stringify(envelopeOf('EVENT_ID'))}.replace('EVENT_ID', eventId);
@@ -264,17 +264,17 @@ describe('FL-BRK-001 · consumo', () => {
   it('FL-BRK-001-A: una entrega llega al listener y se procesa una vez', async () => {
     const id = randomUUID();
     deliver${sub.name}(id, ORDER);
-    await eventually(() => processed(id) === 1, 20_000, 'el listener no procesó el mensaje');
+    await eventually(async () => (await processed(id)) === 1, 20_000, 'el listener no procesó el mensaje');
     expect(ATTEMPTS.get(id)).toBe(1);
   });
 
   it('FL-BRK-001-B: la reentrega del mismo messageId no se procesa dos veces ni va al descarte', async () => {
     const id = randomUUID();
     deliver${sub.name}(id, ORDER);
-    await eventually(() => processed(id) === 1, 20_000);
+    await eventually(async () => (await processed(id)) === 1, 20_000);
     deliver${sub.name}(id, ORDER);
     await eventually(() => ATTEMPTS.get(id) === 2, 20_000, 'la reentrega no llegó');
-    expect(processed(id)).toBe(1);
+    expect(await processed(id)).toBe(1);
     expect(deadLetterMessages('${sub.name}')).toHaveLength(0);
   });
 
@@ -297,7 +297,7 @@ describe('FL-BRK-001 · consumo', () => {
     deliver${sub.name}(id, '{}');
     await eventually(() => deadLetterMessages('${sub.name}').some((m) => m.payload?.metadata?.eventId === id), 20_000, 'no llegó al descarte');
     expect(ATTEMPTS.get(id)).toBe(1);
-    expect(processed(id)).toBe(0);
+    expect(await processed(id)).toBe(0);
   });
 
   it('FL-BRK-001-F: un evento ajeno del canal compartido se confirma sin efecto y sin descarte', async () => {
@@ -317,18 +317,18 @@ describe('FL-BRK-002 · publicación por el outbox', () => {
   it('FL-BRK-002-A: una fila del outbox sale al canal con su envoltura y queda publicada', async () => {
     const id = randomUUID();
     const eventId = randomUUID();
-    outboxRow(id, '${routingKey}', envelope(eventId));
+    await outboxRow(id, '${routingKey}', envelope(eventId));
     await eventually(async () => (await publishedMessages('${channel}')).some((m) => m.payload?.metadata?.eventId === eventId), 20_000, 'no se publicó');
     const message = (await publishedMessages('${channel}')).find((m) => m.payload?.metadata?.eventId === eventId)!;
     ${publishedShape}
-    expect(db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND published_at IS NOT NULL\`).trim()).toBe('1');
+    expect((await db(\`SELECT COUNT(*) FROM outbox_event WHERE id = '\${id}' AND published_at IS NOT NULL\`)).trim()).toBe('1');
   });
 ${brokerSpecific}
   it('FL-BRK-002-C: con el broker caído la fila espera, y sale al volver sin rendirse', async () => {
     await stopBroker();
     const retained = await pendingOutboxEvents('${event.name}');
     const eventId = randomUUID();
-    outboxRow(randomUUID(), '${routingKey}', envelope(eventId));
+    await outboxRow(randomUUID(), '${routingKey}', envelope(eventId));
     await pause(3000);
     // G42: lo observable con el broker parado es la fila RETENIDA; el canal caído no se lee como vacío.
     expect(await pendingOutboxEvents('${event.name}')).toBe(retained + 1);
@@ -342,18 +342,18 @@ ${brokerSpecific}
     await purgeMessages('${channel}');
     await stopBroker();
     const eventId = randomUUID();
-    outboxRow(randomUUID(), '${routingKey}', envelope(eventId));
+    await outboxRow(randomUUID(), '${routingKey}', envelope(eventId));
     await abandonOutboxEvent('${event.name}');
     await startBroker();
     await pause(3000);
     expect((await publishedMessages('${channel}')).some((m) => m.payload?.metadata?.eventId === eventId)).toBe(false);
     expect(await deadLetteredEvents()).toBe(1);
-    clearAbandonedOutboxEvents();
+    await clearAbandonedOutboxEvents();
     expect(await deadLetteredEvents()).toBe(0);
   });
 
   it('FL-BRK-002-E: purgeMessages vacía el canal', async () => {
-    outboxRow(randomUUID(), '${routingKey}', envelope(randomUUID()));
+    await outboxRow(randomUUID(), '${routingKey}', envelope(randomUUID()));
     await eventually(async () => (await publishedMessages('${channel}')).length > 0, 20_000);
     await purgeMessages('${channel}');
     expect(await publishedMessages('${channel}')).toHaveLength(0);

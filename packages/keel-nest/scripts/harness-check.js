@@ -8,7 +8,11 @@
 // base, que `reset-db.sh` vacía los datos y RESPETA el historial de migraciones, que Vitest escribe el
 // XML que `score-scenarios.sh` sabe leer, y que cada desenlace sale con su código y su evidencia.
 //
-//   node packages/keel-nest/scripts/harness-check.js [--keep] [--sabotage=reset-timer|db-lever]
+//   node packages/keel-nest/scripts/harness-check.js [--keep] [--database=mysql] [--sabotage=reset-timer|db-lever|sync-probe]
+//
+// --sabotage=sync-probe (G67, corrida job-dispatch-cycles nest-mysql 2026-12-08) devuelve db() a spawnSync: con una
+// transacción del PROPIO proceso sobre la fila, la orden del arnés espera un bloqueo que solo suelta ese proceso, que
+// está congelado. La sonda de G67 (FL-PROBE-001-E) tiene que salir en rojo por tiempo, y solo ella.
 //
 // --sabotage=db-lever (G31, corrida notifications-dotnet 2026-12-03) deja stopDatabase sin parar nada (`inspect` en vez
 // de `stop`): la sonda de la palanca (FL-PROBE-001-D) tiene que salir en rojo, y solo ella.
@@ -35,7 +39,10 @@ const database = (process.argv.find((arg) => arg.startsWith('--database=')) ?? '
 const uuidLiteral = (id) => (database === 'mysql' ? `UUID_TO_BIN('${id}')` : `'${id}'`);
 const dbNow = database === 'mysql' ? 'UTC_TIMESTAMP(6)' : 'current_timestamp';
 // Un plazo de una entidad que no existe: el reset tiene que llevárselo.
-const timerProbeInsert = `INSERT INTO keel_timer (id, kind, entity_id, due_at, attempts) VALUES (${uuidLiteral('11111111-1111-4111-8111-111111111111')}, 'deadline:Probe.pending', ${uuidLiteral('22222222-2222-4222-8222-222222222222')}, ${dbNow}, 0)`;
+// El tope de espera de un bloqueo en la sentencia de la sonda de G67: sin él, en PostgreSQL la orden saboteada esperaría
+// para siempre (y con ella el proceso entero, congelado por spawnSync).
+const lockWaitPrefix = database === 'mysql' ? 'SET SESSION innodb_lock_wait_timeout = 10; ' : "SET lock_timeout = '10s'; ";
+const timerProbeInsert =`INSERT INTO keel_timer (id, kind, entity_id, due_at, attempts) VALUES (${uuidLiteral('11111111-1111-4111-8111-111111111111')}, 'deadline:Probe.pending', ${uuidLiteral('22222222-2222-4222-8222-222222222222')}, ${dbNow}, 0)`;
 const isWindows = process.platform === 'win32';
 const results = [];
 
@@ -106,6 +113,18 @@ if (process.argv.includes('--sabotage=db-lever')) {
   const sabotaged = original.replace("['stop', DATABASE_CONTAINER]", "['inspect', DATABASE_CONTAINER]");
   if (sabotaged === original) {
     console.error('sabotaje db-lever: flow.ts ya no tiene la forma que el sabotaje rompe');
+    process.exit(2);
+  }
+  fs.writeFileSync(flowTs, sabotaged);
+}
+/// --sabotage=sync-probe (G67): db() vuelve a ir por run(), que es spawnSync, dentro de una función async para conservar la
+// forma (el fallo llega como promesa rechazada, no como excepción síncrona). Verde es que caiga FL-PROBE-001-E.
+if (process.argv.includes('--sabotage=sync-probe')) {
+  const flowTs = path.join(projectDir, 'test', 'integration', 'support', 'flow.ts');
+  const original = fs.readFileSync(flowTs, 'utf8');
+  const sabotaged = original.replace(/return runAsync\((containerRuntime\(\), \['exec', DB_CONTAINER, \.\.\.DB_QUERY_ARGV, sql\][^\n]*)\);/, 'return (async () => run($1))();');
+  if (sabotaged === original) {
+    console.error('sabotaje sync-probe: flow.ts ya no tiene la forma que el sabotaje rompe');
     process.exit(2);
   }
   fs.writeFileSync(flowTs, sabotaged);
@@ -193,8 +212,11 @@ try {
   // historial de migraciones (el placeholder {history} del catálogo, sustituido por la plataforma).
   probe(
     'probe-ok',
-    `import { INSTANT_SHAPE, ROUTE_BASE, UUID_SHAPE, db, eventually, fireTimer, resetState, startDatabase, stopDatabase, useFlow } from './support/flow.js';
+    `import { DataSource } from 'typeorm';
+import { INSTANT_SHAPE, ROUTE_BASE, UUID_SHAPE, db, eventually, fireTimer, resetState, startDatabase, stopDatabase, useFlow } from './support/flow.js';
 import { probeAuth } from './support/probe-auth.js';
+import { loadConfiguration } from '../../src/infrastructure/config/configuration.js';
+import { databaseSettings } from '../../src/infrastructure/persistence/data-source-options.js';
 describe('FL-PROBE-001 · sonda en verde', () => {
   const flow = useFlow();
   it('FL-PROBE-001-A: una ruta inexistente responde 404 con ErrorResponse', async () => {
@@ -204,46 +226,78 @@ describe('FL-PROBE-001 · sonda en verde', () => {
     expect(response.jsonExact().status).toBe('404');
     expect(response.json()).toMatchObject({ status: 404, timestamp: INSTANT_SHAPE, correlationId: UUID_SHAPE });
   });
-  it('FL-PROBE-001-B: el reset vacía los datos y respeta el historial de migraciones', () => {
-    db('CREATE TABLE IF NOT EXISTS keel_probe (id int)');
-    db('INSERT INTO keel_probe VALUES (1)');
-    db('CREATE TABLE IF NOT EXISTS typeorm_migrations (id int)');
-    db('INSERT INTO typeorm_migrations VALUES (1)');
-    resetState();
-    expect(db('SELECT count(*) FROM keel_probe').trim()).toBe('0');
-    expect(db('SELECT count(*) FROM typeorm_migrations').trim()).toBe('1');
-    db('DROP TABLE typeorm_migrations');
-    db('DROP TABLE keel_probe');
+  it('FL-PROBE-001-B: el reset vacía los datos y respeta el historial de migraciones', async () => {
+    await db('CREATE TABLE IF NOT EXISTS keel_probe (id int)');
+    await db('INSERT INTO keel_probe VALUES (1)');
+    await db('CREATE TABLE IF NOT EXISTS typeorm_migrations (id int)');
+    await db('INSERT INTO typeorm_migrations VALUES (1)');
+    await resetState();
+    expect((await db('SELECT count(*) FROM keel_probe')).trim()).toBe('0');
+    expect((await db('SELECT count(*) FROM typeorm_migrations')).trim()).toBe('1');
+    await db('DROP TABLE typeorm_migrations');
+    await db('DROP TABLE keel_probe');
   });
   // El cronómetro (DSL 2.26, inc. 8): el reset conserva sus RECURRENTES —el reloj de la app, que solo los asegura al
   // arrancar: sin ellos ningún barrido volvería a dispararse en la suite— y borra sus plazos; y fireTimer adelanta un
   // recurrente que el sondeador de la app recoge y rearma (product-catalog tiene cronómetro por sus purgas).
   it('FL-PROBE-001-C: el reset conserva los recurrentes del cronómetro y fireTimer despierta al sondeador de la app', async () => {
-    const count = (where: string): string => db(\`SELECT count(*) FROM keel_timer WHERE \${where}\`).trim();
-    await eventually(() => count("kind = 'purge:keel_timer'") === '1', 20_000, 'la app no aseguró su recurrente al arrancar');
-    db(${JSON.stringify(timerProbeInsert)});
-    resetState();
-    expect(count("kind = 'purge:keel_timer'"), 'el reset se llevó el recurrente').toBe('1');
-    expect(count("kind = 'deadline:Probe.pending'"), 'el reset dejó un plazo de una entidad que ya no existe').toBe('0');
-    fireTimer('purge:keel_timer');
-    const fired = db("SELECT due_at FROM keel_timer WHERE kind = 'purge:keel_timer'").trim();
+    const count = async (where: string): Promise<string> => (await db(\`SELECT count(*) FROM keel_timer WHERE \${where}\`)).trim();
+    await eventually(async () => (await count("kind = 'purge:keel_timer'")) === '1', 20_000, 'la app no aseguró su recurrente al arrancar');
+    await db(${JSON.stringify(timerProbeInsert)});
+    await resetState();
+    expect(await count("kind = 'purge:keel_timer'"), 'el reset se llevó el recurrente').toBe('1');
+    expect(await count("kind = 'deadline:Probe.pending'"), 'el reset dejó un plazo de una entidad que ya no existe').toBe('0');
+    await fireTimer('purge:keel_timer');
+    const fired = (await db("SELECT due_at FROM keel_timer WHERE kind = 'purge:keel_timer'")).trim();
     // El sondeador duerme como mucho timer.max-sleep-ms (30 s en local): lo recoge, lo ejecuta y lo rearma.
-    await eventually(() => db("SELECT due_at FROM keel_timer WHERE kind = 'purge:keel_timer'").trim() !== fired, 45_000, 'el sondeador de la app no recogió el recurrente adelantado');
+    await eventually(async () => (await db("SELECT due_at FROM keel_timer WHERE kind = 'purge:keel_timer'")).trim() !== fired, 45_000, 'el sondeador de la app no recogió el recurrente adelantado');
   }, 70_000);
   // La palanca del almacén indisponible (G31, corrida notifications-dotnet 2026-12-03): con la base parada, la sentencia
   // del arnés falla; levantada, vuelve a contestar y el servidor del flujo sigue vivo. Mide la PALANCA, no una ruta: recién
   // generado, todo handler que lee la base es un TODO del agente y responde 500.
   it('FL-PROBE-001-D: stopDatabase para la base y startDatabase la devuelve', async () => {
-    expect(db('SELECT 1').trim()).toContain('1');
+    expect((await db('SELECT 1')).trim()).toContain('1');
     try {
       await stopDatabase();
-      expect(() => db('SELECT 1')).toThrow();
+      await expect(db('SELECT 1')).rejects.toThrow();
     } finally {
       await startDatabase();
     }
-    expect(db('SELECT 1').trim()).toContain('1');
+    expect((await db('SELECT 1')).trim()).toContain('1');
     expect((await flow.get('/livez')).status).toBe(200);
   }, 300_000);
+  // G67 (corrida job-dispatch-cycles nest-mysql, 2026-12-08): el servidor del flujo corre en ESTE proceso. Una
+  // transacción suya (aquí, una del mismo proceso con la configuración del servicio) tiene la fila y suelta el bloqueo
+  // en un temporizador; la orden del arnés que escribe esa fila tiene que esperarla SIN congelar el bucle de eventos.
+  // Con spawnSync el commit no llega nunca y la orden cae por su propio tope de espera (10 s). Y una orden sin await
+  // delante no es una carrera silenciosa: la petición siguiente lanza nombrando la causa.
+  it('FL-PROBE-001-E: una orden del arnés no bloquea al proceso del servidor', async () => {
+    const settings = databaseSettings(loadConfiguration({ ...process.env, PROFILE: process.env.PROFILE ?? 'local' }));
+    const dataSource = await new DataSource(settings.options!).initialize();
+    // El commit de la transacción que retiene la fila. La limpieza lo espera ANTES de tocar la tabla: con la orden
+    // saboteada (síncrona) el commit aún no ha salido, y un DROP sobre la tabla esperaría su bloqueo para siempre.
+    let released: Promise<unknown> = Promise.resolve();
+    try {
+      await db('CREATE TABLE IF NOT EXISTS keel_lock_probe (id int PRIMARY KEY, n int)');
+      await db('DELETE FROM keel_lock_probe');
+      await db('INSERT INTO keel_lock_probe VALUES (1, 0)');
+      const runner = dataSource.createQueryRunner();
+      await runner.connect();
+      await runner.startTransaction();
+      await runner.query('UPDATE keel_lock_probe SET n = 1 WHERE id = 1');
+      released = new Promise((resolve) => setTimeout(resolve, 1_000)).then(() => runner.commitTransaction()).finally(() => runner.release());
+      await db(${JSON.stringify(lockWaitPrefix)} + 'UPDATE keel_lock_probe SET n = n + 1 WHERE id = 1');
+      await released;
+      expect((await db('SELECT n FROM keel_lock_probe WHERE id = 1')).trim()).toMatch(/(^|\\s)2$/);
+      const forgotten = db('SELECT 1');
+      await expect(flow.get('/livez')).rejects.toThrow(/Falta un await/);
+      await forgotten;
+    } finally {
+      await released.catch(() => undefined);
+      await db('DROP TABLE IF EXISTS keel_lock_probe');
+      await dataSource.destroy();
+    }
+  }, 60_000);
   // Un id que el documento no declara: sale AJENO y no puntúa (keel-core/gen/junit-scoring).
   it('FL-PROBE-099-A: un caso fuera del documento', () => expect(true).toBe(true));
 });
@@ -304,10 +358,11 @@ describe('FL-PROBE-003 · sonda que no arranca', () => {
   step('score: un escenario en verde sale OK', has(/OK\s+FL-PROBE-001-A/) && has(/OK\s+FL-PROBE-001-B/), has(/OK\s+FL-PROBE-001-B/) ? '' : lines.slice(-2500));
   step('el reset conserva los recurrentes del cronómetro y fireTimer despierta al sondeador de la app', has(/OK\s+FL-PROBE-001-C/), has(/OK\s+FL-PROBE-001-C/) ? '' : lines.slice(-2500));
   step('la palanca de la base la para y la devuelve (FL-PROBE-001-D)', has(/OK\s+FL-PROBE-001-D/), has(/FL-PROBE-001-D/) ? '' : 'sin fila FL-PROBE-001-D');
+  step('una orden del arnés espera la transacción del proceso sin congelarlo, y sin await la petición lanza (FL-PROBE-001-E, G67)', has(/OK\s+FL-PROBE-001-E/), has(/FL-PROBE-001-E/) ? '' : 'sin fila FL-PROBE-001-E');
   step('score: el que falla sale FALLO con la ruta de su evidencia', has(/FALLO\s+FL-PROBE-002-A\s+probe-fail\s+build\/keel-failures\/FL-PROBE-002-A\.json/));
   step('score: el flujo que no arranca deja sus casos OMITIDOS', has(/OMITIDO\s+FL-PROBE-003-A/), has(/OMITIDO/) ? '' : 'sin fila OMITIDO');
   step('score: y lo nombra como arnés roto, con su causa', has(/ARNÉS/) && has(/probe-init\s+\(arranque del flujo\)/) && has(/DB_URL|obligatori/i));
-  step('score: un id FL-* que el documento no declara sale AJENO y no puntúa', has(/AJENO\s+FL-PROBE-099-A/) && !has(/^\s+OK\s+FL-PROBE-099-A/m) && new RegExp(`RESULTADO: KO — ${sabotaged ? 3 : 4} OK`).test(lines));
+  step('score: un id FL-* que el documento no declara sale AJENO y no puntúa', has(/AJENO\s+FL-PROBE-099-A/) && !has(/^\s+OK\s+FL-PROBE-099-A/m) && new RegExp(`RESULTADO: KO — ${sabotaged ? 4 : 5} OK`).test(lines));
   step('score: un flujo del documento sin prueba sale NO_EJERC', has(/NO_EJERC\s+FL-PROBE-004/) && !has(/NO_EJERC\s+FL-PROBE-00[123]/));
   step('score: con algo que arbitrar sale con 1', run1.status === 1, `código ${run1.status}`);
   let report = null;

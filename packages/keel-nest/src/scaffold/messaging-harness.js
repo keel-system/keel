@@ -904,7 +904,7 @@ async function awaitOutboxDrained(channel: string): Promise<void> {
   const destination = messagingSettings().destination.replaceAll("'", "''");
   const maxAttempts = messagingSettings().outboxRelay!.maxAttempts;
   const until = Date.now() + OUTBOX_DRAIN_TIMEOUT_MS;
-  while (Date.now() < until && countOf(db(\`SELECT COUNT(*) FROM outbox_event WHERE destination = '\${destination}' AND published_at IS NULL AND attempts < \${maxAttempts}\`)) > 0) {
+  while (Date.now() < until && countOf(await db(\`SELECT COUNT(*) FROM outbox_event WHERE destination = '\${destination}' AND published_at IS NULL AND attempts < \${maxAttempts}\`)) > 0) {
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
 }
@@ -924,7 +924,7 @@ export function deadLetteredEvents(): Promise<number> {
  */
 export async function pendingOutboxEvents(eventType: string): Promise<number> {
   const type = eventType.replaceAll("'", "''");
-  return countOf(db(\`${pendingOutboxOfTypeSql("'\${type}'")}\`));
+  return countOf(await db(\`${pendingOutboxOfTypeSql("'\${type}'")}\`));
 }
 
 /**
@@ -937,17 +937,17 @@ export async function abandonOutboxEvent(eventType: string): Promise<void> {
   await relay.pause();
   try {
     const type = eventType.replaceAll("'", "''");
-    const pending = countOf(db(\`SELECT COUNT(*) FROM outbox_event WHERE event_type = '\${type}' AND published_at IS NULL\`));
+    const pending = countOf(await db(\`SELECT COUNT(*) FROM outbox_event WHERE event_type = '\${type}' AND published_at IS NULL\`));
     if (pending === 0) throw new Error(\`No hay ningún evento \${eventType} pendiente en el outbox que abandonar\`);
-    db(\`UPDATE outbox_event SET attempts = \${messagingSettings().outboxRelay!.maxAttempts} WHERE event_type = '\${type}' AND published_at IS NULL\`);
+    await db(\`UPDATE outbox_event SET attempts = \${messagingSettings().outboxRelay!.maxAttempts} WHERE event_type = '\${type}' AND published_at IS NULL\`);
   } finally {
     relay.resume();
   }
 }
 
 /** Retira lo que abandonOutboxEvent rindió: la purga no lo borra (solo lo publicado), y ensuciaría a los demás. */
-export function clearAbandonedOutboxEvents(): void {
-  db(\`DELETE FROM outbox_event WHERE published_at IS NULL AND attempts >= \${messagingSettings().outboxRelay!.maxAttempts}\`);
+export async function clearAbandonedOutboxEvents(): Promise<void> {
+  await db(\`DELETE FROM outbox_event WHERE published_at IS NULL AND attempts >= \${messagingSettings().outboxRelay!.maxAttempts}\`);
 }
 
 /** Suspende el relay del outbox (la pasada en vuelo termina): las filas quedan pendientes hasta resumeOutboxRelay(). */

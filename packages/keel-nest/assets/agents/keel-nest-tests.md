@@ -54,8 +54,8 @@ entero. La independencia no cambia: sigues sin leer `src/`.
    `{{keel:docs}}/conventions/mapping.md`, solo las secciones de contrato (sobre de error, ausencia vs.
    nulo, tipos y su forma en el cable, `Location`, paginación).
 2. Lee `test/integration/support/flow.ts` y `harness-smoke.test.ts`: el arnés que generó build
-   (`useFlow()`, el cliente HTTP, `json()`/`jsonExact()`, `UUID_SHAPE`/`INSTANT_SHAPE`, `db()`,
-   `resetState()`, `eventually()`). **Úsalo, no lo reimplementes**, y en esta fase es de **solo
+   (`useFlow()`, el cliente HTTP, `json()`/`jsonExact()`, `UUID_SHAPE`/`INSTANT_SHAPE`, `await db()`,
+   `await resetState()`, `eventually()`; todo ayudante que toca la base va con `await`). **Úsalo, no lo reimplementes**, y en esta fase es de **solo
    lectura**: si le falta una pieza transversal, va a `blockers` con la firma que propones.
    - **Una afirmación de COSTE tampoco es un `uncovered`.** Un `Then` cuyo trabajo «no crece con el
      tamaño de la página» (o de la lista) se escribe con `queryCount()` (sentencias contra la base, solo

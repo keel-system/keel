@@ -49,13 +49,13 @@ sale (`stubCallCount` no sube) y el resultado es el del fallback del diseño.
 El barrido lo dispara su cron, como en producción. Para que tome un encargo concreto sin esperar el plazo real:
 
 ```ts
-ageForReconciliation('reserveStock', reservationId);   // la marca de espera, infinitamente rancia
+await ageForReconciliation('reserveStock', reservationId);   // la marca de espera, infinitamente rancia
 await eventually(async () => (await flow.get(`${ROUTE_BASE}/reservations/${reservationId}`)).json().status === 'released', 90_000);
 ```
 
 Deja margen para un tick del cron. Bajar el umbral por configuración sería global y se llevaría las filas de los
 demás escenarios.
 
-Su inverso, `holdFromReconciliation(activación, id)`, deja la marca en el FUTURO: el barrido NO toma esa fila aunque
+Su inverso, `await holdFromReconciliation(activación, id)`, deja la marca en el FUTURO: el barrido NO toma esa fila aunque
 pasen sus ciclos. Es lo que hace determinista un escenario de «lo que acaba de entrar en espera no se toca»: con el
 umbral de prueba en segundos y el cron en minutos, sin él esa fila también estaría rancia cuando llegue el ciclo.

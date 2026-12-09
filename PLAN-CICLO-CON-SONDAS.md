@@ -290,7 +290,7 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
   - Los tokens se sumaban por `result` en vez de leer el acumulado de `modelUsage`.
 - **Hueco del diseño de la sonda (decidido por el usuario: diseño, no generador):** FL-RSC-001 no fijaba `runningSince` tras el rescate, que su arriendo reestampa. Corregido en keel-probes (`412f6c1`): el Then, la descripción del campo y la pasada 3 del careo; sigue 13/13 y sin avisos en los cuatro.
 
-**G67 (PENDIENTE, keel-nest; lo clasificó el agente corrida-classifier):** el arnés se bloquea a sí mismo.
+**G67 (hecho, 2026-12-09, keel-nest; lo clasificó el agente corrida-classifier):** el arnés se bloqueaba a sí mismo.
 - **Causa:**
   - `db()`, `mongoEval()` y `resetState()` del arnés emitido (`test/integration/support/flow.ts`) van por `run()`, que es `spawnSync`.
   - El servidor del flujo corre en el MISMO proceso (`useFlow` → `startServer()`), con su `TimerPoller`, el relay y los barridos.
@@ -322,9 +322,21 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
 
   Sabotaje: devolver `db()` a `spawnSync` con una transacción del servidor abierta sobre la fila; tiene que caer por tiempo.
 - **Control:** relanzar la matriz de job-dispatch-cycles. La de nest-mysql tiene que salir sin tocar `flow.ts`.
+- **Hecho como se diseñó**, con dos añadidos:
+  - `databaseAccepts` (el sondeo de las palancas de `infra-levers.js`) también pasa a async;
+  - el humo espera `resetState()` y `db('SELECT 1')`.
+- **Prueba sin red:** `test/harness-probes.test.js` EJECUTA el `runAsync` emitido:
+  - el bucle sigue vivo durante una orden, y `run` síncrono sí lo congela;
+  - `send()` lanza con una orden pendiente;
+  - fallo, ejecutable inexistente y stdin;
+  - en ocho fixtures, ningún ayudante de la base síncrono, ninguna llamada sin `await`, y `db`/`mongoEval`/`resetState` por `runAsync`.
+  - Falsada quitando un `await` del emisor y devolviendo `db()` a `run`.
+- **Sonda viva:** FL-PROBE-001-E de `harness-check`. Una transacción del propio proceso (un `DataSource` con la configuración del servicio) retiene la fila y la suelta en un temporizador; la orden lleva su tope de espera (10 s) para que la versión saboteada falle en vez de colgarse en PostgreSQL.
+- **Sabotaje `--sabotage=sync-probe`:** `db()` vuelve a `run()` dentro de una función async (con `Promise.resolve(run(...))` el fallo salía síncrono y caía también FL-PROBE-001-D).
+- **Lo que destapó la propia sonda:** la limpieza tiene que esperar el commit antes del `DROP`. Con la orden saboteada el `DROP` esperaba el bloqueo de la transacción congelada para siempre: los dos primeros sabotajes se colgaron 20 min y hubo que retirarlos.
+- **Redes en sandboxes** (lotes `20261209-0518` y `-0539`): `test`, `ts-check`, `harness-check` (PostgreSQL y MySQL), `doc-harness-check`, `db-check`, `doc-check`, `broker-check` y `stub-check` en verde. En Windows, `npm test` de keel-nest 1476/1477; el rojo era `infra-levers.test.js`, que fijaba el sondeo síncrono, y tras corregirlo pasa (y la suite entera en el sandbox, `-0539`).
 
 **Para retomar:**
-1. G67 (arriba), en una sesión nueva.
-2. Registrar la tanda en `docs/corridas/2026-12-09-job-dispatch-cycles-<tech>-<variante>.md`. El triage y la clasificación de nest están en `D:/keel-eval/cloud-runs/job-dispatch-cycles-20261208-2212/`.
-3. Control de job-dispatch-cycles.
-4. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).
+1. Registrar la tanda en `docs/corridas/2026-12-09-job-dispatch-cycles-<tech>-<variante>.md`. El triage y la clasificación de nest están en `D:/keel-eval/cloud-runs/job-dispatch-cycles-20261208-2212/`.
+2. Control de job-dispatch-cycles (la de nest-mysql mide G67: sin tocar `flow.ts` y sin errores 1205).
+3. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).

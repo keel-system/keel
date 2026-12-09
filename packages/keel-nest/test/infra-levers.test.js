@@ -26,7 +26,7 @@ test('con base y correo, flow.ts trae stopDatabase y stopMailRelay, y restaura a
   const restore = flow.indexOf('await restoreInfrastructure();');
   assert.ok(restore > 0 && restore < flow.indexOf('app = await startServer();'), 'la restauración va antes de arrancar el servidor');
   // Pregunta en vez de recordar: Vitest puede aislar los módulos por archivo.
-  assert.match(flow, /if \(!databaseAccepts\(\)\) await startDatabase\(\);/);
+  assert.match(flow, /if \(!\(await databaseAccepts\(\)\)\) await startDatabase\(\);/);
   assert.match(flow, /if \(!\(await mailAnswers\(\)\)\) await startMailRelay\(\);/);
   const mail = fileOf(files, 'test/integration/support/mail.ts');
   assert.match(mail, /export async function mailAnswers\(\): Promise<boolean>/);

@@ -1898,8 +1898,8 @@ const firesAgedSweeps = (model, options) =>
   firesTimer(model, options) && agedSweeps(model).length > 0 && agingTargetsOf(model, Boolean(options?.relational)).size > 0;
 
 /** La llamada con la que un helper adelanta el barrido que recoge lo que acaba de fabricar (o nada). */
-export const fireScheduleCall = (model, operationExpression, options) => (firesSchedules(model, options) ? `  fireSchedule(${operationExpression});\n` : '');
-export const fireAgedCall = (model, activationExpression, options) => (firesAgedSweeps(model, options) ? `  fireAgedSweeps(${activationExpression});\n` : '');
+export const fireScheduleCall = (model, operationExpression, options) => (firesSchedules(model, options) ? `  await fireSchedule(${operationExpression});\n` : '');
+export const fireAgedCall = (model, activationExpression, options) => (firesAgedSweeps(model, options) ? `  await fireAgedSweeps(${activationExpression});\n` : '');
 
 /**
  * `fireTimer(kind)` en flow.ts: adelanta un recurrente del cronómetro para que venza YA, con la hora de la base. Es la
@@ -1929,9 +1929,9 @@ ${schedules}
 };
 
 /** Adelanta el barrido de una operación, si lo dispara el cronómetro. */
-function fireSchedule(operation: string): void {
+async function fireSchedule(operation: string): Promise<void> {
   const kind = SCHEDULE_TIMERS[operation];
-  if (kind != null) fireTimer(kind);
+  if (kind != null) await fireTimer(kind);
 }
 `
     : '';
@@ -1943,8 +1943,8 @@ ${aged}
 };
 
 /** Adelanta los barridos que recogen lo envejecido de una activación. */
-function fireAgedSweeps(activation: string): void {
-  for (const kind of AGED_SWEEPS[activation] ?? []) fireTimer(kind);
+async function fireAgedSweeps(activation: string): Promise<void> {
+  for (const kind of AGED_SWEEPS[activation] ?? []) await fireTimer(kind);
 }
 `
     : '';
@@ -1956,12 +1956,12 @@ function fireAgedSweeps(activation: string): void {
  * en producción. Es lo que hace que un escenario de barrido no espere al cron. Los helpers que fabrican la precondición
  * de un rescate o de una reconciliación ya lo llaman por ti.
  *
- *   fireTimer(${tsString(kinds.find((kind) => kind.startsWith('schedule:')) ?? kinds[0])});
+ *   await fireTimer(${tsString(kinds.find((kind) => kind.startsWith('schedule:')) ?? kinds[0])});
  *
  * Recurrentes de este servicio: ${kinds.join(', ')}.
  */
-export function fireTimer(kind: string): void {
-  ${statement};
+export async function fireTimer(kind: string): Promise<void> {
+  await ${statement};
 }
 ${scheduleHelpers}${agedHelpers}`;
 }
@@ -1991,15 +1991,15 @@ export function deadlineAgingSection(model, { relational = false, document = fal
       if (!relational) {
         const script = ageDeadlineScript({ collection: entity.collectionName, sinceField: since, kind });
         return `  if (entity === ${tsString(entity.name)}) {
-    mongoEval(${tsString(script)}.replaceAll('{id}', deadlineId(id)).replaceAll('{ms}', String(seconds * 1000)));
+    await mongoEval(${tsString(script)}.replaceAll('{id}', deadlineId(id)).replaceAll('{ms}', String(seconds * 1000)));
     return;
   }`;
       }
       const literal = `${uuidLiteral.prefix}\${deadlineId(id)}${uuidLiteral.suffix}`;
       const timer = timerStatements(engine).age.replace(':ageMs', '${seconds * 1000}').replace(':kind', `'${kind}'`).replace(':entityId', literal);
       return `  if (entity === ${tsString(entity.name)}) {
-    db(\`UPDATE ${entity.tableName} SET ${since} = ${shift(since)} WHERE ${column(entity, entity.idField?.name ?? 'id')} = ${literal}\`);
-    db(\`${timer}\`);
+    await db(\`UPDATE ${entity.tableName} SET ${since} = ${shift(since)} WHERE ${column(entity, entity.idField?.name ?? 'id')} = ${literal}\`);
+    await db(\`${timer}\`);
     return;
   }`;
     })
@@ -2021,12 +2021,12 @@ function deadlineId(id: string): string {
  * \`timer.max-sleep-ms\`), como en producción. Y el rechazo tardío del dominio lo ve en el acto, porque lee
  * \`${example.deadline.since}\`: un verbo tardío tras esta llamada ya debe salir con su error.
  *
- *   ageForDeadline('${example.entity.name}', id, 3600);
+ *   await ageForDeadline('${example.entity.name}', id, 3600);
  *   await eventually(async () => (await flow.get(...)).body.status === '${example.deadline.toName}', 45_000);
  *
  * Entidades con plazo en este diseño: ${known}.
  */
-export function ageForDeadline(entity: string, id: string, seconds: number): void {
+export async function ageForDeadline(entity: string, id: string, seconds: number): Promise<void> {
   if (!Number.isSafeInteger(seconds) || seconds <= 0) throw new Error(\`Los segundos tienen que ser un entero positivo: \${seconds}\`);
 ${branches}
   throw new Error(\`No hay plazo para la entidad '\${entity}'. Las que lo tienen: ${known}\`);

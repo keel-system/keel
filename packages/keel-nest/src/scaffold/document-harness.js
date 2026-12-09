@@ -52,16 +52,16 @@ const DB_SCRIPT = '/tmp/keel-eval.js';
  * expone por su API, se comprueba por ahí. Los nombres son los del DOCUMENTO (snake_case, \`_id\`), y un id
  * va como \`UUID("…")\`: un literal que no case deja el script en cero modificados SIN fallar.
  *
- *   const salida = mongoEval('db.getCollection("jobs").countDocuments({ status: "QUEUED" })');
+ *   const salida = await mongoEval('db.getCollection("jobs").countDocuments({ status: "QUEUED" })');
  *
  * El script viaja por ARCHIVO (el argv se come las comillas en Windows) y va envuelto en un print(...):
  * ejecutado por archivo, mongosh no imprime el valor de la última expresión, y sin él un countDocuments
  * devolvería cadena vacía, que se parece a un cero.
  */
-export function mongoEval(script: string): string {
+export async function mongoEval(script: string): Promise<string> {
   const printed = ${tsString(PRINT_WRAPPER.prefix)} + script + ${tsString(PRINT_WRAPPER.suffix)};
-  run(containerRuntime(), ['exec', '-i', DB_CONTAINER, 'sh', '-c', \`cat > \${DB_SCRIPT}\`], '¿Está la base arriba (bash infra/up.sh)?', printed);
-  return run(containerRuntime(), ['exec', DB_CONTAINER, ...DB_SCRIPT_ARGV, DB_SCRIPT], '¿Está la base arriba (bash infra/up.sh)?');
+  await runAsync(containerRuntime(), ['exec', '-i', DB_CONTAINER, 'sh', '-c', \`cat > \${DB_SCRIPT}\`], '¿Está la base arriba (bash infra/up.sh)?', printed);
+  return runAsync(containerRuntime(), ['exec', DB_CONTAINER, ...DB_SCRIPT_ARGV, DB_SCRIPT], '¿Está la base arriba (bash infra/up.sh)?');
 }
 
 /** Un id de documento para un script: valida la forma antes de meterlo dentro de \`UUID("…")\`. */
@@ -111,23 +111,23 @@ function rescueOf(operation: string): { readonly stall: readonly [string, string
  * réplica que murió con él en la mano, que es lo que el rescate busca. No dispara el barrido —lo dispara su
  * cron— y no siembra el documento: mueve uno creado por la API.
  */
-export function stallInFlight(operation: string, id: string): void {
+export async function stallInFlight(operation: string, id: string): Promise<void> {
   const [prefix, suffix] = rescueOf(operation).stall;
-  mongoEval(prefix + documentId(id) + suffix);
+  await mongoEval(prefix + documentId(id) + suffix);
 ${fireScheduleCall(model, 'operation')}}
 
 /**
  * Lo mismo con el reloj a AHORA: acaba de entrar en vuelo y hay alguien trabajando en él. Un rescate sin cota
  * temporal pasa el escenario del rescate y falla aquí.
  */
-export function putInFlight(operation: string, id: string): void {
+export async function putInFlight(operation: string, id: string): Promise<void> {
   const [prefix, suffix] = rescueOf(operation).put;
-  mongoEval(prefix + documentId(id) + suffix);
+  await mongoEval(prefix + documentId(id) + suffix);
 ${fireScheduleCall(model, 'operation')}}
 
 /** Cuántos quedaron EN VUELO sin reloj. Tiene que valer cero siempre. Vacío NO es cero: es un fallo del transporte. */
-export function inFlightWithoutClock(operation: string): number {
-  const output = mongoEval(rescueOf(operation).missing).trim();
+export async function inFlightWithoutClock(operation: string): Promise<number> {
+  const output = (await mongoEval(rescueOf(operation).missing)).trim();
   const count = Number(output.split(/\\s+/).pop());
   if (output === '' || !Number.isInteger(count)) throw new Error(\`La cuenta de documentos sin reloj no es un número: '\${output}'\`);
   return count;
@@ -169,13 +169,13 @@ ${rows}
  * lo tome en SU PRÓXIMA PASADA. No dispara el barrido —lo dispara su cron—, y no toca el estado: el documento
  * ya está donde el barrido lo busca. Bajar el umbral por configuración sería global.
  *
- *   ageForReconciliation(${tsString([...targets.keys()][0])}, id);
+ *   await ageForReconciliation(${tsString([...targets.keys()][0])}, id);
  *   await eventually(async () => (await flow.get(\`\${ROUTE_BASE}/…/\${id}\`)).json().status === '…', 90_000);
  */
-export function ageForReconciliation(activation: string, id: string): void {
+export async function ageForReconciliation(activation: string, id: string): Promise<void> {
   const scripts = RECONCILIATION_AGING[activation];
   if (scripts == null) throw new Error(\`No hay barrido para la activación '\${activation}'. Las que lo tienen: ${known}\`);
-  for (const [prefix, suffix] of scripts) mongoEval(prefix + documentId(id) + suffix);
+  for (const [prefix, suffix] of scripts) await mongoEval(prefix + documentId(id) + suffix);
 ${fireAgedCall(model, 'activation')}}
 
 /** Las marcas de espera que retiene \`holdFromReconciliation\`, por activación. */
@@ -188,10 +188,10 @@ ${holding}
  * barrido NO lo tome aunque pasen sus ciclos. Es la palanca de «lo que acaba de entrar en vuelo no se toca»: con el
  * umbral de prueba en segundos y el cron en minutos, sin ella ese documento también estaría rancio en el ciclo.
  */
-export function holdFromReconciliation(activation: string, id: string): void {
+export async function holdFromReconciliation(activation: string, id: string): Promise<void> {
   const scripts = RECONCILIATION_HOLDING[activation];
   if (scripts == null) throw new Error(\`No hay barrido para la activación '\${activation}'. Las que lo tienen: ${known}\`);
-  for (const [prefix, suffix] of scripts) mongoEval(prefix + documentId(id) + suffix);
+  for (const [prefix, suffix] of scripts) await mongoEval(prefix + documentId(id) + suffix);
 }
 `;
 }
