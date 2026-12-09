@@ -3,21 +3,26 @@
 // un sandbox por generador y todos a la vez. Guía completa: CORRIDAS-EN-LA-NUBE.md (raíz del repo).
 //
 //   node scripts/cloud-runs/cloud-runs.js launch --design <workspace> --service <s> --tech nest,spring,dotnet,go
-//        [--size auto|micro|small|medium|large|xl] [--ttl 6h] [--model <id>] [--stack <keel-stack.json>]
-//        [--setup-only] [--template auto|none] [--dir <carpeta de lotes>] [--verbose]
+//        [--matrix <matrix.yaml>] [--max-parallel 4] [--size auto|micro|small|medium|large|xl] [--ttl 6h]
+//        [--model <id>] [--stack <keel-stack.json>] [--setup-only] [--template auto|none] [--dir <carpeta>] [--verbose]
+//        --matrix: el mismo diseño con varios stacks (runs: [{ tech, variant, stack }]), una corrida por entrada
 //   node scripts/cloud-runs/cloud-runs.js template build  [--tech <t,…|full>] [--size <s>] [--no-warm]   guarda la toolchain como plantilla
 //        (full: las cuatro toolchains y las cachés calientes, para las redes de nets.js)
 //   node scripts/cloud-runs/cloud-runs.js template list
 //   node scripts/cloud-runs/cloud-runs.js template remove --stale | --all | --tech <t,…> [--size <s>]
 //   node scripts/cloud-runs/cloud-runs.js status <batch>
-//   node scripts/cloud-runs/cloud-runs.js watch  <batch> [--every <min>]   trae y DETIENE cada sandbox al terminar su agente
-//   node scripts/cloud-runs/cloud-runs.js fetch  <batch> [--tech <t>]
+//   node scripts/cloud-runs/cloud-runs.js watch  <batch> [--every <min>]   trae, hace el triage y DETIENE cada sandbox al terminar
+//                                                                          su agente, y lanza las encoladas (no tras un límite de uso)
+//   node scripts/cloud-runs/cloud-runs.js resume <batch>                   tras el límite de uso: lanza las encoladas y vigila
+//   node scripts/cloud-runs/cloud-runs.js fetch  <batch> [--tech <clave>]
+//   node scripts/cloud-runs/cloud-runs.js triage <batch>                   rehace <lote>/TRIAGE.md con lo traído
 //   node scripts/cloud-runs/cloud-runs.js stop   <batch>                   detiene (no se paga cómputo; se puede reanudar)
 //   node scripts/cloud-runs/cloud-runs.js remove <batch>                   elimina los sandboxes
 //
 // Un LOTE (batch) es una carpeta (<dir>/<servicio>-<AAAAMMDD-HHMM>/) con batch.json, lo que se sube a
-// los sandboxes y, después de `fetch`, lo que vuelve: <tech>/<servicio>-<tech>/ (el proyecto, con su
-// git) y <tech>/agent.jsonl, resources.log, provision.log.
+// los sandboxes y, después de `fetch`, lo que vuelve, por corrida (<clave> = <tech> o <tech>-<variante>):
+// <clave>/<servicio>-<tech>/ (el proyecto, con su git), <clave>/agent.jsonl, resources.log, provision.log y
+// triage.json; y TRIAGE.md, el triage del lote (matriz, audit, laterales y tokens de cada corrida).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,6 +33,8 @@ import {
   timestamp, lastLine, sbxCloud, execInSandbox, createSandbox, uploadFiles, downloadPacked, listTemplates,
   RESOURCE_STATUS_LINES, resolveBatchDir as resolveDir, readJson, writeJson, packWorkingTree,
 } from './lib/sandbox.js';
+import { parse as parseYaml } from 'yaml';
+import { triageRun, renderTriage } from './lib/triage.js';
 
 export { TECHS, SANDBOX_SIZES, parseArgs, parseKeyValues, parseToolchainVersions, templateName };
 
@@ -40,6 +47,7 @@ export const AUTO_SIZE = { nest: 'small', spring: 'small', dotnet: 'small', go: 
 
 // Estados de un sandbox en batch.json.
 const STATE = {
+  queued: 'queued', // espera hueco (--max-parallel)
   creating: 'creating',
   ready: 'ready', // preparado con --setup-only, sin agente
   running: 'running',
@@ -48,6 +56,7 @@ const STATE = {
   stopped: 'stopped',
   removed: 'removed',
   unreachable: 'unreachable',
+  quotaExhausted: 'quota-exhausted', // el agente paró por el límite de uso de la suscripción
 };
 
 // ---------------------------------------------------------------- funciones puras
@@ -89,6 +98,34 @@ function findStackFile(options, designDir, service, tech) {
   return found;
 }
 
+/** La clave de una corrida en el lote: el generador, y la variante de stack si la hay (`go-mysql`). */
+export const runKey = (tech, variant) => (variant ? `${tech}-${variant}` : tech);
+
+/**
+ * Lee una MATRIZ de stacks: el mismo diseño con varios stacks, una corrida por entrada.
+ *
+ *   runs:
+ *     - tech: go
+ *       variant: mysql                 # opcional; va en el nombre del sandbox y de la carpeta
+ *       stack: stacks/go-mysql.json    # keel-stack.json de esa corrida, relativo al archivo de la matriz
+ *     - tech: nest                     # sin stack: el sembrado del diseño (services/<servicio>-nest/keel-stack.json)
+ */
+export function parseMatrix(text, baseDir) {
+  const doc = parseYaml(text);
+  const runs = Array.isArray(doc?.runs) ? doc.runs : null;
+  if (!runs?.length) throw new Error('la matriz no tiene `runs:` (una lista de { tech, variant?, stack? })');
+  const seen = new Set();
+  return runs.map((run, i) => {
+    if (!TECHS.includes(run?.tech)) throw new Error(`matriz, entrada ${i + 1}: tech desconocida: ${run?.tech} (${TECHS.join(', ')})`);
+    const variant = run.variant == null ? null : String(run.variant);
+    if (variant != null && !/^[a-z0-9-]+$/.test(variant)) throw new Error(`matriz, entrada ${i + 1}: variant solo admite minúsculas, cifras y guiones`);
+    const key = runKey(run.tech, variant);
+    if (seen.has(key)) throw new Error(`matriz: la corrida ${key} está repetida (dos entradas del mismo tech necesitan variant distinta)`);
+    seen.add(key);
+    return { tech: run.tech, variant, key, stack: run.stack ? path.resolve(baseDir, run.stack) : null };
+  });
+}
+
 // ---------------------------------------------------------------- comandos
 
 async function launch(options) {
@@ -96,9 +133,13 @@ async function launch(options) {
   const designDir = options.design && path.resolve(options.design);
   if (!service || !designDir) throw new Error('launch necesita --design <workspace> y --service <servicio>');
   if (!fs.existsSync(path.join(designDir, 'specs', service))) throw new Error(`no existe ${path.join(designDir, 'specs', service)}`);
-  const techs = parseTechs(options.tech);
-  const ttl = options.ttl ?? '6h';
-  const stackFiles = Object.fromEntries(techs.map((tech) => [tech, findStackFile(options, designDir, service, tech)]));
+  const runs = options.matrix
+    ? parseMatrix(fs.readFileSync(options.matrix, 'utf8'), path.dirname(path.resolve(options.matrix)))
+    : parseTechs(options.tech).map((tech) => ({ tech, variant: null, key: tech, stack: null }));
+  for (const run of runs) {
+    run.stackFile = run.stack ?? findStackFile(options, designDir, service, run.tech);
+    if (!fs.existsSync(run.stackFile)) throw new Error(`${run.key}: no existe el stack ${run.stackFile}`);
+  }
 
   // La credencial del agente: con suscripción, `sbx --cloud secret set anthropic --oauth`.
   const secrets = await sbxCloud(['secret', 'ls'], { quiet: true });
@@ -118,57 +159,75 @@ async function launch(options) {
   const designParts = ['schema', `specs/${service}`, `docs/${service}`].filter((part) => fs.existsSync(path.join(designDir, part)));
   execFileSync(TAR, ['-czf', path.join(batchDir, 'design.tgz'), '-C', designDir, ...designParts]);
   fs.copyFileSync(path.join(SCRIPT_DIR, PROVISION_SCRIPT), path.join(batchDir, PROVISION_SCRIPT));
-  for (const tech of techs) fs.copyFileSync(stackFiles[tech], path.join(batchDir, `stack-${tech}.json`));
+  for (const run of runs) fs.copyFileSync(run.stackFile, path.join(batchDir, `stack-${run.key}.json`));
 
   // Con plantilla, el sandbox nace con la toolchain instalada; sin ella, la instala provision-sandbox.sh.
   const useTemplates = (options.template ?? 'auto') !== 'none';
   const availableTemplates = useTemplates ? await listTemplates() : new Set();
   const versions = toolchainVersions();
 
-  const batch = { service, design: designDir, commit, createdAt: new Date().toISOString(), ttl, sandboxes: {} };
-  for (const tech of techs) {
-    const size = resolveSize(tech, options.size ?? 'auto');
-    const template = templateName(tech, size.name, versions);
-    batch.sandboxes[tech] = {
-      name: sandboxName(service, tech, stamp),
+  const batch = {
+    service,
+    design: designDir,
+    commit,
+    createdAt: new Date().toISOString(),
+    ttl: options.ttl ?? '6h',
+    model: options.model ?? null,
+    setupOnly: Boolean(options['setup-only']),
+    // Las corridas comparten la cuota de la suscripción: 4 a la vez por defecto (decisión del usuario, 2026-12-08).
+    maxParallel: Number(options['max-parallel'] ?? 4),
+    sandboxes: {},
+  };
+  for (const run of runs) {
+    const size = resolveSize(run.tech, options.size ?? 'auto');
+    const template = templateName(run.tech, size.name, versions);
+    batch.sandboxes[run.key] = {
+      tech: run.tech,
+      variant: run.variant,
+      name: sandboxName(service, run.key, stamp),
       size: size.name,
       template: availableTemplates.has(template) ? template : null,
-      state: STATE.creating,
+      state: STATE.queued,
     };
   }
   writeBatch(batchDir, batch);
 
-  // Un sandbox por generador, todos a la vez.
-  const results = await Promise.allSettled(techs.map(async (tech) => {
-    const sandbox = batch.sandboxes[tech];
-    const size = SANDBOX_SIZES[sandbox.size];
-    const prefix = `[${tech}] `;
+  const first = Object.keys(batch.sandboxes).slice(0, batch.maxParallel);
+  const queued = Object.keys(batch.sandboxes).length - first.length;
+  if (queued) console.log(`${first.length} a la vez; ${queued} en cola (las lanza watch cuando termina una)`);
+  await Promise.all(first.map((key) => launchRun(batchDir, batch, key, options)));
+  console.log(`\nSiguiente: node scripts/cloud-runs/cloud-runs.js watch ${path.basename(batchDir)}   (trae, hace el triage y detiene cada una al terminar)`);
+}
+
+// Crea el sandbox de UNA corrida, sube lo suyo y la prepara (y lanza el agente, salvo --setup-only).
+async function launchRun(batchDir, batch, key, options = {}) {
+  const sandbox = batch.sandboxes[key];
+  const tech = sandbox.tech ?? key;
+  const size = SANDBOX_SIZES[sandbox.size];
+  const prefix = `[${key}] `;
+  sandbox.state = STATE.creating;
+  writeBatch(batchDir, batch);
+  try {
     const origin = sandbox.template ? `plantilla ${sandbox.template}` : 'sin plantilla: instalará la toolchain';
     console.log(`${prefix}creando ${sandbox.name} (${sandbox.size}: ${size.cpus} CPU, ${size.memory}; ${origin})`);
-    await createSandbox(sandbox.name, { size, ttl, onTimeout: 'stop', template: sandbox.template });
-    const uploads = [
+    await createSandbox(sandbox.name, { size, ttl: batch.ttl, onTimeout: 'stop', template: sandbox.template });
+    await uploadFiles(sandbox.name, batchDir, [
       ['keel-system.bundle', 'keel-system.bundle'],
       ['design.tgz', 'design.tgz'],
       [PROVISION_SCRIPT, PROVISION_SCRIPT],
-      [`stack-${tech}.json`, 'keel-stack.json'],
-    ];
-    await uploadFiles(sandbox.name, batchDir, uploads);
-    const flags = [options.model ? `--model ${options.model}` : '', options['setup-only'] ? '--setup-only' : ''].join(' ');
+      [`stack-${key}.json`, 'keel-stack.json'],
+    ]);
+    const flags = [batch.model ? `--model ${batch.model}` : '', batch.setupOnly ? '--setup-only' : ''].join(' ');
     console.log(`${prefix}preparando (toolchain, generadores, diseño, build)…`);
-    await execInSandbox(sandbox.name, `cd ${REMOTE_WORKSPACE} && bash ${PROVISION_SCRIPT} ${tech} ${service} ${flags}`,
+    await execInSandbox(sandbox.name, `cd ${REMOTE_WORKSPACE} && bash ${PROVISION_SCRIPT} ${tech} ${batch.service} ${flags}`,
       { prefix, quiet: !options.verbose });
-    sandbox.state = options['setup-only'] ? STATE.ready : STATE.running;
+    sandbox.state = batch.setupOnly ? STATE.ready : STATE.running;
     console.log(`${prefix}${sandbox.state}`);
-  }));
-  results.forEach((result, i) => {
-    if (result.status === 'rejected') {
-      const tech = techs[i];
-      batch.sandboxes[tech].state = STATE.setupFailed;
-      console.log(`[${tech}] FALLO: ${result.reason.message}\n[${tech}] el detalle está en ${REMOTE_WORKSPACE}/provision.log (fetch) y el sandbox sigue encendido: stop o remove`);
-    }
-  });
+  } catch (err) {
+    sandbox.state = STATE.setupFailed;
+    console.log(`${prefix}FALLO: ${err.message}\n${prefix}el detalle está en ${REMOTE_WORKSPACE}/provision.log (fetch) y el sandbox sigue encendido: stop o remove`);
+  }
   writeBatch(batchDir, batch);
-  console.log(`\nSiguiente: node scripts/cloud-runs/cloud-runs.js watch ${path.basename(batchDir)}   (trae y detiene cada uno al terminar)`);
 }
 
 const STATUS_SCRIPT = `W=${REMOTE_WORKSPACE}
@@ -177,6 +236,7 @@ echo "startedAt=$(cat $W/agent.start 2>/dev/null)"
 echo "endedAt=$(cat $W/agent.end 2>/dev/null)"
 echo "exitCode=$(cat $W/agent.exit 2>/dev/null)"
 echo "events=$(wc -l < $W/agent.jsonl 2>/dev/null)"
+echo "outputTokens=$(jq -s '[.[] | select(.type == "assistant") | {id: .message.id, t: (.message.usage.output_tokens // 0)}] | unique_by(.id) | map(.t) | add // 0' $W/agent.jsonl 2>/dev/null)"
 ${RESOURCE_STATUS_LINES}
 echo "scoreTail=$(tail -n 3 $W/design/services/*/build/keel-scenarios/run.log 2>/dev/null | tr '\\n' ' ' | cut -c1-160)"`;
 
@@ -186,90 +246,142 @@ async function querySandbox(sandbox) {
   return parseKeyValues(result.output);
 }
 
-function printSandboxStatus(tech, sandbox, info) {
-  if (info.error) return console.log(`[${tech}] ${sandbox.name}: ${sandbox.state} (no responde: ${info.error})`);
+function printSandboxStatus(key, sandbox, info) {
+  if (info.error) return console.log(`[${key}] ${sandbox.name}: ${sandbox.state} (no responde: ${info.error})`);
   const agent = info.startedAt
     ? (info.alive === 'yes' ? `agente en marcha desde ${info.startedAt}` : `agente terminado ${info.endedAt} (salida ${info.exitCode})`)
     : 'agente sin lanzar';
-  console.log(`[${tech}] ${sandbox.name} (${sandbox.size}): ${agent}; ${info.events || 0} eventos; pico ${info.peakMemoryMb || '?'} MB; carga media ${info.averageLoad || '?'}`);
+  const tokens = Number(info.outputTokens) ? `; ${Math.round(Number(info.outputTokens) / 1000)} k tokens de salida` : '';
+  console.log(`[${key}] ${sandbox.name} (${sandbox.size}): ${agent}; ${info.events || 0} eventos${tokens}; pico ${info.peakMemoryMb || '?'} MB; carga media ${info.averageLoad || '?'}`);
   // Un proceso muerto por falta de memoria lo puede leer el agente como un fallo del generador.
   if (Number(info.oomKills) > 0) {
-    console.log(`[${tech}]   ATENCIÓN: ${info.oomKills} proceso(s) muertos por falta de memoria: los fallos de esta corrida pueden no ser del generador; relánzala con --size medium`);
+    console.log(`[${key}]   ATENCIÓN: ${info.oomKills} proceso(s) muertos por falta de memoria: los fallos de esta corrida pueden no ser del generador; relánzala con --size medium`);
   }
-  if (info.scoreTail) console.log(`[${tech}]   ${info.scoreTail}`);
+  if (info.scoreTail) console.log(`[${key}]   ${info.scoreTail}`);
 }
 
 async function status(options) {
   const batchDir = resolveBatchDir(options._[1], options.dir);
   const batch = readBatch(batchDir);
-  await Promise.all(Object.entries(batch.sandboxes).map(async ([tech, sandbox]) => {
-    if ([STATE.stopped, STATE.removed].includes(sandbox.state)) return console.log(`[${tech}] ${sandbox.name}: ${sandbox.state}`);
-    printSandboxStatus(tech, sandbox, await querySandbox(sandbox));
+  await Promise.all(Object.entries(batch.sandboxes).map(async ([key, sandbox]) => {
+    if (![STATE.running, STATE.ready, STATE.creating].includes(sandbox.state)) return console.log(`[${key}] ${sandbox.name}: ${sandbox.state}`);
+    printSandboxStatus(key, sandbox, await querySandbox(sandbox));
   }));
 }
 
-async function fetchResults(batchDir, batch, tech) {
-  const sandbox = batch.sandboxes[tech];
-  const project = `${batch.service}-${tech}`;
+async function fetchResults(batchDir, batch, key) {
+  const sandbox = batch.sandboxes[key];
+  const project = `${batch.service}-${sandbox.tech ?? key}`;
   const logs = ['agent.jsonl', 'agent.err', 'agent.start', 'agent.end', 'agent.exit', 'resources.log', 'provision.log'];
   const packScript = `cd ${REMOTE_WORKSPACE} && LOGS=""; for f in ${logs.join(' ')}; do [ -f "$f" ] && LOGS="$LOGS $f"; done
 PROJECT=""; [ -d design/services/${project} ] && PROJECT="-C design/services ${project}"
 tar --exclude=node_modules --exclude=.gradle --exclude=bin --exclude=obj --exclude=dist \\
     --exclude=build/classes --exclude=build/libs --exclude=build/tmp --exclude=build/kotlin \\
     -czf /tmp/results.tgz $LOGS $PROJECT`;
-  const target = path.join(batchDir, tech);
+  const target = path.join(batchDir, key);
   await downloadPacked(sandbox.name, packScript, target);
-  console.log(`[${tech}] traído a ${target}`);
+  console.log(`[${key}] traído a ${target}`);
+  await triageBatch(batchDir);
+}
+
+// El triage de todo lo traído del lote: <lote>/<clave>/triage.json y <lote>/TRIAGE.md.
+async function triageBatch(batchDir) {
+  const batch = readBatch(batchDir);
+  const triages = {};
+  for (const [key, sandbox] of Object.entries(batch.sandboxes)) {
+    const runDir = path.join(batchDir, key);
+    if (!fs.existsSync(path.join(runDir, 'agent.jsonl')) && !fs.existsSync(path.join(runDir, 'provision.log'))) continue;
+    triages[key] = await triageRun(runDir, `${batch.service}-${sandbox.tech ?? key}`);
+    writeJson(path.join(runDir, 'triage.json'), triages[key]);
+    sandbox.usage = triages[key].usage;
+    if (triages[key].quota) sandbox.quota = true;
+  }
+  writeBatch(batchDir, batch);
+  if (Object.keys(triages).length) fs.writeFileSync(path.join(batchDir, 'TRIAGE.md'), renderTriage(batch, triages));
+  return triages;
 }
 
 async function fetchCommand(options) {
   const batchDir = resolveBatchDir(options._[1], options.dir);
   const batch = readBatch(batchDir);
-  const techs = options.tech ? [options.tech] : Object.keys(batch.sandboxes);
-  await Promise.all(techs.map((tech) =>
-    fetchResults(batchDir, batch, tech).catch((err) => console.log(`[${tech}] no se pudo traer: ${err.message}`))));
+  const keys = options.tech ? [options.tech] : Object.keys(batch.sandboxes).filter((key) => batch.sandboxes[key].state !== STATE.queued);
+  for (const key of keys) {
+    await fetchResults(batchDir, batch, key).catch((err) => console.log(`[${key}] no se pudo traer: ${err.message}`));
+  }
 }
 
 async function changeSandboxes(options, action) {
   const batchDir = resolveBatchDir(options._[1], options.dir);
   const batch = readBatch(batchDir);
-  await Promise.all(Object.entries(batch.sandboxes).map(async ([tech, sandbox]) => {
-    if (sandbox.state === STATE.removed) return;
+  await Promise.all(Object.entries(batch.sandboxes).map(async ([key, sandbox]) => {
+    if ([STATE.removed, STATE.queued].includes(sandbox.state)) return;
     const args = action === 'stop' ? ['stop', sandbox.name] : ['rm', '--force', sandbox.name];
     const result = await sbxCloud(args, { quiet: true, allowFailure: true });
     if (result.code === 0) sandbox.state = action === 'stop' ? STATE.stopped : STATE.removed;
-    console.log(`[${tech}] ${sandbox.name}: ${result.code === 0 ? sandbox.state : lastLine(result.output)}`);
+    console.log(`[${key}] ${sandbox.name}: ${result.code === 0 ? sandbox.state : lastLine(result.output)}`);
   }));
   writeBatch(batchDir, batch);
 }
 
-// Lo que ahorra factura: un sandbox cuyo agente terminó se trae y se DETIENE en la siguiente pasada,
-// en vez de seguir encendido hasta su TTL.
+// Lo que ahorra factura: un sandbox cuyo agente terminó se trae, se hace su triage y se DETIENE en la siguiente
+// pasada, en vez de seguir encendido hasta su TTL; y la cola ocupa el hueco. Si una corrida para por el límite de uso
+// de la suscripción, las encoladas NO se lanzan: gastarían la cuota para parar igual.
 async function watch(options) {
   const batchDir = resolveBatchDir(options._[1], options.dir);
   const intervalMs = Number(options.every ?? 5) * 60_000;
   for (;;) {
-    const batch = readBatch(batchDir);
+    let batch = readBatch(batchDir);
     const running = Object.entries(batch.sandboxes).filter(([, sandbox]) => sandbox.state === STATE.running);
-    if (!running.length) break;
     console.log(`\n${new Date().toLocaleTimeString()}`);
-    for (const [tech, sandbox] of running) {
+    for (const [key, sandbox] of running) {
       const info = await querySandbox(sandbox);
-      printSandboxStatus(tech, sandbox, info);
+      printSandboxStatus(key, sandbox, info);
       const agentDone = info.startedAt && info.alive === 'no';
       if (info.error || agentDone) {
-        if (agentDone) await fetchResults(batchDir, batch, tech).catch((err) => console.log(`[${tech}] no se pudo traer: ${err.message}`));
-        const result = await sbxCloud(['stop', sandbox.name], { quiet: true, allowFailure: true });
-        sandbox.state = info.error ? STATE.unreachable : (result.code === 0 ? STATE.stopped : STATE.finished);
-        console.log(`[${tech}] → ${sandbox.state}`);
+        if (agentDone) await fetchResults(batchDir, batch, key).catch((err) => console.log(`[${key}] no se pudo traer: ${err.message}`));
+        batch = readBatch(batchDir);
+        const current = batch.sandboxes[key];
+        const result = await sbxCloud(['stop', current.name], { quiet: true, allowFailure: true });
+        current.state = info.error ? STATE.unreachable : current.quota ? STATE.quotaExhausted : (result.code === 0 ? STATE.stopped : STATE.finished);
+        console.log(`[${key}] → ${current.state}`);
         writeBatch(batchDir, batch);
       }
     }
-    if (Object.values(batch.sandboxes).some((sandbox) => sandbox.state === STATE.running)) {
-      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    batch = readBatch(batchDir);
+    const quotaHit = Object.values(batch.sandboxes).some((sandbox) => sandbox.quota);
+    const queued = Object.keys(batch.sandboxes).filter((key) => batch.sandboxes[key].state === STATE.queued);
+    if (quotaHit && queued.length) {
+      console.log(`\nLÍMITE DE USO de la suscripción: las ${queued.length} corrida(s) en cola NO se lanzan (${queued.join(', ')}).`);
+      console.log('Cuando se renueve la cuota: cloud-runs.js resume <lote>');
+    } else {
+      const busy = Object.values(batch.sandboxes).filter((sandbox) => [STATE.creating, STATE.running].includes(sandbox.state)).length;
+      const launches = queued.slice(0, Math.max(0, (batch.maxParallel ?? 4) - busy));
+      for (const key of launches) await launchRun(batchDir, batch, key, options);
     }
+    batch = readBatch(batchDir);
+    const pending = Object.values(batch.sandboxes).some((sandbox) =>
+      sandbox.state === STATE.running || (!quotaHit && sandbox.state === STATE.queued));
+    if (!pending) break;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-  console.log(`\nLote terminado. Resultados en ${batchDir}. Cuando ya no los necesites: cloud-runs.js remove ${path.basename(batchDir)}`);
+  console.log(`\nLote terminado. Resultados en ${batchDir}; el triage, en ${path.join(batchDir, 'TRIAGE.md')}.`);
+  console.log(`Cuando ya no los necesites: cloud-runs.js remove ${path.basename(batchDir)}`);
+}
+
+// Reanuda un lote parado por el límite de uso: olvida la marca y vuelve a vigilar, que lanza las encoladas.
+async function resume(options) {
+  const batchDir = resolveBatchDir(options._[1], options.dir);
+  const batch = readBatch(batchDir);
+  for (const sandbox of Object.values(batch.sandboxes)) delete sandbox.quota;
+  writeBatch(batchDir, batch);
+  await watch(options);
+}
+
+async function triageCommand(options) {
+  const batchDir = resolveBatchDir(options._[1], options.dir);
+  const triages = await triageBatch(batchDir);
+  if (!Object.keys(triages).length) return console.log('No hay ninguna corrida traída en el lote.');
+  console.log(fs.readFileSync(path.join(batchDir, 'TRIAGE.md'), 'utf8'));
 }
 
 // ---------------------------------------------------------------- plantillas
@@ -366,6 +478,8 @@ const COMMANDS = {
   status,
   watch,
   fetch: fetchCommand,
+  resume,
+  triage: triageCommand,
   stop: (options) => changeSandboxes(options, 'stop'),
   remove: (options) => changeSandboxes(options, 'remove'),
 };

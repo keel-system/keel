@@ -209,3 +209,24 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
 **Para retomar:**
 - lanzar un grupo `live:<pkg>` entero por primera vez y medir sus tamaños;
 - después, el inc. 2 (matriz de stacks, tokens y triage en `cloud-runs.js`).
+
+### Inc. 2 — matriz de stacks, tokens y triage (HECHO, 2026-12-08)
+
+- **`launch --matrix <matrix.yaml>`:** `runs: [{ tech, variant?, stack? }]`, una corrida por entrada.
+  - Clave `<tech>[-<variante>]` en el nombre del sandbox y de la carpeta.
+  - El stack va relativo al archivo de la matriz; sin él, el sembrado del diseño.
+- **`--max-parallel`** (4 por defecto, decisión del usuario): las demás quedan `queued` y `watch` las lanza al liberarse un hueco.
+- **Tokens:**
+  - en vivo, `status` muestra los de salida (jq sobre `agent.jsonl`);
+  - al traer la corrida, los del `result` de stream-json (entrada, salida, caché, turnos, minutos) van a `batch.json` y a `triage.json`.
+- **Límite de uso:** si `agent.err` o un `result` con error lo dicen, la corrida queda `quota-exhausted` y `watch` NO lanza las encoladas. `resume <lote>` las lanza cuando se renueve.
+- **Triage automático al traer** (`lib/triage.js`) → `<lote>/TRIAGE.md`:
+  - la matriz: la última línea `RESULTADO:` de score-scenarios en la salida del agente;
+  - `footprintOf` y `audit` de corrida-metrics, con los sellados y reformados sin declarar;
+  - `generator-gaps.yaml` y `design-gaps.yaml`;
+  - tokens y minutos.
+  - `triage <lote>` lo rehace.
+- **Verificado:**
+  - 19 pruebas puras;
+  - `triageRun` sobre la corrida previa notifications-go-1204: 35 reescritos de 369; audit con 5 ampliados, 27 con hueco, 3 sin juzgar y 0 sin declarar.
+  - Falta la prueba en vivo de `--matrix`, que va en el inc. 5.

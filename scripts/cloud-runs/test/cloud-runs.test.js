@@ -2,6 +2,7 @@
 //   node --test scripts/cloud-runs/test/*.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { NETS } from '../../../packages/keel-core/scripts/lib/net-status.js';
 import { sandboxName, resolveSize, AUTO_SIZE } from '../cloud-runs.js';
 import { templateName, parseToolchainVersions, mapWithLimit, safeName, parseArgs } from '../lib/sandbox.js';
@@ -122,4 +123,64 @@ test('una spec es la orden exacta: sin argumentos no es la entrada del catálogo
 test('cada caché de verdes la guarda solo una red de su paquete', async () => {
   const { GREEN_CACHE_OWNERS } = await import('../nets.js');
   assert.deepEqual(Object.values(GREEN_CACHE_OWNERS).sort(), ['keel-go', 'keel-spring']);
+});
+
+// ---------------------------------------------------------------- inc. 2: matriz, tokens y triage
+
+test('la matriz: una corrida por entrada, con su clave y su stack relativo al archivo', async () => {
+  const { parseMatrix, runKey } = await import('../cloud-runs.js');
+  const runs = parseMatrix('runs:\n  - tech: go\n    variant: mysql\n    stack: stacks/go-mysql.json\n  - tech: nest\n', 'C:/probes');
+  assert.deepEqual(runs.map((run) => run.key), ['go-mysql', 'nest']);
+  assert.match(runs[0].stack.split(path.sep).join('/'), /probes\/stacks\/go-mysql\.json$/);
+  assert.equal(runs[1].stack, null);
+  assert.equal(runKey('go', null), 'go');
+  assert.throws(() => parseMatrix('runs:\n  - tech: go\n  - tech: go\n', '.'), /repetida/);
+  assert.throws(() => parseMatrix('runs:\n  - tech: rust\n', '.'), /desconocida/);
+  assert.throws(() => parseMatrix('runs:\n  - tech: go\n    variant: My_SQL\n', '.'), /minúsculas/);
+  assert.throws(() => parseMatrix('nada: 1\n', '.'), /runs/);
+});
+
+test('los tokens salen del result de stream-json; sin él, de los mensajes sin repetir id', async () => {
+  const { agentUsage } = await import('../lib/triage.js');
+  const assistant = (id, out) => JSON.stringify({ type: 'assistant', message: { id, usage: { input_tokens: 10, output_tokens: out, cache_read_input_tokens: 100 } } });
+  const partial = agentUsage([assistant('a', 5), assistant('a', 5), assistant('b', 7), '{"type":"assist'].join('\n'));
+  assert.equal(partial.complete, false);
+  assert.equal(partial.outputTokens, 12);
+  assert.equal(partial.cacheReadTokens, 200);
+  const result = JSON.stringify({ type: 'result', is_error: false, num_turns: 42, duration_ms: 1_800_000, total_cost_usd: 3.5,
+    result: 'hecho', usage: { input_tokens: 1000, output_tokens: 2000, cache_read_input_tokens: 50000, cache_creation_input_tokens: 300 }, modelUsage: { 'claude-sonnet-5-5': {} } });
+  const done = agentUsage([assistant('a', 5), result].join('\n'));
+  assert.deepEqual([done.complete, done.outputTokens, done.inputTokens, done.cacheReadTokens, done.turns, done.durationMinutes], [true, 2000, 1000, 50000, 42, 30]);
+  assert.deepEqual(done.models, ['claude-sonnet-5-5']);
+});
+
+test('el límite de uso se reconoce en agent.err o en el result con error, no en un result normal', async () => {
+  const { hitQuota } = await import('../lib/triage.js');
+  assert.equal(hitQuota({ isError: false, resultText: 'ok' }, ''), false);
+  assert.equal(hitQuota({ isError: true, resultText: "Claude usage limit reached. Your limit will reset at 5am" }, ''), true);
+  assert.equal(hitQuota({ isError: null, resultText: null }, 'API Error: 429 rate_limit_error'), true);
+  assert.equal(hitQuota({ isError: false, resultText: 'el lote respeta el rate limit del proveedor' }, ''), false);
+});
+
+test('la matriz de escenarios es la ÚLTIMA línea RESULTADO de score-scenarios en la salida del agente', async () => {
+  const { scenarioVerdict } = await import('../lib/triage.js');
+  const jsonl = [
+    JSON.stringify({ type: 'user', content: 'RESULTADO: KO — 3 escenario(s) en FALLO.\nMATRIZ' }),
+    JSON.stringify({ type: 'user', content: 'MATRIZ\n  OK FL-1\nRESULTADO: OK — 40 escenario(s) al 100%.\n' }),
+  ].join('\n');
+  assert.deepEqual(scenarioVerdict(jsonl), { verdict: 'OK', scenarios: 40, line: 'RESULTADO: OK — 40 escenario(s) al 100%.' });
+  assert.equal(scenarioVerdict('{"type":"result"}'), null);
+});
+
+test('TRIAGE.md lleva una fila por corrida y destaca el límite de uso y lo sin declarar', async () => {
+  const { renderTriage } = await import('../lib/triage.js');
+  const usage = { complete: true, inputTokens: 1000, outputTokens: 20000, cacheReadTokens: 900000, cacheCreationTokens: 0, turns: 50, durationMinutes: 25, resultText: null };
+  const text = renderTriage({ service: 'probe', commit: 'abc', design: 'D:/p' }, {
+    go: { usage, quota: false, scenarios: { verdict: 'OK', scenarios: 9, line: 'RESULTADO: OK — 9 escenario(s) al 100%.' },
+      footprint: { registered: 300, rewritten: 12 }, audit: { rewritten: { sealed: 1 }, red: ['internal/x.go'] }, generatorGaps: null, designGaps: null, errors: [], exitCode: '0' },
+    nest: { usage: { ...usage, complete: false }, quota: true, scenarios: null, footprint: null, audit: null, generatorGaps: 'gaps: []', designGaps: null, errors: [], exitCode: '1' },
+  });
+  assert.match(text, /\| go \| OK \(9\) \| 12 reescritos de 300 \| \*\*1\*\* \| 20 k \/ 901 k \| 50 \| 25 \|/);
+  assert.match(text, /\| nest \| — .*LÍMITE DE USO/);
+  assert.match(text, /`internal\/x\.go`/);
 });
