@@ -582,6 +582,25 @@ Ningún defecto de build rodeado en los mecanismos de la sonda: los cuatro usan 
 - **Decidido (usuario, 2026-12-09): el borrado repetido en carrera es idempotente.** `deleteById` no dice si marcó algo, así que dos bajas a la vez responden el éxito las dos; el 404 de «si no hay ninguna viva» es el de la baja secuencial, que el handler ve con su carga. No es hueco.
 - Registrado en `docs/corridas/2026-12-09-profile-directory-<tech>-<motor>-control.md`.
 
+### Sonda `stock-reservation` (reconciliación, cliente saliente, compensación)
+
+Fixture de keel-system en keel-probes (`probes/stock-reservation/`): 13/13; `check` sin avisos en nest, dotnet y go, y cuatro informativos de la frontera de keel-spring. Mide `reconciliation-claim` (18 de 35 mecanismos con sonda). Matriz con los brokers al revés que stock-reservation-events.
+
+**Primera tanda** (lote `stock-reservation-20261209-1503`, generadores en `25a7a093`, Sonnet 5.5 por defecto, verificado):
+
+| Corrida | Matriz | Huella | audit: sin declarar | Huecos del generador | Tokens de salida |
+|---|---|---|---|---|---|
+| spring-rabbitmq | 23/23 OK | 9 de 302 | 0 | 2 (G82, G83) | 54 k |
+| nest-kafka | 23/23 OK | 11 de 283 | 0 | 2 (G82, G83) | 48 k |
+| dotnet-snssqs-mysql | 23/23 OK | 12 de 312 | 0 (1 declarado) | 2 (G82, G84) | 72 k |
+| go-rabbitmq | 23/23 OK | 11 de 273 | 0 | 2 (G82, G83) | 54 k |
+
+- **G82 (abierto, `awaiting-since-stamp`):** ninguna nota manda a la operación que encarga (`triggeredBy` de una activación con `reconciledBy` y `awaitingSince`) estampar la marca de espera, ni el gate de reconciliación lo comprueba; `ageForReconciliation` la reescribe, así que sin estamparla FL-REC-* pasan y la reserva espera para siempre (el reclamo filtra `awaitingSince < :staleBefore`, y NULL no entra). Los cuatro agentes la estamparon leyendo la descripción del campo. Neutral: `awaitingField` ya lo resuelve `model.js`; falta la nota en el handler de `triggeredBy` (o en el TODO de la transición) y una unidad en la familia `reconciliation` de `idempotency-gate.js`.
+- **G83 (abierto, `sweep-version-conflict`):** la nota del barrido de nest y spring no nombra el conflicto de versión (`services.js:712` y `:886/915`): los agentes capturan solo la transición inválida, y el `OptimisticLockConflict` de una carrera con el desenlace corta el resto del lote (se reintenta al caducar el reclamo). dotnet y go sí lo dicen («sigue con el siguiente»), pero el agente de go lo copió al handler del plazo, donde tragárselo pierde la caducidad. Llevarlo a una nota neutral de `keel-core/gen` con las dos ramas: en el barrido, saltar el candidato; en un handler que no se reintenta solo, devolver el error.
+- **G84 (abierto, `snssqs-poll-dies`, solo keel-dotnet):** el `catch` del sondeo de SQS (`keel-dotnet/src/scaffold/snssqs.js:471`) solo reintentaba `AmazonServiceException`, `AmazonClientException`, `HttpRequestException` y `TaskCanceledException`; una `IOException` cruda tras el corte de LocalStack mató al consumidor de StockCountAdjusted sin log. El agente lo arregló y lo declaró en `generator-gaps.yaml`. Kafka de dotnet, nest y go ya reintentan cualquier fallo mientras no se pare. Revisar también `Publish`/`TopicArn` (`:372`, `:414`) y los filtros de `rabbitmq.js`; la red `broker-check` no lo falsa.
+- Candidatos sin G: el stub de la factory propone `Instant.now()`/`time.Now()`/`DateTimeOffset.UtcNow` para un `createdAt` del que cuenta un plazo, cuando el resto de notas exige el reloj inyectable; el diseño se contradice en prosa sobre si el barrido reencarga o se rinde, y `CHK-DEPS-CLOCK-NOT-OBSERVABLE` cita una vigilancia que build no emite (se arregla con G82); el primer flujo SNS→SQS en frío de LocalStack pasa de 30 s (una corrida).
+- Registrado en `docs/corridas/2026-12-09-stock-reservation-<tech>-<variante>.md`.
+
 **Para retomar:**
 1. Decidir los candidatos que quedan arriba.
 2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
