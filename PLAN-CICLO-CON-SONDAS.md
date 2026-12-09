@@ -382,6 +382,22 @@ Abierto el 2026-12-08. Un incremento por sesión, secuencial desde main; cada un
   - Al ser sujeto, `job-dispatch-mongo` no cargaba el contexto de la sonda: el adaptador lee el plazo del rescate de un parámetro de servicio. La sonda fija ahora la propiedad de cada rescate (`rescueTiming`); en local da 17/17.
 - **Redes en sandboxes** (`20261209-0622` y `-0642`): las cuatro de tipos, las seis suites unitarias, `save-check` y `claim-check`. Las tres suites que fijaban el texto viejo de la nota están al día.
 
+**Control de job-dispatch-cycles (lote `job-dispatch-cycles-20261209-0653`, generadores en `20a70958`): el ciclo de la sonda se cierra.**
+
+| Corrida | Matriz | Huella | audit sin declarar | Huecos del generador (1.ª tanda → control) | Tokens de salida | Min |
+|---|---|---|---|---|---|---|
+| spring-postgresql | 12/12 OK | 5 de 204 | 0 | 2 → 0 | 21 k | 8,5 |
+| nest-mysql | 12/12 OK | 6 de 188 | 0 | 3 → 0 | 18 k (antes 34 k) | 3,3 (antes 6,3) |
+| dotnet-postgresql | 12/12 OK | 6 de 212 | 0 | 2 → 0 | 19 k | 4,2 |
+| go-mysql | 12/12 OK | 6 de 189 | 0 | 2 → 0 | 19 k | 4,8 |
+
+- Registrado en `docs/corridas/2026-12-09-job-dispatch-cycles-<tech>-<variante>-control.md`. Clasificado por `corrida-classifier`: todos los reescritos son TODO legítimos, sin huecos nuevos ni defectos rodeados.
+- **G67:** el `flow.ts` de nest está intacto (sha256 de build) y no aparece ningún 1205.
+- **G68:** nadie escribió el método muerto.
+- **G69:** los cuatro rescates distinguen la carrera por su nombre y registran el resto con el id sin cortar el lote.
+- **Observaciones de los clasificadores** (no son huecos; opcionales):
+  - el bucle del rescate lo escribe el agente en los cuatro, así que G69 lo sostiene una nota y ninguna red ni escenario mide la rama «otro fallo se registra»;
+  - el `warn` de nest no lleva el `code` del error.
+
 **Para retomar:**
-1. Control de job-dispatch-cycles. Mide G67 (nest-mysql sin tocar `flow.ts` y sin errores 1205), G68 (ningún método semántico muerto) y G69 (el rescate distingue la carrera y registra lo demás).
-2. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).
+1. Segunda sonda: `stock-reservation-events` con su matriz (los tres brokers).
