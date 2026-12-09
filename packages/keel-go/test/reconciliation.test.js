@@ -123,7 +123,8 @@ test('el handler del barrido dice que el reclamo existe; el de la compensación,
   assert.match(sweep, /EL RECLAMO YA ESTÁ GENERADO: toma el lote con h\.reservationRepository\.ClaimForReconcileReservationsReserveStock\(ctx\)/);
   // reconcileReservations deshace con cancelStock: la entidad se resuelve ANTES de llamar.
   assert.match(sweep, /lo DESHACE con inventory\.cancelStock/);
-  assert.match(sweep, /domain\.ErrInvalidStateTransition, o el Save domain\.ErrConcurrentModification/);
+  // G83: la línea neutral del barrido, con los dos centinelas de keel-go.
+  assert.match(sweep, /domain\.ErrInvalidStateTransition, compruébalo con errors\.Is\), ganó el otro camino; si el save pierde el bloqueo optimista \(domain\.ErrConcurrentModification/);
   const compensation = content(files, 'internal/application/release_reservation_command_handler.go').replace(/\n\t\/\/ {3}/g, ' ');
   assert.match(compensation, /Compensación de inventory — deshace la activación 'reserveStock': la dispara la suscripción a StockRejected/);
   assert.match(compensation, /la guarda es la transición del agregado/);

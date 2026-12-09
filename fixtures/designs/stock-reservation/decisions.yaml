@@ -51,8 +51,9 @@ decisions:
     scope: dependencies.inventory.activations.reserveStock.awaitingSince
     reason: >
       La marca es un dato operativo del barrido y no se proyecta a propósito: el cliente no la necesita
-      y exponerla la convertiría en contrato. Que confirmReservation la estampe lo vigila el gate
-      estático (check-idempotency.sh, familia reconciliation, y la nota del stub); FL-REC-001 envejece
+      y exponerla la convertiría en contrato. Que confirmReservation la estampe lo dice la nota de su
+      handler, que escribe build (G82; un gate por patrones no lo distinguiría de la rehidratación, que
+      también asigna la marca); FL-REC-001 envejece
       la marca a mano, así que no distingue una marca bien estampada de una ausente. Se acepta esa mitad
       sin comprobar en caja negra.
     since: 1.2.0

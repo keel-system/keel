@@ -13,6 +13,8 @@
 // lo que cuelga de capas que keel-dotnet todavía no genera (el almacén de idempotencia, el correo, los clientes
 // salientes) llega con su incremento: el handler de hoy solo inyecta lo que existe.
 
+import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
+import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
 import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
 import { unsupportedContentTypeRaise } from './storage.js';
 import { adjustsInputScale } from '@keel-system/keel-core/gen/constraints';
@@ -473,6 +475,8 @@ function handlerNotes(model, operation) {
   if (late) notes.push(`${late} En C#: timeProvider.GetUtcNow() y ${deadlinesLocal(model)}.`);
   // La guarda del agregado y sus derivados (DSL 2.31): neutrales, las mismas en los cuatro.
   for (const note of invariantHandlerNotes(model, operation)) notes.push(note);
+  // G82: la operación que encarga estampa la marca de espera de su reconciliación.
+  notes.push(...awaitingSinceNotes(operation));
   // La escritura condicional (api.concurrency): cargar con LoadExpecting y devolver la versión persistida.
   const conditional = conditionalHandlerNote(model, operation, operation.messageKind === 'query' ? 'query' : 'command');
   if (conditional) notes.push(conditional);
@@ -665,8 +669,7 @@ function reconciliationNotes(model, operation) {
     const decide = `Decide qué hace con cada uno según el efecto declarado ("${activation.effect}"): reintentar el encargo o disparar la compensación. Si el diseño no lo dice, es designGap. `;
     const noTransaction =
       'SIN TRANSACCIÓN ABARCADORA: el scheduler lo despacha con DispatchWithoutTransaction, así que cada llamada al adaptador de repositorio confirma la SUYA y la llamada al proveedor cae fuera de todas. ';
-    const race =
-      'CARRERA CON EL CAMINO FELIZ: mientras barres puede llegar el evento de desenlace. Si al mover el candidato lo encuentras ya fuera del estado de espera (la transición del agregado lo rechaza, o el Save pierde el bloqueo optimista), ganó el otro camino: es la carrera resuelta, no un fallo — no lo registres como error ni lo reintentes, y sigue con el siguiente. ';
+    const race = sweepRaceLine({ invalid: 'InvalidStateTransitionException', conflict: 'la ConflictException con el code de concurrencia' });
     const republish =
       'Y si lo que haces es reencargar publicando un evento, no lo absorbe nada: cada réplica hace su propio Raise y estampa un metadata.eventId distinto, así que para el consumidor son N hechos. ';
     if (claim) {

@@ -2,6 +2,8 @@
 // La nota del handler ya no dice «Error: lanzar/devolver <code>» para él, sino que no es del handler; y el TODO del
 // método semántico pide validar la regla del diseño que no sea una invariante. Lo mismo en los cuatro generadores.
 
+import { AWAITING_SINCE_MARKERS } from '@keel-system/keel-core/gen/awaiting-since';
+import { SWEEP_RACE_MARKERS } from '@keel-system/keel-core/gen/race-notes';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -93,5 +95,27 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
     const files = plan({ ...profile, workspace: FIXTURES_DIR, stack: { database: 'postgresql' } }).files;
     const restore = flat(String(files.find((file) => /restore.?my.?card.?command.?handler/i.test(file.path)).content));
     assert.ok(restore.includes(`devuelve ${ABSENT[generator]} (otra petición la restauró entretanto): no descartes su resultado`), `${generator}: la nota no nombra la ausencia de restore()`);
+  });
+}
+
+// G83 (sonda stock-reservation): la carrera del barrido de reconciliación nombra el conflicto de versión, y dice que
+// saltarlo vale solo en el barrido. La misma línea neutral (sweepRaceLine) en los cuatro.
+const reservation = loadService(path.join(FIXTURES_DIR, 'stock-reservation'));
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: el barrido de reconciliación salta el conflicto de versión, y solo él`, () => {
+    const files = plan({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker: 'rabbitmq' } }).files;
+    const sweep = flat(String(files.find((file) => /reconcile.?reservations.?command.?handler/i.test(file.path)).content));
+    for (const marker of SWEEP_RACE_MARKERS) assert.ok(sweep.includes(marker), `${generator}: falta «${marker}»`);
+  });
+}
+
+// G82 (sonda stock-reservation): la operación que encarga (confirmReservation) estampa la marca de espera de su
+// reconciliación; la nota va en su handler, la misma en los cuatro.
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: el handler que encarga dice que estampe la marca de espera`, () => {
+    const files = plan({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker: 'rabbitmq' } }).files;
+    const confirm = flat(String(files.find((file) => /confirm.?reservation.?command.?handler/i.test(file.path)).content));
+    for (const marker of AWAITING_SINCE_MARKERS) assert.ok(confirm.includes(marker), `${generator}: falta «${marker}»`);
+    assert.ok(confirm.includes('estampa reserveStockAwaitingSince'));
   });
 }

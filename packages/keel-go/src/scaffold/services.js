@@ -13,6 +13,8 @@
 // que keel-go todavía no genera (el repositorio, la idempotencia, el correo, los clientes salientes) llega con su
 // incremento: el handler de hoy solo recibe lo que existe.
 
+import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
+import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
 import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
 import { ENTRY_GATES, carriesEntryGate, dispatchNote, entryGateNote, scheduleDispatch, usesEntryGate } from '@keel-system/keel-core/gen';
 import { adjustsInputScale } from '@keel-system/keel-core/gen/constraints';
@@ -457,6 +459,8 @@ function handlerNotes(model, operation) {
   notes.push(...deadlineNotes(model, operation));
   // La guarda del agregado y sus derivados (DSL 2.31): neutrales, las mismas en los cuatro.
   notes.push(...invariantHandlerNotes(model, operation));
+  // G82: la operación que encarga estampa la marca de espera de su reconciliación.
+  notes.push(...awaitingSinceNotes(operation));
   // La escritura condicional (api.concurrency): cargar con LoadExpecting y devolver la versión persistida.
   const root = operation.targetEntity ?? operation.responseDto?.entity ?? 'Raiz';
   const conditional = conditionalHandlerNote(model, operation, operation.messageKind === 'query' ? 'query' : 'cmd', repositoryParam({ name: root }));
@@ -671,10 +675,7 @@ function reconciliationNotes(model, operation) {
   return (operation.reconciles ?? []).map(({ dependency, activation, waiting, claim }) => {
     const head = `Reconciliación de ${dependency}.${activation.name}: barre los encargos que nunca recibieron desenlace — el evento que los cerraría puede no llegar nunca. `;
     const decide = `Decide qué hace con cada uno según el efecto declarado ("${activation.effect}"): reintentar el encargo o disparar la compensación. Si el diseño no lo dice, es designGap. `;
-    const race =
-      'CARRERA CON EL CAMINO FELIZ: mientras barres puede llegar el evento de desenlace. Si al mover el candidato lo encuentras ya fuera del estado de espera ' +
-      '(la transición del agregado devuelve domain.ErrInvalidStateTransition, o el Save domain.ErrConcurrentModification: compruébalo con errors.Is), ganó el otro camino: ' +
-      'es la carrera resuelta, no un fallo — no lo registres como error ni lo reintentes, y sigue con el siguiente. Cualquier OTRO error se devuelve: no lo tragues. ';
+    const race = sweepRaceLine({ invalid: 'domain.ErrInvalidStateTransition, compruébalo con errors.Is', conflict: 'domain.ErrConcurrentModification, compruébalo con errors.Is' });
     const republish =
       'Y si lo que haces es reencargar publicando un evento, no lo absorbe nada: cada réplica hace su propio raise y estampa un metadata.eventId distinto, así que para el consumidor son N hechos. ';
     if (claim) {

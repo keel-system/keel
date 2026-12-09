@@ -62,5 +62,26 @@ export function claimedConflictLine({ conflict }) {
   );
 }
 
+/**
+ * G83 (sonda stock-reservation, 2026-12-09): la carrera de un BARRIDO de reconciliación con el camino feliz. La nota de
+ * keel-spring y keel-nest solo nombraba la transición inválida, y sus agentes capturaban solo esa: el conflicto de
+ * versión de una escritura entre el reclamo y el save cortaba el resto del lote. En el barrido el candidato se SALTA
+ * (vuelve cuando caduque su reclamo), al revés que en un listener o en el handler de un plazo, que no se reintentan
+ * solos: ahí el conflicto nunca se traga (el agente de keel-go lo copió al plazo y perdía la caducidad).
+ */
+export function sweepRaceLine({ invalid, conflict }) {
+  return (
+    'CARRERA CON EL CAMINO FELIZ: mientras barres puede llegar el evento de desenlace. Si al mover el candidato lo encuentras ya ' +
+    `fuera del estado de espera (${invalid}), ganó el otro camino; si el save pierde el bloqueo optimista (${conflict}), otra ` +
+    'escritura tocó la raíz entre el reclamo y el save. En los dos casos SÁLTALO: no lo registres como error ni lo reintentes ' +
+    'aquí, y sigue con el siguiente (si sigue esperando, vuelve cuando caduque su reclamo). Cualquier otro error se propaga. ' +
+    'Saltar el conflicto vale SOLO en el barrido: en un handler que no se reintenta solo (el de un plazo, un listener) el ' +
+    'conflicto de versión nunca se traga. '
+  );
+}
+
+/** Lo que dice siempre la línea del barrido: la prueba de paridad lo busca. */
+export const SWEEP_RACE_MARKERS = ['si el save pierde el bloqueo optimista', 'SÁLTALO', 'vale SOLO en el barrido'];
+
 /** Lo que dice siempre esa línea: la prueba de paridad lo busca. */
 export const CLAIMED_CONFLICT_MARKERS = ['no es un fallo del handler', 'el mensaje ya está marcado', 'Vuelve a DESPACHAR en el acto'];

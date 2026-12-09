@@ -5,6 +5,8 @@
 // donde el agente implementa la lógica. Los handlers dependen del PUERTO de
 // dominio (domain/repository) y del mapper de aplicación, nunca del JPA.
 
+import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
+import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
 import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
 import { unsupportedContentTypeRaise } from './storage.js';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
@@ -634,6 +636,8 @@ function renderHandler(model, service, operation) {
   if (late) notes.push(`${late} En Java: clock.instant() y ${decap(deadlinesClass(model))}.`);
   // La guarda del agregado y sus derivados (DSL 2.31): neutrales, las mismas en los cuatro.
   for (const note of invariantHandlerNotes(model, operation)) notes.push(note);
+  // G82: la operación que encarga estampa la marca de espera de su reconciliación.
+  notes.push(...awaitingSinceNotes(operation));
   // La escritura condicional (api.concurrency): cargar con loadExpecting y devolver la versión persistida.
   const conditional = conditionalHandlerNote(
     model,
@@ -883,7 +887,7 @@ function renderHandler(model, service, operation) {
           reconciliationOrder(operation, activation, true) +
           `La transición del agregado NO sustituye al reclamo, y el reclamo no sustituye a la idempotencia saliente: lo que absorbe una llamada repetida al proveedor —tras una caducidad, o tras un reintento— es solo esa. ` +
           `Y si lo que haces es reencargar publicando un evento, no lo absorbe nada: cada réplica hace su propio raise y estampa un metadata.eventId distinto, así que para el consumidor son N hechos y su processed_event no los deduplica. ` +
-          `CARRERA CON EL CAMINO FELIZ: mientras barres puede llegar el evento de desenlace. Si al mover el candidato lo encuentras ya fuera del estado de espera, ganó el otro camino: es la carrera resuelta, no un fallo — no lo registres como error ni lo reintentes. ` +
+          sweepRaceLine({ invalid: 'InvalidStateTransitionException', conflict: 'OptimisticLockingFailureException, la base de org.springframework.dao' }) +
           `Lo verifica infra/check-idempotency.sh, familia reconciliation`
       );
       continue;
@@ -912,7 +916,7 @@ function renderHandler(model, service, operation) {
         `Y si lo que haces es reencargar publicando un evento, no lo absorbe nada: cada réplica hace su propio raise y estampa un metadata.eventId distinto, así que para el consumidor son N hechos y su processed_event no los deduplica. ` +
         `SIN TRANSACCIÓN ABARCADORA: a diferencia de los demás casos de uso, este NO corre dentro de una transacción — el scheduler lo despacha con mediator.dispatchWithoutTransaction() justo para que puedas colocar los commits donde toca. La consecuencia práctica: cada llamada al adaptador de repositorio abre y confirma la SUYA, así que el commit del reclamo sale de que el método del adaptador esté anotado @Transactional (a secas: no hace falta REQUIRES_NEW, porque no hay ninguna transacción externa a la que unirse), y la llamada al proveedor cae fuera de todas. A cambio, el adaptador tiene que bastarse solo: la clase lleva @Transactional(readOnly = true) y toda consulta que añadas hereda esa transacción de lectura; si añades una ESCRITURA, anótala @Transactional o fallará por transacción de solo lectura. ` +
         reconciliationOrder(operation, activation, false) +
-        `CARRERA CON EL CAMINO FELIZ: mientras barres puede llegar el evento de desenlace. Si al mover el candidato lo encuentras ya fuera del estado de espera, ganó el otro camino: es la carrera resuelta, no un fallo — no lo registres como error ni lo reintentes`
+        sweepRaceLine({ invalid: 'InvalidStateTransitionException', conflict: 'OptimisticLockingFailureException, la base de org.springframework.dao' }).trimEnd()
     );
   }
 
