@@ -254,3 +254,16 @@ test('liveRunBatches cuenta solo las corridas en marcha de ESA sonda, no las det
   const name = sandboxName('product-catalog', 'go-mysql', '20261209-1119');
   assert.ok(liveRunBatches(`H\n${name}  x  ● running`, 'product-catalog').has('1119'));
 });
+
+// El veredicto de la matriz no es la línea de la puerta de la huella (2026-12-09).
+test('scenarioVerdict ignora el RESULTADO de check-footprint.sh', async () => {
+  const { scenarioVerdict } = await import('../lib/triage.js');
+  const jsonl = 'x RESULTADO: OK — 23 escenario(s) al 100%. y RESULTADO: OK — 322 archivos sellados; 0 cambiado(s), declarado(s) en generator-gaps. z';
+  assert.deepEqual(scenarioVerdict(jsonl), { verdict: 'OK', scenarios: 23, line: 'RESULTADO: OK — 23 escenario(s) al 100%.' });
+});
+
+// Un subagente en segundo plano no se mata a los 10 min: el de calidad lo dejaba sin informe (2026-12-09).
+test('el agente se lanza esperando a sus subagentes en segundo plano', () => {
+  const provision = fs.readFileSync(new URL('../provision-sandbox.sh', import.meta.url), 'utf8');
+  assert.match(provision, /CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p/);
+});

@@ -75,7 +75,9 @@ export function hitQuota(usage, errText = '') {
 /** La última línea `RESULTADO: OK|KO …` de score-scenarios.sh que pasó por la salida del agente. */
 export function scenarioVerdict(jsonlText) {
   // Hasta el primer punto: la línea que imprime el script acaba en él, y lo que sigue es prosa del agente.
-  const matches = [...jsonlText.matchAll(/RESULTADO: (OK|KO)\b((?:[^."\\]|\\[^n"])*\.?)/g)];
+  // Solo las de score-scenarios.sh: check-footprint.sh imprime también un «RESULTADO: OK — N archivos sellados», y
+  // cuando el agente lo ejecutaba al final, el triage daba la matriz por esa línea y sin escenarios (2026-12-09).
+  const matches = [...jsonlText.matchAll(/RESULTADO: (OK|KO)\b((?:[^."\\]|\\[^n"])*\.?)/g)].filter(([, , rest]) => !/archivos sellados/.test(rest));
   if (!matches.length) return null;
   const [, verdict, rest] = matches.at(-1);
   const scenarios = rest.match(/(\d+) escenario/);

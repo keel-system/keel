@@ -208,7 +208,10 @@ step "agente: /keel-generate-$TECH"
 date -u +%FT%TZ > "$WORKSPACE/agent.start"
 MODEL_ARGS=(--model "$MODEL")
 # setsid + nohup: el agente sobrevive al cierre de la sesión de `sbx exec` que lo lanzó.
-setsid nohup bash -c "claude -p '/keel-generate-$TECH' --dangerously-skip-permissions ${MODEL_ARGS[*]} \
+# CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0: si el orquestador cierra su turno con un subagente aún en segundo plano (el de
+# calidad, esperando su informe), `claude -p` lo mataba a los 10 min y la corrida terminaba sin informe final ni
+# generator-gaps.yaml (go y dotnet de notification-mailer-mongo, 2026-12-09). Así espera a que termine.
+setsid nohup bash -c "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p '/keel-generate-$TECH' --dangerously-skip-permissions ${MODEL_ARGS[*]} \
     --output-format stream-json --verbose < /dev/null > '$WORKSPACE/agent.jsonl' 2> '$WORKSPACE/agent.err'; \
   echo \$? > '$WORKSPACE/agent.exit'; date -u +%FT%TZ > '$WORKSPACE/agent.end'" > /dev/null 2>&1 < /dev/null & disown
 sleep 5
