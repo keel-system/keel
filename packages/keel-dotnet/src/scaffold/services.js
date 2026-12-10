@@ -292,7 +292,10 @@ function idempotencyScope(model, operation) {
       ? `string.Create(CultureInfo.InvariantCulture, $"${[operation.name, ...partition.map((field) => `{${csMember(field)}}`)].join(':')}")`
       : `"${operation.name}"`;
   return `    /// <summary>Ámbito de la clave de idempotencia: ${what}. No lo compongas a mano.</summary>
-    public string IdempotencyScope() => ${value};`;
+    public string IdempotencyScope() => ${value};
+
+    /// <summary>La ventana de la clave (idempotency.ttlSeconds, o el default del mecanismo): el argumento de Save.</summary>
+    public int IdempotencyTtlSeconds() => ${operation.idempotency.ttlSeconds ?? DEFAULT_IDEMPOTENCY_TTL_SECONDS};`;
 }
 
 function resultUsings(model, operation) {
@@ -948,7 +951,7 @@ function idempotencyNotes(model, operation) {
       'compone desde el diseño); var previous = await idempotencyStore.Find(scope, clave, cancellationToken). Si hay previa con la ' +
       'MISMA firma, reconstruye la respuesta desde previous.ResourceId sin re-ejecutar nada (ni escrituras ni eventos). Si la firma ' +
       `difiere, lanza IdempotencyReuseException (${reuse}). Si no hay previa, RECLAMA PRIMERO: decide el id del recurso ` +
-      `(Guid.CreateVersion7()), await idempotencyStore.Save(scope, clave, firma, id.ToString(), ${ttl}, cancellationToken) y SOLO ` +
+      `(Guid.CreateVersion7()), await idempotencyStore.Save(scope, clave, firma, id.ToString(), command.IdempotencyTtlSeconds(), cancellationToken) y SOLO ` +
       'DESPUÉS ejecuta el negocio con ese id.',
     'La CARRERA (dos peticiones con la misma clave a la vez) no la ve Find: la arbitra la clave primaria del registro, y el ' +
       `adaptador la traduce a IdempotencyConflictException (${race}). NO la captures. Y por eso el orden de arriba: con Save ` +

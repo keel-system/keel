@@ -18,6 +18,7 @@
 // Las claves de config/parameters/<perfil>/mail.yaml y sus VARIABLES de entorno son las de keel-spring y keel-nest
 // (MAIL_HOST, MAIL_PORT…): el mismo .env sirve para los tres servidores del diseño.
 
+import { TEMPLATE_CACHE_KEY_IDENTITY } from '@keel-system/keel-core/gen/mail-message';
 import { fixedReplyToFieldClause } from '@keel-system/keel-core/gen/mail-message';
 import { envFor } from '@keel-system/keel-core/gen/runtime-env';
 import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
@@ -401,7 +402,7 @@ public interface ${TEMPLATE_RENDERER_PORT}
     /// <summary>Renderiza. Lanza TemplateRenderException si la plantilla no compila o el renderizado falla.</summary>
     /// <param name="part">La parte del correo: decide el escapado de las variables.</param>
     /// <param name="cacheKey">
-    /// Identidad estable de la plantilla (clave y versión), con la que se cachea la compilación. Dos contenidos distintos no
+    /// Identifica ${TEMPLATE_CACHE_KEY_IDENTITY}. Con ella se cachea la compilación. Dos contenidos distintos no
     /// pueden compartir clave: la caché serviría el viejo para siempre. La parte no hace falta ponerla: la añade la
     /// implementación.
     /// </param>

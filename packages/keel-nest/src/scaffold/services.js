@@ -329,6 +329,11 @@ function idempotencyScope(operation) {
    */
   idempotencyScope(): string {
     return \`${value}\`;
+  }
+
+  /** La ventana de la clave (idempotency.ttlSeconds, o el default del mecanismo): el último argumento de save. */
+  idempotencyTtlSeconds(): number {
+    return ${idempotency.ttlSeconds ?? DEFAULT_IDEMPOTENCY_TTL_SECONDS};
   }`;
 }
 
@@ -990,7 +995,7 @@ function idempotencyNotes(model, operation) {
       'compone desde el diseño); previa = await this.idempotencyStore.find(scope, clave). Si hay previa con la MISMA firma, ' +
       'reconstruye la respuesta desde previa.resourceId sin re-ejecutar nada (ni escrituras ni eventos). Si la firma difiere, ' +
       `lanza IdempotencyReuseException (${reuse}). Si no hay previa, RECLAMA PRIMERO: decide el id del recurso (Uuids.v7()), ` +
-      `await this.idempotencyStore.save(scope, clave, firma, id, ${ttl}) y SOLO DESPUÉS ejecuta el negocio con ese id.`,
+      `await this.idempotencyStore.save(scope, clave, firma, id, command.idempotencyTtlSeconds()) —la ventana la da el comando: no la escribas— y SOLO DESPUÉS ejecuta el negocio con ese id.`,
     'La CARRERA (dos peticiones con la misma clave a la vez) no la ve find: la arbitra la clave primaria del registro, y el ' +
       `adaptador la traduce a IdempotencyConflictException (${race}). NO la captures. Y por eso el orden de arriba: con save ` +
       'al final, la perdedora choca antes contra la primera restricción de negocio y sale su code, no el de la clave en curso.'

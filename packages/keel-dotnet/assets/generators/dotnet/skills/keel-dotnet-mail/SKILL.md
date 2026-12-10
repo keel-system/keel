@@ -71,7 +71,7 @@ await mailSender.Send(
   y build no sabe que es la de alta: añade tú `ITemplateRenderer` a su constructor (está registrado en el
   contenedor).
 - **`cacheKey` identifica contenido, no plantilla**: si el diseño versiona las plantillas, la versión va en la
-  clave, o la caché serviría la vieja para siempre.
+  clave, o la caché serviría la vieja para siempre. Y el inquilino: dos aplicaciones pueden tener la misma clave y versión con contenidos distintos, así que la clave es el id de la versión o su clave natural ENTERA (aplicación incluida); sin ella el correo de una sale con la plantilla de la otra.
 - **El remitente** sale de donde diga `mail.sender.source`. Con `data`, de un dato del servicio (`from:`); el
   respaldo lo aplica el adaptador, no tú.
 

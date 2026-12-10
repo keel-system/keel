@@ -14,6 +14,7 @@
 //   · la guarda contra el doble envío `ClaimFor<Op>` (el `guardClaim` de keel-core) en el puerto y en los dos adaptadores,
 //     con transacción PROPIA: un correo que sale no lo deshace ningún rollback.
 
+import { TEMPLATE_CACHE_KEY_IDENTITY } from '@keel-system/keel-core/gen/mail-message';
 import { fixedReplyToFieldClause } from '@keel-system/keel-core/gen/mail-message';
 import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
@@ -401,8 +402,8 @@ const (
             : 'El cuerpo viaja con el código, versionado en el repositorio.'
         }
 type TemplateRenderer interface {
-	// Render renderiza source con variables. cacheKey es la identidad estable de la plantilla (clave y versión), con la
-	// que se cachea la compilación: dos contenidos distintos no pueden compartirla. Un error si no compila o falla.
+	// Render renderiza source con variables. cacheKey identifica ${TEMPLATE_CACHE_KEY_IDENTITY}.
+	// Con ella se cachea la compilación: dos contenidos distintos no pueden compartirla. Un error si no compila o falla.
 	Render(part TemplatePart, cacheKey, source string, variables map[string]any) (string, error)
 	// Compile comprueba que source compila, SIN cachearla: lo que usa la operación que da de alta una plantilla para
 	// rechazarla antes de guardarla.

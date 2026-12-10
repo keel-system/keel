@@ -251,3 +251,55 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
     });
   }
 }
+
+// G103 (control de mailer-guard-mongo, 2026-12-10): la clave de la caché del renderizador identifica la VERSIÓN de la
+// plantilla con su inquilino, en el puerto de los cuatro y en sus skills de correo.
+{
+  const { TEMPLATE_CACHE_KEY_IDENTITY } = await import('@keel-system/keel-core/gen/mail-message');
+  const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  for (const [generator, plan] of Object.entries(GENERATORS)) {
+    test(`${generator}: la clave de la caché de plantillas lleva el inquilino (G103)`, () => {
+      const files = plan({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
+      const all = files.map((file) => flat(String(file.content ?? ''))).join('\n');
+      assert.ok(all.includes(TEMPLATE_CACHE_KEY_IDENTITY), 'el puerto del renderizador no dice qué identifica la clave');
+      assert.doesNotMatch(all, /\(clave y versión\)/);
+      const skill = files.find((file) => /skills\/keel-\w+-mail\/SKILL\.md$/.test(file.path));
+      assert.match(String(skill?.content ?? ''), /aplicación incluida/, 'la skill de correo no pide el inquilino en la clave');
+    });
+  }
+}
+
+// G101 (control de mailer-guard-mongo, 2026-12-10): sin error declarado para la clave natural de la guarda por
+// payload-field, la nota de keel-spring nombra el canónico de la constraint en vez de mandar reportarlo como designGap.
+test('keel-spring: la clave natural sin error declarado se nombra por su canónico, no como designGap (G101)', () => {
+  const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  const files = planSpring({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
+  const handler = flat(String(files.find((file) => /AcceptNotificationRequestCommandHandler\.java$/.test(file.path)).content));
+  assert.ok(handler.includes('409 NOTIFICATION_APPLICATION_KEY_DEDUPE_KEY_ALREADY_EXISTS'));
+  assert.doesNotMatch(handler, /repórtalo como designGap en vez de reutilizar/);
+});
+
+// G102 (control de mailer-guard-mongo, 2026-12-10): la ventana de la clave de idempotencia la da el comando, como su
+// ámbito, y la nota la cita en vez de escribir el número: los cuatro agentes la copiaban como literal.
+{
+  const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  for (const [generator, plan] of Object.entries(GENERATORS)) {
+    test(`${generator}: la ventana de la clave de idempotencia la da el comando (G102)`, () => {
+      const files = plan({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
+      const handler = flat(String(files.find((file) => /request.?notification.?command.?handler/i.test(file.path)).content));
+      const message = files.find((file) => /request.?notification.?command(\.java|\.ts|\.cs|\.go)$/i.test(file.path))?.content;
+      assert.match(handler, /idempotency_?ttl_?seconds\(\)/i, 'la nota no cita la ventana del comando');
+      assert.match(String(message ?? ''), /idempotency_?ttl_?seconds\(\)/i, 'el comando no da la ventana');
+    });
+  }
+}
+
+// G104 (control de mailer-guard-mongo, 2026-12-10): el esquema de un value object compuesto lleva sus cotas en el
+// contrato derivado; el constructor las hace cumplir siempre y el documento las callaba.
+test('docs/openapi.yaml: el value object compuesto lleva sus cotas (G104)', () => {
+  const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  const openapi = String(planNest({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files.find((file) => file.path === 'docs/openapi.yaml').content);
+  const block = openapi.slice(openapi.indexOf('    TemplateVariableDeclaration:'), openapi.indexOf('    TemplateVariableDto:'));
+  assert.match(block, /name:\n\s+type: string\n(\s+\S.*\n)*?\s+maxLength: 64/);
+  assert.match(block, /description:\n\s+type: string\n\s+maxLength: 255/);
+});

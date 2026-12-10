@@ -5,6 +5,8 @@
 // donde el agente implementa la lógica. Los handlers dependen del PUERTO de
 // dominio (domain/repository) y del mapper de aplicación, nunca del JPA.
 
+import { DEFAULT_IDEMPOTENCY_TTL_SECONDS } from '@keel-system/keel-core/gen/request-idempotency';
+import { constraintErrors } from '@keel-system/keel-core/gen/constraint-errors';
 import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
@@ -467,6 +469,11 @@ function idempotencyScopeMethod(operation) {
      */
     public String idempotencyScope() {
         return ${value};
+    }
+
+    /** La ventana de la clave (idempotency.ttlSeconds, o el default del mecanismo): el último argumento de save. */
+    public long idempotencyTtlSeconds() {
+        return ${idempotency.ttlSeconds ?? DEFAULT_IDEMPOTENCY_TTL_SECONDS};
     }`;
 }
 
@@ -818,7 +825,7 @@ function renderHandler(model, service, operation) {
   if (operation.idempotency && operation.idempotency.guard !== 'natural-key') {
     const ttl = operation.idempotency.ttlSeconds ?? 86400;
     const common =
-      `find(scope, clave) con scope = command.idempotencyScope() (build lo genera desde el diseño: no lo compongas a mano); si hay registro con la MISMA firma, reconstruye la respuesta desde su resourceId sin re-ejecutar nada (ni escrituras ni eventos); si la firma difiere, lanza IdempotencyReuseException (${FRAMEWORK_ERRORS.idempotencyReuse.http} ${idempotencyOutcomeCode(model, operation.name, FRAMEWORK_ERRORS.idempotencyReuse)}), que build genera para eso — no inventes un code ni reutilices el de la carrera, que es otro desenlace; si no hay registro, RECLAMA PRIMERO: decide el identificador del recurso, llama a save(scope, clave, firma, resourceId, ttl) y SOLO DESPUÉS ejecuta el negocio, todo dentro de la misma transacción del comando. ` +
+      `find(scope, clave) con scope = command.idempotencyScope() (build lo genera desde el diseño: no lo compongas a mano); si hay registro con la MISMA firma, reconstruye la respuesta desde su resourceId sin re-ejecutar nada (ni escrituras ni eventos); si la firma difiere, lanza IdempotencyReuseException (${FRAMEWORK_ERRORS.idempotencyReuse.http} ${idempotencyOutcomeCode(model, operation.name, FRAMEWORK_ERRORS.idempotencyReuse)}), que build genera para eso — no inventes un code ni reutilices el de la carrera, que es otro desenlace; si no hay registro, RECLAMA PRIMERO: decide el identificador del recurso, llama a save(scope, clave, firma, resourceId, command.idempotencyTtlSeconds()) —la ventana la da el comando: no la escribas— y SOLO DESPUÉS ejecuta el negocio, todo dentro de la misma transacción del comando. ` +
       // La CARRERA no la resuelve el find: dos peticiones simultáneas lo fallan las dos
       // —ninguna ha commiteado— y llegan las dos a save. Quien arbitra es la clave
       // primaria del registro, y el adaptador ya traduce esa violación al 409 del
@@ -1348,10 +1355,17 @@ function naturalKeyConflict(model, operation) {
   const declared = declaredUniquenessErrorFor(model, FRAMEWORK_ERRORS.uniqueness, entity, naturalKey, {
     soleConstraint: true
   });
-  return declared
-    ? `${declared.http ?? FRAMEWORK_ERRORS.uniqueness.http} ${declared.code}`
-    : `${FRAMEWORK_ERRORS.uniqueness.http} el error de UNICIDAD de ${entity} sobre (${naturalKey.join(', ')}), ` +
-        `que el diseño no declara: repórtalo como designGap en vez de reutilizar el de la idempotencia, que es otra familia`;
+  if (declared) return `${declared.http ?? FRAMEWORK_ERRORS.uniqueness.http} ${declared.code}`;
+  // Sin error declarado, el canónico de la constraint: el que pone PersistenceErrors y la puerta de keel-core da por bueno
+  // (CHK-PERSIST-NATURAL-KEY-ERROR-UNNAMED calla sin 409 declarados). La nota decía «repórtalo como designGap» y el agente
+  // lo reportaba como hueco del diseño sin serlo (G101, control de mailer-guard-mongo, 2026-12-10).
+  const canonical = constraintErrors(model).find(
+    (constraint) => constraint.entity === entity && constraint.fields?.length === naturalKey.length && naturalKey.every((field) => constraint.fields.includes(field))
+  )?.code;
+  return (
+    `${FRAMEWORK_ERRORS.uniqueness.http} ${canonical ?? `el canónico de UNICIDAD de ${entity} sobre (${naturalKey.join(', ')})`}, el que la persistencia ` +
+    'generada pone sin error declarado (no es un hueco del diseño); no reutilices el de la idempotencia, que es otra familia'
+  );
 }
 
 /**

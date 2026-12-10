@@ -294,6 +294,12 @@ func (m ${message}) IdempotencyScope() string {
 	return ${scope}
 }
 
+// IdempotencyTTLSeconds es la ventana de la clave (idempotency.ttlSeconds, o el default del mecanismo): el último
+// argumento de Save. No se escribe a mano.
+func (m ${message}) IdempotencyTTLSeconds() int {
+	return ${operation.idempotency.ttlSeconds ?? DEFAULT_IDEMPOTENCY_TTL_SECONDS}
+}
+
 // IdempotencySignature es la firma del contenido de m: la que se guarda junto a la clave para distinguir el reintento de
 // la clave reutilizada, o la CLAVE misma con keySource: payload-hash. La genera build; no se calcula a mano.
 func (m ${message}) IdempotencySignature() (string, error) {
@@ -405,7 +411,7 @@ export function idempotencyNotes(model, operation) {
       'desde el diseño); previous, found, err := h.idempotencyStore.Find(ctx, scope, clave). Si la hay con la MISMA firma, ' +
       'reconstruye la respuesta desde previous.ResourceID sin re-ejecutar nada (ni escrituras ni eventos). Si la firma difiere, ' +
       `devuelve domain.IdempotencyReuse(scope, clave) (${reuse}). Si no la hay, RECLAMA PRIMERO: decide el id del recurso ` +
-      `(uuid.NewV7()), h.idempotencyStore.Save(ctx, scope, clave, firma, &id, ${ttl}) y SOLO DESPUÉS ejecuta el negocio con ese id.`,
+      `(uuid.NewV7()), h.idempotencyStore.Save(ctx, scope, clave, firma, &id, cmd.IdempotencyTTLSeconds()) —la ventana la da el comando: no la escribas— y SOLO DESPUÉS ejecuta el negocio con ese id.`,
     'La CARRERA (dos peticiones con la misma clave a la vez) no la ve Find: la arbitra la clave primaria del registro, y el ' +
       `adaptador devuelve domain.IdempotencyConflict (${race}). NO la captures. Y por eso el orden de arriba: con Save ` +
       'al final, la perdedora choca antes contra la primera restricción de negocio y sale su code, no el de la clave en curso.'

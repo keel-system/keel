@@ -80,3 +80,12 @@ export function fixedReplyToNote(mail) {
 export function fixedReplyToFieldClause(mail) {
   return mail?.replyTo?.source === 'fixed' ? ' Con el Reply-To fijo del diseño no se usa: lo pone el adaptador desde la configuración.' : '';
 }
+
+/**
+ * Qué identifica la clave de la caché de compilación del renderizador, la misma frase en el puerto de los cuatro. G103
+ * (control de la sonda mailer-guard-mongo, 2026-12-10): decía «clave y versión», el agente de keel-go la compuso sin la
+ * aplicación, y dos inquilinos con `order-shipped/es` en su versión 1 compartían entrada: el correo de uno salía con la
+ * plantilla del otro.
+ */
+export const TEMPLATE_CACHE_KEY_IDENTITY =
+  'la VERSIÓN de la plantilla: su id, o su clave natural ENTERA, con el inquilino o la aplicación si los lleva (dos pueden tener la misma clave y versión con contenidos distintos)';

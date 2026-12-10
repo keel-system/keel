@@ -655,14 +655,14 @@ Control: la sonda CORTA `mailer-guard-mongo` (keel-probes `c806bc3`, 15 escenari
 **Control** (lote `mailer-guard-mongo-20261209-2328`, generadores en `c16d7a07`, sonda corta de 15 escenarios): G93-G100 se sostienen en las cuatro. La matriz no sale limpia por el hueco del DISEÑO de `templateId` (spring 13/15, nest 14/15 y go 12/15 se detienen con `culprit: design`; dotnet 15/15 quitándolo, declarado). Registro en `docs/corridas/2026-12-10-mailer-guard-mongo-<tech>-<variante>-control.md`.
 
 Huecos nuevos del generador:
-- **G101** (spring): la nota `naturalKeyConflict` manda reportar como designGap la clave natural sin error declarado, contra la puerta y `PersistenceErrors`. Pendiente.
-- **G102** (los cuatro): el TTL de la idempotencia de petición acaba como literal en el handler; build da el scope y no el TTL. Pendiente.
-- **G103** (los cuatro, GRAVE): la clave de la caché de plantillas del renderizador se documenta como «clave y versión», sin la aplicación: fuga de plantillas entre inquilinos en go. Pendiente.
-- **G104** (los cuatro): `docs/openapi.yaml` pierde las cotas de un value object compuesto. Pendiente.
+- **G101** (spring): la nota `naturalKeyConflict` manda reportar como designGap la clave natural sin error declarado, contra la puerta y `PersistenceErrors`. Ahora nombra el canónico de la constraint (`constraintErrors`). HECHO.
+- **G102** (los cuatro): el TTL de la idempotencia de petición acaba como literal en el handler; build da el scope y no el TTL. El comando da la ventana (`idempotencyTtlSeconds()` / `IdempotencyTtlSeconds()` / `IdempotencyTTLSeconds()`) y la nota la cita. HECHO.
+- **G103** (los cuatro, GRAVE): la clave de la caché de plantillas del renderizador se documenta como «clave y versión», sin la aplicación: fuga de plantillas entre inquilinos en go. El puerto de los cuatro dice que identifica la VERSIÓN con su inquilino (`TEMPLATE_CACHE_KEY_IDENTITY`), y las cuatro skills de correo también. HECHO.
+- **G104** (los cuatro): `docs/openapi.yaml` pierde las cotas de un value object compuesto. El esquema del value object sale con sus reglas (`openapi.js`). HECHO.
 
 **Para retomar:**
 1. Decisión del usuario sobre `templateId` (lo coherente con G48: corregir FL-TPL-001/010 y recarear, en la sonda y en el par del MVP).
-2. Arreglar G103 primero, después G101, G102 y G104; control con la sonda corta.
+2. G101-G104 hechos y verificados (lote de redes `20261210-0015`: los cinco test y las cuatro de tipos en verde). Con el `templateId` decidido, el control de G101-G104 con la sonda corta.
 2. Decidir los candidatos que quedan arriba.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).

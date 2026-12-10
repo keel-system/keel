@@ -23,6 +23,7 @@
 // externo, así que el motor no puede evaluar expresiones arbitrarias (ver la nota
 // de gradle.js). Eso tampoco se delega.
 
+import { TEMPLATE_CACHE_KEY_IDENTITY } from '@keel-system/keel-core/gen/mail-message';
 import { fixedReplyToFieldClause } from '@keel-system/keel-core/gen/mail-message';
 import { javaFile, javaPath } from './render.js';
 import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
@@ -535,7 +536,7 @@ public interface TemplateRenderer {
 
     /**
      * @param part     la parte del correo: decide el escapado de las variables
-     * @param cacheKey identidad estable de la plantilla (clave y versión), con la que
+     * @param cacheKey identifica ${TEMPLATE_CACHE_KEY_IDENTITY}. Con ella
      *                 se cachea la compilación. Dos contenidos distintos no pueden
      *                 compartir clave: la caché serviría el viejo para siempre. La parte
      *                 NO hace falta ponerla en la clave: la añade la implementación.

@@ -603,7 +603,9 @@ function elementSchema(context, field, { input }) {
     }
     case 'composite': {
       const vo = (model.valueObjects ?? []).find((candidate) => candidate.name === field.namedType);
-      return vo ? context.schema(vo.name, () => objectSchema(context, vo.fields, { input: false })) : { type: 'object' };
+      // Con sus cotas también en la salida: el constructor del value object las hace cumplir siempre, así que el contrato
+      // que las calla miente (G104, control de mailer-guard-mongo, 2026-12-10: TemplateVariableDeclaration sin maxLength).
+      return vo ? context.schema(vo.name, () => objectSchema(context, vo.fields, { input: true })) : { type: 'object' };
     }
     case 'childDto': {
       const child = (model.childDtos ?? []).find((candidate) => candidate.entity === field.childEntity);

@@ -73,7 +73,10 @@ Tres decisiones que el diseño ya tomó y que tienes que respetar:
    build no puede saber que es la de alta.
 1. **`cacheKey` identifica contenido, no plantilla.** Dos contenidos distintos no
    pueden compartir clave: la caché serviría el viejo para siempre. Si el diseño
-   versiona las plantillas, la versión va en la clave.
+   versiona las plantillas, la versión va en la clave. Y el inquilino: dos aplicaciones
+   pueden tener la misma clave y versión con contenidos distintos, así que la clave es el
+   id de la versión o su clave natural ENTERA (aplicación incluida); sin ella el correo
+   de una sale con la plantilla de la otra.
 2. **El remitente sale de donde diga `mail.sender.source`.** Con `data`, de un dato
    del servicio; el respaldo lo aplica el adaptador, tú no.
 3. **Dónde va el `send` respecto a la transacción.** Ver abajo.

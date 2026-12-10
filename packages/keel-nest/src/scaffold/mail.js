@@ -16,6 +16,7 @@
 // Las claves de config/parameters/<perfil>/mail.yaml son de Nest, pero las VARIABLES de entorno son las de
 // keel-spring (MAIL_HOST, MAIL_PORT…): el mismo .env sirve para los dos servidores del diseño.
 
+import { TEMPLATE_CACHE_KEY_IDENTITY } from '@keel-system/keel-core/gen/mail-message';
 import { fixedReplyToFieldClause } from '@keel-system/keel-core/gen/mail-message';
 import { MARKER_PATTERN } from '@keel-system/keel-core/gen/template-markers';
 import { DIRS, classPath, tsModule, tsString } from './render.js';
@@ -284,7 +285,7 @@ export enum TemplatePart {
 export abstract class TemplateRenderer {
   /**
    * @param part      la parte del correo: decide el escapado de las variables
-   * @param cacheKey  identidad estable de la plantilla (clave y versión), con la que se cachea la compilación.
+   * @param cacheKey  identifica ${TEMPLATE_CACHE_KEY_IDENTITY}. Con ella se cachea la compilación.
    *                  Dos contenidos distintos no pueden compartir clave: la caché serviría el viejo para siempre.
    *                  La parte no hace falta ponerla: la añade la implementación.
    * @param source    el cuerpo literal de la plantilla, con sus llaves sin procesar

@@ -49,7 +49,7 @@ if errors.As(err, &delivery) && delivery.Partial() {
   solo en memoria no existe para nadie hasta el commit final, que llega DESPUÉS del envío: si el proceso cae en medio,
   el siguiente ciclo manda un SEGUNDO correo a una persona real. `ClaimFor…` confirma en su propia transacción.
 - **`cacheKey` con la versión de la plantilla dentro** (`clave:versión`): dos contenidos con la misma clave servirían el
-  viejo para siempre.
+  viejo para siempre. Y el inquilino: dos aplicaciones pueden tener la misma clave y versión con contenidos distintos, así que la clave es el id de la versión o su clave natural ENTERA (aplicación incluida); sin ella el correo de una sale con la plantilla de la otra.
 - `infra/check-idempotency.sh` (familia `mailDelivery`) comprueba que el handler llame a `h.mailSender.Send(` y a la guarda.
 
 Los escenarios del buzón: `references/flows.md`. Los fallos típicos: `references/troubleshooting.md`.
