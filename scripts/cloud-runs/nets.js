@@ -142,6 +142,13 @@ export function minutesBetween(start, end) {
  * lo que esa red JUZGA (`judges`) sigue en el host como se envió: si cambió, el verde es de otro código. Lo demás del
  * árbol (estas herramientas, la documentación) puede cambiar entretanto.
  */
+/**
+ * La fila de estado.json que escribe una red del lote. `selectNets` ya deja sin ella toda spec que no sea la orden EXACTA
+ * del catálogo; los argumentos no la quitan, porque las redes de tipos de keel-dotnet y keel-go llevan `--fixtures` en su
+ * propia orden (sin esto, sus verdes de la nube no llegaban nunca a estado.json, 2026-12-10).
+ */
+export const statusIdOf = (entry) => entry.statusId ?? null;
+
 export function greenRows(batch, { judgesHashOf, today }) {
   const rows = {};
   const skipped = [];
@@ -241,7 +248,7 @@ async function run(options) {
       command: entry.command,
       size,
       template: templates.has(template) ? template : null,
-      statusId: entry.args.length ? null : entry.statusId,
+      statusId: statusIdOf(entry),
       judges: entry.judges ?? null,
       judgesDirty,
       judgesHash,

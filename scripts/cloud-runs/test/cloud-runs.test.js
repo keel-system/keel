@@ -121,6 +121,14 @@ test('una spec es la orden exacta: sin argumentos no es la entrada del catálogo
   assert.equal(whole.statusId, 'keel-dotnet:cs-check --fixtures');
 });
 
+test('el lote conserva la fila de estado.json de cada red de tipos, también las que llevan argumentos en su orden', async () => {
+  const { statusIdOf } = await import('../nets.js');
+  const typecheck = selectNets({ groups: ['typecheck'] });
+  assert.deepEqual(typecheck.map(statusIdOf), NETS.map((entry) => entry.id));
+  const [sabotage] = selectNets({ specs: ['keel-dotnet:cs-check --fixtures --sabotage=x'] });
+  assert.equal(statusIdOf(sabotage), null);
+});
+
 test('cada caché de verdes la guarda solo una red de su paquete', async () => {
   const { GREEN_CACHE_OWNERS } = await import('../nets.js');
   assert.deepEqual(Object.values(GREEN_CACHE_OWNERS).sort(), ['keel-go', 'keel-spring']);
