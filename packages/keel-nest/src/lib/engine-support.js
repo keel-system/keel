@@ -746,14 +746,14 @@ export const MECHANISMS = {
         engines: ['postgresql', 'mysql'],
         falsified: true,
         why:
-          'catalog-conditional: CW-1 a CW-5 contra el adaptador de TypeORM en PostgreSQL y MySQL (scripts/lib/conditional-probes.js). Falsado con --subject=catalog-conditional: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4 y cw-collapse-409 en CW-5 (y en las sondas previas de la versión obsoleta, que miden el mismo 409). El borde, en ts-check sobre las siluetas: CW-6 a CW-10 en las pruebas emitidas, falsadas con --sabotage=cw-no-428 (CW-6), cw-weak-match (CW-7), cw-error-map (CW-8) y cw-cors (CW-9); CW-11 (el codec de la caché, ejecutado) y CW-12 (el gate, ejecutado con bash) en test/conditional-writes.test.js, falsados con cw-cache-etag y cw-gate'
+          'catalog-conditional: CW-1 a CW-5 y CW-13 contra el adaptador de TypeORM en PostgreSQL y MySQL (scripts/lib/conditional-probes.js). Falsado con --subject=catalog-conditional: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4 y cw-collapse-409 en CW-5 (y en las sondas previas de la versión obsoleta, que miden el mismo 409), y cw-delete-unversioned en CW-13 (el borrado condicional con la versión cargada, G116). El borde, en ts-check sobre las siluetas: CW-6 a CW-10 en las pruebas emitidas, falsadas con --sabotage=cw-no-428 (CW-6), cw-weak-match (CW-7), cw-error-map (CW-8) y cw-cors (CW-9); CW-11 (el codec de la caché, ejecutado) y CW-12 (el gate, ejecutado con bash) en test/conditional-writes.test.js, falsados con cw-cache-etag y cw-gate'
       },
       document: {
         state: 'verificado',
         net: 'doc-check',
         falsified: true,
         why:
-          'catalog-conditional-mongo: CW-1 a CW-5 contra el adaptador del driver de MongoDB en un replica set real, con las MISMAS sondas que db-check. Falsado con --subject=catalog-conditional-mongo: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4 y cw-collapse-409 en CW-5 (y en las sondas previas de la versión obsoleta)'
+          'catalog-conditional-mongo: CW-1 a CW-5 y CW-13 contra el adaptador del driver de MongoDB en un replica set real, con las MISMAS sondas que db-check. Falsado con --subject=catalog-conditional-mongo: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4 y cw-collapse-409 en CW-5 (y en las sondas previas de la versión obsoleta), y cw-delete-unversioned en CW-13 (G116)'
       }
     }
   },

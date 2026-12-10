@@ -7,8 +7,18 @@
 // Mientras la fixture no declare `concurrency` (los generadores la rechazan en su frontera hasta su incremento), estos
 // son los sujetos.
 
+// G116 (tanda de policy-drafts, 2026-12-10): un borrado condicional de la raíz, para medir CW-13 (la carrera entre la
+// carga y el borrado) en relacional y en documental.
 const withConcurrency = (layers) => {
-  layers.api.concurrency = { conditionalWrites: 'required', operations: ['updateProduct', 'retireProduct'] };
+  layers['use-cases'].operations.deleteProduct = {
+    description: 'Borra un producto del catálogo, si nadie lo ha cambiado desde que se leyó.',
+    kind: 'command',
+    input: { fields: { id: { type: 'uuid', required: true } } },
+    output: 'void',
+    errors: [{ code: 'PRODUCT_NOT_FOUND', when: 'No existe un producto con ese id.', http: 404 }]
+  };
+  layers.api.endpoints.deleteProduct = { method: 'DELETE', path: '/products/{id}', successStatus: 204 };
+  layers.api.concurrency = { conditionalWrites: 'required', operations: ['updateProduct', 'retireProduct', 'deleteProduct'] };
 };
 
 export const CONDITIONAL_WRITE_DESIGNS = [

@@ -810,14 +810,14 @@ const SPRING_MECHANISMS = {
         engines: ['postgresql', 'mysql'],
         falsified: true,
         why:
-          'catalog-conditional y shop-conditional: CW-1 a CW-5 contra el adaptador JPA en PostgreSQL y MySQL, y CW-6 a CW-11 en el borde (MockMvc con el interceptor, el controller y el ApiExceptionHandler generados; CorsConfig; RedisOperationCache sobre un CacheManager en memoria). Medido aquí y no supuesto: Hibernate no sube @Version en un save sin cambios ni compara el lockVersion que el dominio trae sobre una entidad gestionada, así que el adaptador hace saveAndFlush y fuerza la versión nueva (forceNewVersion), y CW-5 se mide como en un handler, carga y guardado en una transacción. Falsado: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4, cw-collapse-409 en CW-5 (en los dos motores), cw-no-428 en CW-6, cw-weak-match en CW-7, cw-error-map en CW-8, cw-cache-etag en CW-11 y cw-cors en CW-9 (shop-conditional); cw-gate en test/conditional-writes.test.js (CW-12, el gate ejecutado con bash)'
+          'catalog-conditional y shop-conditional: CW-1 a CW-5 y CW-13 contra el adaptador JPA en PostgreSQL y MySQL, y CW-6 a CW-11 en el borde (MockMvc con el interceptor, el controller y el ApiExceptionHandler generados; CorsConfig; RedisOperationCache sobre un CacheManager en memoria). Medido aquí y no supuesto: Hibernate no sube @Version en un save sin cambios ni compara el lockVersion que el dominio trae sobre una entidad gestionada, así que el adaptador hace saveAndFlush y fuerza la versión nueva (forceNewVersion), y CW-5 se mide como en un handler, carga y guardado en una transacción. Falsado: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4, cw-collapse-409 en CW-5 (en los dos motores), cw-delete-unversioned en CW-13 (el borrado condicional con la versión cargada, G116), cw-no-428 en CW-6, cw-weak-match en CW-7, cw-error-map en CW-8, cw-cache-etag en CW-11 y cw-cors en CW-9 (shop-conditional); cw-gate en test/conditional-writes.test.js (CW-12, el gate ejecutado con bash)'
       },
       document: {
         state: 'verificado',
         net: 'precondition-check',
         engines: ['mongodb'],
         falsified: true,
-        why: 'catalog-conditional-mongo: CW-1 a CW-5 contra el adaptador de Spring Data MongoDB en un replica set real, con las MISMAS sondas que la rama relacional (aquí save ya devuelve la versión nueva y comprueba la que trae el documento). Falsado: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4 y cw-collapse-409 en CW-5'
+        why: 'catalog-conditional-mongo: CW-1 a CW-5 y CW-13 contra el adaptador de Spring Data MongoDB en un replica set real, con las MISMAS sondas que la rama relacional (aquí save ya devuelve la versión nueva y comprueba la que trae el documento). Falsado: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4, cw-collapse-409 en CW-5 y cw-delete-unversioned en CW-13 (G116)'
       }
     }
   },

@@ -34,7 +34,7 @@ import {
 } from '@keel-system/keel-core/gen';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { csFile, csLocal, csMember, csString, isNullable, located, namespaceOf, typeUsings, xmlDoc, entityPlace } from './render.js';
-import { loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
+import { deleteLoadedPort, deleteLoadedRelational, deletesLoaded, loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
 import { filterRecordFiles, finderEnums, needsOrdering, portFinderMethods, relationalFinderMethods, sortConstants } from './finders.js';
 import { domainMembers } from './entities.js';
 import { readScopePortMethods, readScopeRelationalMethods, scopedLoadsOf } from './read-scope.js';
@@ -346,6 +346,8 @@ function renderPort(model, entity) {
   const methods = [`    Task<${entity.name}?> FindById(${idType} ${idName}, CancellationToken cancellationToken = default);`];
   // La carga que compara la versión (api.concurrency, D4): la de las raíces que escribe alguna escritura condicional.
   if (loadsExpecting(model, entity)) methods.push(loadExpectingPort(entity, idType, idName));
+  // El borrado de una escritura condicional, con la versión cargada (G116).
+  if (deletesLoaded(model, entity)) methods.push(deleteLoadedPort(entity));
   // La carga acotada (DSL 2.27, D5): por id o por la clave natural de la ruta (T7).
   methods.push(...readScopePortMethods(model, entity));
   // La lectura POR LOTE por id (keel-core/gen/ref-targets.js): la raíz que embebe una página, o la que devuelve una query que
@@ -742,6 +744,7 @@ ${history.historyRecordLine(entity, 'deleted', idName, '                    ')} 
     ...history.historyReadMethods(model, entity),
     ...history.historyAdapterHelpers(model, entity)
   );
+  if (deletesLoaded(model, entity)) methods.push(deleteLoadedRelational(entity, { row, idProp }));
 
   const includes = includePaths(model, entity).map((pathName) => `.Include(${csString(pathName)})`).join('');
   const sortable = isPaginated(model, entity) || needsOrdering(model, entity) ? sortableBlock(model, entity) : '';

@@ -84,6 +84,8 @@ const SABOTAGES = {
   // La escritura condicional (api.concurrency): con --subject=catalog-conditional-mongo, cada uno cae en su caso CW.
   'cw-ignore-expected': ['product-repository-impl.ts', 'expectedVersions.includes(Number(version))', 'expectedVersions.length >= 0'],
   'cw-stale-version': ['product-repository-impl.ts', '      return toDomainProduct({ _id: id, ...fields });', '      return expected == null ? toDomainProduct({ _id: id, ...fields }) : entity;'],
+  // El borrado condicional borra aunque la valla de la versión no case (G116): cae CW-13.
+  'cw-delete-unversioned': ['product-repository-impl.ts', 'if (!fenced?.matchedCount) throw', 'if (fenced === undefined) throw'],
   'cw-collapse-409': ['persistence-errors.ts', "{ code: 'CONCURRENT_MODIFICATION', httpStatus: 409, details: [] }", "{ code: 'PRECONDITION_FAILED', httpStatus: 412, details: [] }"],
   // Una página fuera de rango lleva los totales reales, y no la forma de la página vacía del contrato.
   'empty-page': ['repository/page.ts', /^ {2}if \(items\.length === 0\) return .*\n/m, ''],

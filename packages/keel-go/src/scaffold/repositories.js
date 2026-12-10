@@ -56,7 +56,7 @@ import * as paymentSweepClaim from './payment-sweep-claim.js';
 import { PARAMETERS_VAR } from './service-parameters.js';
 import { DEADLINES_VAR, childDeadlinesOf, deadlineDependencies, relationalArming } from './timer.js';
 import { childIdDocumentPath } from '@keel-system/keel-core/gen/internal-unique';
-import { loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
+import { deleteLoadedPort, deleteLoadedRelational, deletesLoaded, loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
 import { portGuardMethods, relationalGuardMethods } from './mail.js';
 import { deletePortDoc, lifecycleDependencies, liveCondition, liveSuffix, relationalAdapterMethods, restorePortMethods } from './data-lifecycle.js';
 import * as history from './history.js';
@@ -377,6 +377,8 @@ function portBody(model, entity) {
     `Save(ctx context.Context, ${localName(name[0].toLowerCase() + name.slice(1))} *${name}) (*${name}, error)`
   );
   method(deletePortDoc(model, entity), `DeleteByID(ctx context.Context, ${id.name} ${id.type}) error`);
+  // El borrado de una escritura condicional, con la versión cargada (G116).
+  if (deletesLoaded(model, entity)) method(...deleteLoadedPort(entity));
   // La restauración de un borrado lógico (DSL 2.28, D6): la borrada por su clave y la restauración por id.
   for (const [doc, signature] of restorePortMethods(model, entity, id, naturalKeyFinder(model, entity))) method(doc, signature);
   // El historial de cambios (DSL 2.29, D7): su lectura carga la raíz como su ficha.
@@ -940,6 +942,7 @@ ${history.recordLines(entity, 'deleted', id.name, { store: 'q' })}
 }`
     ])
   );
+  if (deletesLoaded(model, entity)) parts.push(deleteLoadedRelational(model, entity, { type, port: portName(entity), root, id, ph: (n) => ph(model, n) }));
   // El historial de cambios (DSL 2.29): la lectura (D7), con la misma carga que la ficha.
   parts.push(...history.historyReadMethods(model, entity, { type, port: portName(entity), document: false }));
 

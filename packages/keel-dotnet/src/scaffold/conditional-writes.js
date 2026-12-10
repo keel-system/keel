@@ -21,6 +21,7 @@ import {
   conditionalWritePolicy,
   conditionalWrite,
   conditionalWritesGateScript,
+  conditionalDeleteRoots,
   conditionalWritesOf,
   returnsVersioned,
   usesConditionalWrites
@@ -32,6 +33,8 @@ import { csFile, csLocal, csMember, csString, located, namespaceOf, solution } f
 
 export const VERSIONED = 'Versioned';
 export const LOAD_EXPECTING_METHOD = 'LoadExpecting';
+/** G116: el borrado de una escritura condicional, con la versión que cargó LoadExpecting. */
+export const DELETE_LOADED_METHOD = 'DeleteLoaded';
 export const EXPECTED_VERSIONS = csMember(EXPECTED_VERSIONS_FIELD);
 
 export { usesConditionalWrites, returnsVersioned };
@@ -90,6 +93,89 @@ export function loadExpectingAdapter(entity, idType, idName) {
     }`;
 }
 
+/** Las raíces que borra una escritura condicional: su puerto y sus adaptadores ganan `DeleteLoaded` (G116). */
+export function deletesLoaded(model, entity) {
+  return conditionalDeleteRoots(model).has(entity.name);
+}
+
+/** El método del puerto que borra con la versión cargada (G116). */
+export function deleteLoadedPort(entity) {
+  return `    /// <summary>
+    /// Borra el agregado que cargó ${LOAD_EXPECTING_METHOD} con la versión que tenía al cargarlo: si otra escritura la cambió
+    /// después, lanza OptimisticLockConflict (el 409 de concurrencia) y no borra nada. Una escritura condicional que borra
+    /// nunca usa DeleteById.
+    /// </summary>
+    Task ${DELETE_LOADED_METHOD}(${entity.name} entity, CancellationToken cancellationToken = default);`;
+}
+
+const DELETE_LOADED_COMMENT = `                // Primero la VALLA (G116): sube la versión solo si sigue siendo la que se cargó, y así bloquea el
+                // agregado hasta el commit. Si no casa, otra escritura ganó entre la carga y el borrado: el 409 de
+                // concurrencia, sin borrar nada. Después borra por el camino de siempre (DeleteById), en la misma transacción.`;
+
+/** El método del adaptador relacional (G116): la valla con ExecuteUpdate y el borrado de siempre. */
+export function deleteLoadedRelational(entity, { row, idProp }) {
+  const version = csMember(VERSION_FIELD);
+  return `    public async Task ${DELETE_LOADED_METHOD}(${entity.name} entity, CancellationToken cancellationToken = default)
+    {
+        await transactions.InTransaction(
+            async () =>
+            {
+${DELETE_LOADED_COMMENT}
+                var expected = entity.${version};
+                var fenced = expected is null
+                    ? 0
+                    : await db.Set<${row}>()
+                        .Where(r => r.${idProp} == entity.${idProp} && r.${version} == expected)
+                        .ExecuteUpdateAsync(set => set.SetProperty(r => r.${version}, r => r.${version} + 1), cancellationToken);
+                if (fenced == 0)
+                {
+                    throw new OptimisticLockConflict(${csString(entity.name)}, entity.${idProp}.ToString());
+                }
+                // La valla no pasa por el rastreador: lo que la petición ya cargó lleva la versión de antes.
+                ForgetTracked(r => r.${idProp} == entity.${idProp});
+                await DeleteById(entity.${idProp}, cancellationToken);
+                return true;
+            },
+            readOnly: false,
+            cancellationToken);
+    }`;
+}
+
+/** El método del adaptador documental (G116). `idFilter` es el filtro por el id, escrito sobre la variable `idName`. */
+export function deleteLoadedDocument(entity, { idName, idProp, idFilter, column, versionBson }) {
+  const version = csMember(VERSION_FIELD);
+  return `    public async Task ${DELETE_LOADED_METHOD}(${entity.name} entity, CancellationToken cancellationToken = default)
+    {
+        await transactions.InTransaction(
+            async () =>
+            {
+${DELETE_LOADED_COMMENT}
+                var expected = entity.${version};
+                var ${idName} = entity.${idProp};
+                var filter = ${idFilter};
+                long fenced = 0;
+                if (expected is not null)
+                {
+                    filter.Add(${csString(column)}, new ${versionBson}(expected.Value));
+                    var updated = await Collection.UpdateOneAsync(
+                        transactions.Session!,
+                        filter,
+                        new BsonDocument("$inc", new BsonDocument(${csString(column)}, new ${versionBson}(1))),
+                        cancellationToken: cancellationToken);
+                    fenced = updated.MatchedCount;
+                }
+                if (fenced == 0)
+                {
+                    throw new OptimisticLockConflict(${csString(entity.name)}, entity.${idProp}.ToString());
+                }
+                await DeleteById(${idName}, cancellationToken);
+                return true;
+            },
+            readOnly: false,
+            cancellationToken);
+    }`;
+}
+
 /** La nota del handler, la de keel-core, con los nombres de C#. */
 export function conditionalHandlerNote(model, operation, param) {
   const write = conditionalWrite(model, operation);
@@ -101,7 +187,9 @@ export function conditionalHandlerNote(model, operation, param) {
   return conditionalWriteNote(model, operation, {
     read: `${param}.${EXPECTED_VERSIONS}`,
     load: `${repository}.${LOAD_EXPECTING_METHOD}(${param}.${csMember(id)}, ${param}.${EXPECTED_VERSIONS}, cancellationToken)`,
-    versioned: versionedType(operation.responseDto?.name ?? 'T')
+    versioned: versionedType(operation.responseDto?.name ?? 'T'),
+    deleteCall: `${repository}.${DELETE_LOADED_METHOD}(${csLocal(root)}, cancellationToken)`,
+    deleteById: 'DeleteById'
   });
 }
 
@@ -116,7 +204,8 @@ export function generate(model) {
   const files = [versionedFile(model), ...exceptionFiles(model), requestsFile(model)];
   const gate = conditionalWritesGateScript(model, {
     handlerPath: (row) => located(model, 'useCases', row.handlerClass).path,
-    call: LOAD_EXPECTING_METHOD
+    call: LOAD_EXPECTING_METHOD,
+    deleteCall: DELETE_LOADED_METHOD
   });
   if (gate) files.push({ path: CHECK_CONDITIONAL_WRITES_SH, content: gate, executable: true });
   const tests = conditionalTestsFile(model);

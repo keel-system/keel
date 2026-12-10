@@ -27,6 +27,7 @@ import {
   conditionalWriteErrors,
   conditionalWriteNote,
   conditionalWritePolicy,
+  conditionalDeleteRoots,
   conditionalWritesGateScript,
   conditionalWritesOf,
   returnsVersioned,
@@ -37,6 +38,8 @@ import { javaFile, javaPath, subPackage } from './render.js';
 import { INTERFACES_PKG } from './mediator.js';
 
 export const LOAD_EXPECTING = 'loadExpecting';
+/** G116: el borrado de una escritura condicional, con la versión que cargó loadExpecting. */
+export const DELETE_LOADED = 'deleteLoaded';
 export const EXPECTED_VERSIONS = 'expectedVersions';
 export const ERRORS_PKG = 'domain.errors';
 export const REST_PKG = 'infrastructure.rest';
@@ -100,6 +103,80 @@ export function loadExpectingAdapter(model, entity, id, imports) {
     }`;
 }
 
+/** Las raíces que borra una escritura condicional: su puerto y sus adaptadores ganan `deleteLoaded` (G116). */
+export function deletesLoaded(model, entity) {
+  return conditionalDeleteRoots(model).has(entity.name);
+}
+
+/** El método del puerto que borra con la versión cargada (G116). */
+export function deleteLoadedPort(entity) {
+  return `    /**
+     * Borra el agregado que cargó ${LOAD_EXPECTING} con la versión que tenía al cargarlo: si otra escritura la cambió
+     * después, lanza el conflicto de concurrencia (409) y no borra nada. Una escritura condicional que borra nunca usa
+     * deleteById.
+     */
+    void ${DELETE_LOADED}(${entity.name} entity);`;
+}
+
+/**
+ * El método del adaptador JPA (G116). La VALLA es la de forceNewVersion: la fila gestionada con la versión que se cargó y
+ * PESSIMISTIC_FORCE_INCREMENT, que la bloquea y sube la versión comparando la suya; otra escritura confirmada en medio es
+ * el 409. Después borra por el camino de siempre (deleteById), con la versión ya subida en memoria.
+ */
+export function deleteLoadedJpa(entity, id, jpaField, imports) {
+  imports.add('jakarta.persistence.LockModeType');
+  imports.add('jakarta.persistence.OptimisticLockException');
+  imports.add('org.springframework.orm.ObjectOptimisticLockingFailureException');
+  imports.add('org.springframework.transaction.annotation.Transactional');
+  return `    /**
+     * Borra con la versión que se cargó (G116): la fila tiene que seguir en ella, y el bloqueo con incremento la sube
+     * comparando la suya, así que otra escritura confirmada entre la carga y el borrado es el 409 y no borra nada.
+     */
+    @Override
+    @Transactional
+    public void ${DELETE_LOADED}(${entity.name} entity) {
+        ${entity.name}Jpa row = ${jpaField}.findById(entity.${id.getter}()).orElse(null);
+        Number loaded = entity.getLockVersion();
+        if (row == null || loaded == null || row.getLockVersion() == null || loaded.longValue() != row.getLockVersion().longValue()) {
+            throw new ObjectOptimisticLockingFailureException(${entity.name}Jpa.class, entity.${id.getter}());
+        }
+        try {
+            entityManager.lock(row, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        } catch (OptimisticLockException conflict) {
+            throw new ObjectOptimisticLockingFailureException(${entity.name}Jpa.class, entity.${id.getter}(), conflict);
+        }
+        deleteById(entity.${id.getter}());
+    }`;
+}
+
+/** El método del adaptador de MongoDB (G116): la valla con la versión en el filtro y después el borrado de siempre. */
+export function deleteLoadedMongo(entity, id, imports) {
+  imports.add('org.springframework.dao.OptimisticLockingFailureException');
+  imports.add('org.springframework.data.mongodb.core.query.Criteria');
+  imports.add('org.springframework.data.mongodb.core.query.Query');
+  imports.add('org.springframework.data.mongodb.core.query.Update');
+  imports.add('org.springframework.transaction.annotation.Transactional');
+  return `    /**
+     * Borra con la versión que se cargó (G116): sube la versión solo si sigue siendo la cargada, y así bloquea el documento
+     * hasta el commit; si no casa, otra escritura ganó entre la carga y el borrado y es el 409, sin borrar nada.
+     */
+    @Override
+    @Transactional
+    public void ${DELETE_LOADED}(${entity.name} entity) {
+        Long loaded = entity.getLockVersion() == null ? null : entity.getLockVersion().longValue();
+        long fenced = loaded == null
+                ? 0
+                : mongoTemplate.updateFirst(
+                        Query.query(Criteria.where("id").is(entity.${id.getter}()).and("lockVersion").is(loaded)),
+                        new Update().inc("lockVersion", 1),
+                        ${entity.name}Document.class).getMatchedCount();
+        if (fenced == 0) {
+            throw new OptimisticLockingFailureException("${entity.name} " + entity.${id.getter}() + ": la versión cambió desde que se cargó");
+        }
+        deleteById(entity.${id.getter}());
+    }`;
+}
+
 /** La nota del handler, la de keel-core, con los nombres de Java. */
 export function conditionalHandlerNote(model, operation, param, repository) {
   const write = conditionalWrite(model, operation);
@@ -108,7 +185,8 @@ export function conditionalHandlerNote(model, operation, param, repository) {
   return conditionalWriteNote(model, operation, {
     read: `${param}.${EXPECTED_VERSIONS}()`,
     load: `${repository}.${LOAD_EXPECTING}(${param}.${id}(), ${param}.${EXPECTED_VERSIONS}())`,
-    versioned: versionedType(operation.responseDto?.name ?? 'T')
+    versioned: versionedType(operation.responseDto?.name ?? 'T'),
+    deleteCall: `${repository}.${DELETE_LOADED}(${write ? `${write.root.charAt(0).toLowerCase()}${write.root.slice(1)}` : 'loaded'})`
   });
 }
 
@@ -127,7 +205,8 @@ export function generate(model) {
   if (conditionalWritePolicy(model) === 'required') files.push(...requiredFiles(model));
   const gate = conditionalWritesGateScript(model, {
     handlerPath: (row) => javaPath(model, 'application.usecases', row.handlerClass),
-    call: LOAD_EXPECTING
+    call: LOAD_EXPECTING,
+    deleteCall: DELETE_LOADED
   });
   if (gate) files.push({ path: CHECK_CONDITIONAL_WRITES_SH, content: gate });
   return files;

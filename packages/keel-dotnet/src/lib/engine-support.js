@@ -740,14 +740,14 @@ export const MECHANISMS = {
         engines: ['postgresql', 'mysql'],
         falsified: true,
         why:
-          'catalog-conditional (catalog-extended con api.concurrency: required sobre updateProduct y retireProduct): CW-1 a CW-5 contra el adaptador de EF Core en PostgreSQL y MySQL —la carga con la vigente, la otra versión es 412 sin tocar la fila, la esperada nula no compara, Save devuelve la versión nueva que ve la lectura posterior, y otra escritura entre la carga y el guardado sigue siendo el 409 de concurrencia—. Falsado con --only=catalog-conditional: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4 y cw-collapse-409 en CW-5 (y en las sondas previas de la versión obsoleta, que miden el mismo 409). El borde, en cs-check (las variantes catalog-conditional y shop-conditional): CW-6 a CW-11 en las pruebas emitidas, falsadas con cw-no-428 (CW-6), cw-weak-match (CW-7), cw-error-map (CW-8), cw-cors (CW-9) y cw-cache-etag (CW-11); CW-12, el gate EJECUTADO en test/conditional-writes.test.js, falsado con cw-gate. CW-11 no corre contra un Redis real: lo que cambia es el tipo que guarda la caché, y el codec y el adaptador son los que ya mide cache-check'
+          'catalog-conditional (catalog-extended con api.concurrency: required sobre updateProduct y retireProduct, y el borrado deleteProduct): CW-1 a CW-5 y CW-13 contra el adaptador de EF Core en PostgreSQL y MySQL —la carga con la vigente, la otra versión es 412 sin tocar la fila, la esperada nula no compara, Save devuelve la versión nueva que ve la lectura posterior, y otra escritura entre la carga y el guardado sigue siendo el 409 de concurrencia—. Falsado con --only=catalog-conditional: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4 y cw-collapse-409 en CW-5 (y en las sondas previas de la versión obsoleta, que miden el mismo 409), y cw-delete-unversioned en CW-13 (el borrado condicional con la versión cargada, G116). El borde, en cs-check (las variantes catalog-conditional y shop-conditional): CW-6 a CW-11 en las pruebas emitidas, falsadas con cw-no-428 (CW-6), cw-weak-match (CW-7), cw-error-map (CW-8), cw-cors (CW-9) y cw-cache-etag (CW-11); CW-12, el gate EJECUTADO en test/conditional-writes.test.js, falsado con cw-gate. CW-11 no corre contra un Redis real: lo que cambia es el tipo que guarda la caché, y el codec y el adaptador son los que ya mide cache-check'
       },
       document: {
         state: 'verificado',
         net: 'doc-check',
         falsified: true,
         why:
-          'catalog-conditional-mongo: CW-1 a CW-5 contra el adaptador de MongoDB.Driver en un replica set real, con las MISMAS sondas que db-check. Falsado con --only=catalog-conditional-mongo: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4 y cw-collapse-409 en CW-5 (y en las sondas previas de la versión obsoleta)'
+          'catalog-conditional-mongo: CW-1 a CW-5 y CW-13 contra el adaptador de MongoDB.Driver en un replica set real, con las MISMAS sondas que db-check. Falsado con --only=catalog-conditional-mongo: cw-ignore-expected cae en CW-2, cw-stale-version en CW-4 y cw-collapse-409 en CW-5 (y en las sondas previas de la versión obsoleta), y cw-delete-unversioned en CW-13 (G116)'
       }
     }
   },

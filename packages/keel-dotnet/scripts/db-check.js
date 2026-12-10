@@ -139,6 +139,8 @@ const SABOTAGES = {
   'cw-ignore-expected': ['Repositories/ProductRepository.cs', 'expectedVersions.Contains(version)', 'expectedVersions.Count >= 0'],
   // Una actualización devuelve el agregado que cargó (con la versión de antes); el alta, el guardado.
   'cw-stale-version': ['Repositories/ProductRepository.cs', '                return ToDomain(row);', '                return expected is null ? ToDomain(row) : entity;'],
+  // El borrado condicional borra aunque la valla de la versión no case (G116): cae CW-13.
+  'cw-delete-unversioned': ['Repositories/ProductRepository.cs', '                if (fenced == 0)\n                {\n                    throw new OptimisticLockConflict', '                if (fenced < 0)\n                {\n                    throw new OptimisticLockConflict'],
   'cw-collapse-409': [
     'Persistence/PersistenceErrors.cs',
     '        if (error is OptimisticLockConflict or',

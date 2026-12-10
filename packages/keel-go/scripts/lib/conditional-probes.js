@@ -4,7 +4,7 @@
 
 import { concurrencyCode } from './db-probes.js';
 import { goString } from '../../src/lib/go-source.js';
-import { loadsExpecting, preconditionSentinels } from '../../src/scaffold/conditional-writes.js';
+import { deletesLoaded, loadsExpecting, preconditionSentinels } from '../../src/scaffold/conditional-writes.js';
 
 /**
  * Las sondas de una raíz que carga una escritura condicional, o []. `repo` es la expresión del repositorio, `id` el campo
@@ -26,7 +26,49 @@ export function conditionalWriteProbes(model, root, { repo, id }) {
 		t.Fatal("Save devuelve un agregado sin versión")
 	}
 	version := int64(*saved.LockVersion())`;
+  // CW-13 (G116): el borrado de una escritura condicional borra con la versión CARGADA. Otra escritura entre la carga y el
+  // borrado es el 409 de concurrencia y la fila sigue ahí; con la versión vigente, borra.
+  const deletes = !deletesLoaded(model, root)
+    ? []
+    : [
+        `func Test${name}_CW13_DeleteLoadedAfterAnotherWriteIsTheConcurrencyConflict(t *testing.T) {
+${saved(513)}
+	mine, _, err := ${repo}.LoadExpecting(ctx, state.${id}, []int64{version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, _, err := ${repo}.FindByID(ctx, state.${id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ${repo}.Save(ctx, theirs); err != nil {
+		t.Fatalf("la escritura de otro: %v", err)
+	}
+	err = ${repo}.DeleteLoaded(ctx, mine)
+	if err == nil {
+		t.Fatal("CW-13: el borrado con la versión de antes de otra escritura no falla: borra lo que el otro escribió")
+	}
+	de := domainError(t, err)
+	if de.Code() != ${goString(concurrency)} || de.Status() != 409 {
+		t.Errorf("CW-13: el borrado tras otra escritura sale %q/%d, no ${concurrency}/409", de.Code(), de.Status())
+	}
+	if _, found, err := ${repo}.FindByID(ctx, state.${id}); err != nil || !found {
+		t.Errorf("CW-13: el borrado perdedor se llevó la versión del otro: found=%v err=%v", found, err)
+	}
+	current, _, err := ${repo}.LoadExpecting(ctx, state.${id}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ${repo}.DeleteLoaded(ctx, current); err != nil {
+		t.Fatalf("CW-13: DeleteLoaded con la versión vigente: %v", err)
+	}
+	if _, found, err := ${repo}.FindByID(ctx, state.${id}); err != nil || found {
+		t.Errorf("CW-13: DeleteLoaded con la versión vigente no borró: found=%v err=%v", found, err)
+	}
+}`
+      ];
   return [
+    ...deletes,
     `func Test${name}_CW1_LoadExpectingTheCurrentVersionLoads(t *testing.T) {
 ${saved(501)}
 	current, found, err := ${repo}.LoadExpecting(ctx, state.${id}, []int64{version})

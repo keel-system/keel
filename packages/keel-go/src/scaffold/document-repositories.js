@@ -41,7 +41,7 @@ import * as paymentSweepClaim from './payment-sweep-claim.js';
 import { childDeadlineFinders, credentialFinders, internalUniqueFinders, keyFinders, naturalKeyBatchFinder, naturalKeyFinder, portName, rankedEnums } from './repositories.js';
 import { BSON, MONGO_DRIVER, MONGO_OPTIONS } from './document-persistence.js';
 import { parameterAccessor } from './service-parameters.js';
-import { loadExpectingAdapter, loadsExpecting } from './conditional-writes.js';
+import { deleteLoadedDocument, deletesLoaded, loadExpectingAdapter, loadsExpecting } from './conditional-writes.js';
 import { documentGuardMethods } from './mail.js';
 import { saveGuardLines } from './entity-checks.js';
 
@@ -633,6 +633,9 @@ ${history.recordLines(entity, 'deleted', id.name, { store: 'r.tx' })}
 }`
     ])
   );
+  if (deletesLoaded(model, entity)) {
+    parts.push(deleteLoadedDocument(entity, { type, port: portName(entity), constant, id, idWrite, version: documentModel(model, entity).version }));
+  }
   // El historial de cambios (DSL 2.29): la lectura (D7), con la misma carga que la ficha.
   parts.push(...history.historyReadMethods(model, entity, { type, port: portName(entity), document: true }));
 

@@ -24,6 +24,7 @@ import {
   conditionalWriteNote,
   conditionalWritePolicy,
   conditionalWritesGateScript,
+  conditionalDeleteRoots,
   conditionalWritesOf,
   returnsVersioned,
   usesConditionalWrites
@@ -36,6 +37,8 @@ import { goString } from '../lib/go-source.js';
 import { applicationPath, domainPath, layout, packageFile } from './render.js';
 
 export const LOAD_EXPECTING = 'LoadExpecting';
+/** G116: el borrado de una escritura condicional, con la versión que cargó LoadExpecting. */
+export const DELETE_LOADED = 'DeleteLoaded';
 export const EXPECTED_VERSIONS = 'ExpectedVersions';
 export const CONDITIONAL_GO = 'conditional.go';
 
@@ -54,6 +57,75 @@ export function carriesExpectedVersions(model, operation) {
 /** Las raíces que una escritura condicional carga: su puerto y sus adaptadores ganan `LoadExpecting`. */
 export function loadsExpecting(model, entity) {
   return (conditionalWritesOf(model)?.writes ?? []).some((write) => write.root === entity.name);
+}
+
+/** Las raíces que borra una escritura condicional: su puerto y sus adaptadores ganan `DeleteLoaded` (G116). */
+export function deletesLoaded(model, entity) {
+  return conditionalDeleteRoots(model).has(entity.name);
+}
+
+/** El método del puerto que borra con la versión cargada (G116). */
+export function deleteLoadedPort(entity) {
+  return [
+    `borra el ${entity.name} que cargó ${LOAD_EXPECTING} con la versión que tenía al cargarlo: si otra escritura la cambió después, devuelve el 409 de concurrencia y no borra nada (una escritura condicional que borra nunca usa DeleteByID).`,
+    `${DELETE_LOADED}(ctx context.Context, e *${entity.name}) error`
+  ];
+}
+
+const DELETE_LOADED_DOC = (port) => `// ${DELETE_LOADED} implementa domain.${port} (G116). Primero la VALLA: sube la versión solo si sigue siendo la que se
+// cargó, y así bloquea la fila hasta el commit. Si no casa, otra escritura ganó entre la carga y el borrado: el 409 de
+// concurrencia, sin borrar nada. Después borra por el camino de siempre (DeleteByID), en la misma transacción.`;
+
+/** El método del adaptador relacional (G116). `root` es el modelo de la tabla de la raíz. */
+export function deleteLoadedRelational(model, entity, { type, port, root, id, ph }) {
+  const column = root.version?.column ?? 'lock_version';
+  return `${DELETE_LOADED_DOC(port)}
+func (r *${type}) ${DELETE_LOADED}(ctx context.Context, e *domain.${entity.name}) error {
+	return r.tx.within(ctx, false, func(ctx context.Context, q DBTX) error {
+		version := e.${goExported(VERSION_FIELD)}()
+		if version == nil {
+			return errStaleVersion
+		}
+		result, err := q.ExecContext(ctx, ${goString(`UPDATE ${root.table} SET ${column} = ${column} + 1 WHERE ${root.idColumn} = ${ph(1)} AND ${column} = ${ph(2)}`)}, e.${goExported(id.name)}(), *version)
+		if err != nil {
+			return err
+		}
+		fenced, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if fenced == 0 {
+			return errStaleVersion
+		}
+		return r.DeleteByID(ctx, e.${goExported(id.name)}())
+	})
+}`;
+}
+
+/** El método del adaptador documental (G116). `version` es la del documento (`key`, `goType`); `idWrite` escribe `id`. */
+export function deleteLoadedDocument(entity, { type, port, constant, id, idWrite, version }) {
+  return `${DELETE_LOADED_DOC(port)}
+func (r *${type}) ${DELETE_LOADED}(ctx context.Context, e *domain.${entity.name}) error {
+	return r.tx.write(ctx, func(ctx context.Context) error {
+		version := e.${goExported(VERSION_FIELD)}()
+		if version == nil {
+			return errStaleVersion
+		}
+		documents, err := r.tx.collection(${constant})
+		if err != nil {
+			return err
+		}
+		${id.name} := e.${id.method}()
+		fenced, err := documents.UpdateOne(ctx, bson.D{{Key: "_id", Value: ${idWrite}}, {Key: ${goString(version.key)}, Value: *version}}, bson.D{{Key: "$inc", Value: bson.D{{Key: ${goString(version.key)}, Value: ${version.goType}(1)}}}})
+		if err != nil {
+			return err
+		}
+		if fenced.MatchedCount == 0 {
+			return errStaleVersion
+		}
+		return r.DeleteByID(ctx, ${id.name})
+	})
+}`;
 }
 
 /** Los dos centinelas, con el code efectivo (el del diseño si nombra uno de su familia) y el nombre de Go de ese code. */
@@ -110,12 +182,15 @@ func (r *${type}) ${LOAD_EXPECTING}(ctx context.Context, ${id.name} ${id.type}, 
 /** La nota del handler, la de keel-core, con los nombres de Go. */
 export function conditionalHandlerNote(model, operation, variable, repository) {
   const write = conditionalWrite(model, operation);
+  const loaded = write ? `${write.root.charAt(0).toLowerCase()}${write.root.slice(1)}` : 'loaded';
   const owns = idParamNames(write?.root ?? operation.responseDto?.entity ?? 'Raiz');
   const id = (operation.pathParams ?? []).find((pathParam) => owns.has(pathParam.name))?.name ?? 'id';
   return conditionalWriteNote(model, operation, {
     read: `${variable}.${EXPECTED_VERSIONS}`,
     load: `h.${repository}.${LOAD_EXPECTING}(ctx, ${variable}.${goExported(id)}, ${variable}.${EXPECTED_VERSIONS})`,
-    versioned: versionedType(goExported(operation.responseDto?.name ?? 'T'))
+    versioned: versionedType(goExported(operation.responseDto?.name ?? 'T')),
+    deleteCall: `h.${repository}.${DELETE_LOADED}(ctx, ${loaded})`,
+    deleteById: 'DeleteByID'
   });
 }
 
@@ -139,7 +214,7 @@ export function generate(model) {
     { path: `${httpapi.dir}/conditional_test.go`, content: conditionalTestGo(model) },
     { path: `${application.dir}/versioned_test.go`, content: versionedTestGo(model) }
   ];
-  const gate = conditionalWritesGateScript(model, { handlerPath: (row) => applicationPath(model, goExported(row.handlerClass)), call: LOAD_EXPECTING });
+  const gate = conditionalWritesGateScript(model, { handlerPath: (row) => applicationPath(model, goExported(row.handlerClass)), call: LOAD_EXPECTING, deleteCall: DELETE_LOADED });
   if (gate) files.push({ path: CHECK_CONDITIONAL_WRITES_SH, content: gate });
   return files;
 }

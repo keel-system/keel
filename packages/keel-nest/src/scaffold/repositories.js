@@ -20,7 +20,7 @@ import { pluralize } from '@keel-system/keel-core/gen/naming';
 import { idBatchReason, listedIdQueries } from '@keel-system/keel-core/gen/ref-targets';
 import { inverseFindersOf } from '@keel-system/keel-core/gen/inverse-collections';
 import { DIRS, classPath, capitalize, decapitalize, entityDir, tsModule, tsString } from './render.js';
-import { PRECONDITION_FAILED_TS, loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
+import { PRECONDITION_FAILED_TS, deleteLoadedPort, deleteLoadedRelational, deletesLoaded, loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
 import { bridgeClass, bridgePath, usesBridge } from './messaging.js';
 import { domainMembers } from './entities.js';
 import { adapterClaimMethods, adapterGuardMethods, claimDependencies, portClaimMethods, portGuardMethods } from './claim.js';
@@ -325,6 +325,8 @@ function renderPort(model, entity) {
   const methods = [`  abstract findById(${id?.name ?? 'id'}: ${idType}): Promise<${entity.name} | null>;`];
   // La carga que compara la versión (api.concurrency, D4): la de las raíces que escribe alguna escritura condicional.
   if (loadsExpecting(model, entity)) methods.push(loadExpectingPort(entity, id?.name ?? 'id', idType));
+  // El borrado de una escritura condicional, con la versión cargada (G116).
+  if (deletesLoaded(model, entity)) methods.push(deleteLoadedPort(entity));
   // La carga acotada (DSL 2.27, D5): por id o por la clave natural de la ruta (T7).
   methods.push(...readScopePortMethods(model, entity, imports));
   const idBatch = idBatchReason(model, entity);
@@ -701,6 +703,17 @@ ${history.historyRecordLine(entity, 'deleted', idName, imports, '      ')}    })
     ...history.historyReadMethods(model, entity, imports),
     ...history.historyAdapterHelpers(model, entity, imports)
   );
+  if (deletesLoaded(model, entity)) {
+    imports.push({ symbol: 'OptimisticLockConflict', from: PERSISTENCE_ERRORS_TS }, { symbol: 'asContractError', from: PERSISTENCE_ERRORS_TS });
+    methods.push(
+      deleteLoadedRelational(entity, {
+        orm: ormClass(entity.name),
+        idName,
+        versionProp: entity.declaresLockVersion ? 'lockVersion' : LOCK_VERSION.field,
+        versionColumn: LOCK_VERSION.column
+      })
+    );
+  }
 
   const sortable = sortableProperties(model, entity);
   const body = `${hasRelations ? `/** El agregado entero: lo que se carga con la raíz y se borra con ella. */\nconst RELATIONS = ${literal(relations)} as const;\n\n` : ''}${isPaginated(model, entity) || entityFinders(model, entity).length > 0 ? stableOrderHelper(entity, sortable) : ''}${sortConstants(model, entity, imports, PAGE_TS)}${readScopeRelationalHelpers(model, entity)}/**

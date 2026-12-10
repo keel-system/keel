@@ -22,6 +22,7 @@ import {
   conditionalWriteNote,
   conditionalWritePolicy,
   conditionalWritesGateScript,
+  conditionalDeleteRoots,
   conditionalWritesOf,
   returnsVersioned,
   usesConditionalWrites
@@ -37,6 +38,8 @@ export const CONDITIONAL_REQUESTS_TS = 'src/infrastructure/rest/conditional-requ
 export const PRECONDITION_FAILED_TS = classPath(DIRS.errors, 'PreconditionFailedException');
 export const PRECONDITION_REQUIRED_TS = classPath(DIRS.errors, 'PreconditionRequiredException');
 export const LOAD_EXPECTING = 'loadExpecting';
+/** G116: el borrado de una escritura condicional, con la versión que cargó loadExpecting. */
+export const DELETE_LOADED = 'deleteLoaded';
 export const EXPECTED_VERSIONS = EXPECTED_VERSIONS_FIELD;
 
 export { usesConditionalWrites, returnsVersioned };
@@ -80,6 +83,63 @@ export function loadExpectingAdapter(entity, idName, idType) {
   }`;
 }
 
+/** Las raíces que borra una escritura condicional: su puerto y sus adaptadores ganan `deleteLoaded` (G116). */
+export function deletesLoaded(model, entity) {
+  return conditionalDeleteRoots(model).has(entity.name);
+}
+
+/** El método abstracto del puerto que borra con la versión cargada (G116). */
+export function deleteLoadedPort(entity) {
+  return `  /**
+   * Borra el agregado que cargó ${LOAD_EXPECTING} con la versión que tenía al cargarlo: si otra escritura la cambió después,
+   * lanza OptimisticLockConflict (el 409 de concurrencia) y no borra nada. Una escritura condicional que borra nunca usa
+   * deleteById.
+   */
+  abstract ${DELETE_LOADED}(entity: ${entity.name}): Promise<void>;`;
+}
+
+const DELETE_LOADED_DOC = `    // Primero la VALLA (G116): sube la versión solo si sigue siendo la que se cargó, y así bloquea el agregado hasta el
+    // commit. Si no casa, otra escritura ganó entre la carga y el borrado: el 409 de concurrencia, sin borrar nada.
+    // Después borra por el camino de siempre (deleteById), en la misma transacción.`;
+
+/** El método del adaptador relacional (G116). */
+export function deleteLoadedRelational(entity, { orm, idName, versionProp, versionColumn }) {
+  return `  async ${DELETE_LOADED}(entity: ${entity.name}): Promise<void> {
+${DELETE_LOADED_DOC}
+    await this.transactions.inTransaction(async (manager) => {
+      const expected = entity.${versionProp};
+      const fenced =
+        expected == null
+          ? null
+          : await manager
+              .createQueryBuilder()
+              .update(${orm})
+              .set({ ${versionProp}: () => '${versionColumn} + 1' })
+              .where({ ${idName}: entity.${idName}, ${versionProp}: expected })
+              .execute();
+      if (!fenced?.affected) throw new OptimisticLockConflict('${entity.name}', String(entity.${idName}));
+      await this.deleteById(entity.${idName});
+    }, { translate: asContractError });
+  }`;
+}
+
+/** El método del adaptador documental (G116). `idFilter` es el filtro por el id, escrito sobre la variable `idName`. */
+export function deleteLoadedDocument(entity, { idName, idFilter, versionProp, versionKey }) {
+  return `  async ${DELETE_LOADED}(entity: ${entity.name}): Promise<void> {
+${DELETE_LOADED_DOC}
+    await this.transactions.inTransaction(async (session) => {
+      const expected = entity.${versionProp};
+      const ${idName} = entity.${idName};
+      const fenced =
+        expected == null
+          ? null
+          : await this.collection.updateOne(${idFilter.replace(/ \}$/, `, ${versionKey}: BigInt(Number(expected)) }`)}, { $inc: { ${versionKey}: 1n } }, { session });
+      if (!fenced?.matchedCount) throw new OptimisticLockConflict('${entity.name}', String(${idName}));
+      await this.deleteById(${idName});
+    }, { translate: asContractError });
+  }`;
+}
+
 /** La nota del handler, la de keel-core, con los nombres de TypeScript. */
 export function conditionalHandlerNote(model, operation, param, repository) {
   const write = conditionalWrite(model, operation);
@@ -88,7 +148,8 @@ export function conditionalHandlerNote(model, operation, param, repository) {
   return conditionalWriteNote(model, operation, {
     read: `${param}.${EXPECTED_VERSIONS}`,
     load: `this.${repository}.${LOAD_EXPECTING}(${param}.${id}, ${param}.${EXPECTED_VERSIONS})`,
-    versioned: versionedType(operation.responseDto?.name ?? 'T')
+    versioned: versionedType(operation.responseDto?.name ?? 'T'),
+    deleteCall: `this.${repository}.${DELETE_LOADED}(${write ? `${write.root.charAt(0).toLowerCase()}${write.root.slice(1)}` : 'loaded'})`
   });
 }
 
@@ -100,7 +161,7 @@ export function controllerLine(model) {
 export function generate(model) {
   if (!usesConditionalWrites(model)) return [];
   const files = [versionedFile(), ...exceptionFiles(model), requestsFile()];
-  const gate = conditionalWritesGateScript(model, { handlerPath: (row) => classPath(DIRS.usecases, row.handlerClass), call: LOAD_EXPECTING });
+  const gate = conditionalWritesGateScript(model, { handlerPath: (row) => classPath(DIRS.usecases, row.handlerClass), call: LOAD_EXPECTING, deleteCall: DELETE_LOADED });
   if (gate) files.push({ path: CHECK_CONDITIONAL_WRITES_SH, content: gate, executable: true });
   const tests = conditionalTestsFile(model);
   if (tests) files.push(tests);

@@ -19,7 +19,7 @@ import { persistedMembers, collectInternalEntities, LOCK_VERSION, RANGE_OPERATOR
 import { documentShape, DOCUMENT_ID } from '@keel-system/keel-core/gen/document';
 import { snakeCase } from '@keel-system/keel-core/gen/naming';
 import { csFile, csLocal, csMember, csString, isNullable, located, namespaceOf, entityPlace, typeUsings } from './render.js';
-import { loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
+import { deleteLoadedDocument, deletesLoaded, loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
 import { domainMembers } from './entities.js';
 import { persistenceNamespace } from './persistence.js';
 import { bridgeClass, messagingNamespace, usesBridge } from './messaging.js';
@@ -623,6 +623,18 @@ ${history.historyRecordLine(entity, 'deleted', idName, '                    ')} 
     ...history.historyReadMethods(model, entity),
     ...history.historyAdapterHelpers(model, entity)
   );
+  if (deletesLoaded(model, entity)) {
+    const declaredLock = entity.declaresLockVersion ? entity.fields.find((field) => field.name === LOCK_VERSION.field) : null;
+    methods.push(
+      deleteLoadedDocument(entity, {
+        idName,
+        idProp: csMember(entity.idField?.name ?? 'id'),
+        idFilter,
+        column: LOCK_VERSION.column,
+        versionBson: declaredLock?.csType === 'int' ? 'BsonInt32' : 'BsonInt64'
+      })
+    );
+  }
 
   // Lo que recibe el constructor: la transacción, el puente si la raíz emite eventos, y lo de sus reclamos.
   const ctor = ['PersistenceTransactions transactions'];

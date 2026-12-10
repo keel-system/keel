@@ -82,7 +82,9 @@ corto a romper un escenario que ya estaba en verde.
    Con `api.concurrency` (escritura condicional), cada escritura listada carga su raíz con
    `loadExpecting(id, command.expectedVersions())` —nunca `findById`: la comparación con
    If-Match la hace el adaptador— y, si devuelve su raíz, devuelve `Versioned<T>` con la versión
-   del agregado que deja `save(...)`, no la del cargado. La lectura que da el ETag devuelve
+   del agregado que deja `save(...)`, no la del cargado. Si BORRA, borra lo cargado con
+   `deleteLoaded(<raíz>)`, nunca con `deleteById`: sin la versión, una edición confirmada entre la
+   carga y el borrado se borra sin 409. La lectura que da el ETag devuelve
    `Versioned<T>` con la del agregado leído. `infra/check-conditional-writes.sh` lo comprueba.
    Con lecturas acotadas (`reads`, DSL 2.27), el alcance lo construye el borde desde el token y
    llega en `query.readScope()`; el adaptador ya filtra con él: el finder lo recibe como último

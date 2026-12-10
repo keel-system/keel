@@ -45,9 +45,14 @@ function runGate(files, { edit = (file) => file.content, script = (text) => text
 }
 
 const withCall = (file) =>
-  /(Update|Retire)ProductCommandHandler\.java$/.test(file.path)
+  /(Update|Retire|Delete)ProductCommandHandler\.java$/.test(file.path)
     ? file.content.replace('throw new UnsupportedOperationException(', 'productRepository.loadExpecting(command.id(), command.expectedVersions());\n        throw new UnsupportedOperationException(')
     : file.content;
+// El borrado condicional (G116): carga comparando y borra con lo cargado; solo cargar deja la carrera abierta.
+const withDelete = (file) =>
+  /DeleteProductCommandHandler\.java$/.test(file.path)
+    ? withCall(file).replace('        throw new UnsupportedOperationException(', '        productRepository.deleteLoaded(null);\n        throw new UnsupportedOperationException(')
+    : withCall(file);
 
 test('CW-12: el gate sale ROJO recién generado y VERDE con loadExpecting escrito en cada handler', (t) => {
   const { files } = plan('catalog-conditional');
@@ -56,14 +61,19 @@ test('CW-12: el gate sale ROJO recién generado y VERDE con loadExpecting escrit
   assert.equal(fresh.code, 1, fresh.out);
   assert.match(fresh.out, /✗ updateProduct/);
   assert.match(fresh.out, /✗ retireProduct/);
-  const written = runGate(files, { edit: withCall });
+  assert.match(fresh.out, /✗ deleteProduct: su handler no borra con deleteLoaded/);
+  const loadOnly = runGate(files, { edit: withCall });
+  assert.equal(loadOnly.code, 1, loadOnly.out);
+  assert.match(loadOnly.out, /✗ deleteProduct: su handler no borra con deleteLoaded/);
+  const written = runGate(files, { edit: withDelete });
   assert.equal(written.code, 0, written.out);
   assert.match(written.out, /✓ retireProduct carga Product con loadExpecting/);
+  assert.match(written.out, /✓ deleteProduct borra con deleteLoaded/);
 });
 
 test('cw-gate: un gate que no mira el handler sale verde sobre lo recién generado, y CW-12 lo ve', (t) => {
   const { files } = plan('catalog-conditional');
-  const sabotaged = runGate(files, { script: (text) => text.replace("grep -q 'loadExpecting('", 'true') });
+  const sabotaged = runGate(files, { script: (text) => text.replace("grep -q 'loadExpecting('", 'true').replace("grep -q 'deleteLoaded('", 'true') });
   if (!sabotaged) return t.skip('sin bash');
   assert.equal(sabotaged.code, 0, 'el sabotaje no se aplicó: el gate sigue mirando el handler');
 });
@@ -73,9 +83,10 @@ test('D5: las versiones no se aceptan del cuerpo y el controller las estampa en 
   const command = fileOf(files, '/UpdateProductCommand.java').content;
   assert.match(command, /@JsonIgnore List<Long> expectedVersions/);
   const controller = fileOf(files, '/ProductV1Controller.java').content;
-  // updateProduct (cuerpo + ruta) y retireProduct (sin cuerpo): las dos estampan, y las dos exigen If-Match.
-  assert.equal(controller.match(/ConditionalRequests\.expectedVersions\(ifMatch\)/g).length, 2);
-  assert.equal(controller.match(/@RequiresIfMatch/g).length, 2);
+  // updateProduct (cuerpo + ruta), retireProduct (sin cuerpo) y deleteProduct (el borrado, G116): las tres estampan, y
+  // las tres exigen If-Match.
+  assert.equal(controller.match(/ConditionalRequests\.expectedVersions\(ifMatch\)/g).length, 3);
+  assert.equal(controller.match(/@RequiresIfMatch/g).length, 3);
   // La lectura que da el ETag y las dos escrituras que lo devuelven lo escriben en la respuesta, sin ResponseEntity.eTag
   // (que en un GET evaluaría If-None-Match: fuera de 2.25).
   assert.equal(controller.match(/ConditionalRequests\.writeEtag\(servletResponse, versioned\.version\(\)\)/g).length, 3);

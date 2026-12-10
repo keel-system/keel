@@ -77,7 +77,7 @@ import { occurredAtField } from '@keel-system/keel-core/gen/replica';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { FINDER_PROBE_TEXT, findersOf, finderTextProbes } from '@keel-system/keel-core/gen/query-filters';
 import { driverNamespace, usesMySql, valueAlias } from '../../src/scaffold/relational-engine.js';
-import { loadsExpecting } from '../../src/scaffold/conditional-writes.js';
+import { deletesLoaded, loadsExpecting } from '../../src/scaffold/conditional-writes.js';
 import { listsUnscoped } from '@keel-system/keel-core/gen/features';
 import { readScopeProbes, readScopeSampleCount } from './read-scope-probes.js';
 import { RELAY_WAKE_USINGS, relayWakeBlock } from './relay-wake-probes.js';
@@ -2487,7 +2487,8 @@ export function guardSampleCount(model, root) {
 
 /** Las muestras de las sondas de la escritura condicional: una por caso, las últimas de su raíz. */
 export function conditionalSampleCount(model, root) {
-  return loadsExpecting(model, root) ? 5 : 0;
+  if (!loadsExpecting(model, root)) return 0;
+  return deletesLoaded(model, root) ? 6 : 5;
 }
 
 /**
@@ -2562,6 +2563,32 @@ export function conditionalWriteProbes(model, root, { state, first, port, id, co
             var conflict = await Assert.ThrowsAnyAsync<DomainException>(() => InScope(other => ${repo('other')}.Save(mine, Cancel)));
             Assert.Equal(${csString(concurrency)}, conflict.Code);
             Assert.Equal(409, conflict.HttpStatus);
+        });`,
+    // CW-13 (G116): el borrado de una escritura condicional borra con la versión CARGADA. Otra escritura entre la carga y el
+    // borrado es el 409 de concurrencia y el agregado sigue ahí; con la versión vigente, borra.
+    ...(deletesLoaded(model, root)
+      ? [
+          `    [Fact]
+    public async Task ${root.name}_CW13_BorrarTrasOtraEscrituraEs409YNoBorra() =>
+        await InScope(async services =>
+        {
+            var saved = await ${repo('services')}.Save(new ${root.name}(${state(first + 5)}), Cancel);
+            long version = ${versionOf('saved')};
+            var mine = await InScope(other => ${repo('other')}.LoadExpecting(saved.${id}, new long[] { version }, Cancel));
+            Assert.NotNull(mine);
+            var theirs = await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel));
+            Assert.NotNull(theirs);
+            await InScope(other => ${repo('other')}.Save(theirs, Cancel));
+            var conflict = await Assert.ThrowsAnyAsync<DomainException>(() => InScope(other => ${repo('other')}.DeleteLoaded(mine, Cancel)));
+            Assert.Equal(${csString(concurrency)}, conflict.Code);
+            Assert.Equal(409, conflict.HttpStatus);
+            Assert.NotNull(await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel)));
+            var current = await InScope(other => ${repo('other')}.LoadExpecting(saved.${id}, null, Cancel));
+            Assert.NotNull(current);
+            await InScope(other => ${repo('other')}.DeleteLoaded(current, Cancel));
+            Assert.Null(await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel)));
         });`
+        ]
+      : [])
   ];
 }

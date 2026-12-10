@@ -12,7 +12,7 @@
 // versión viaja dentro y no hay sesión, ni entidades gestionadas, ni orphanRemoval.
 
 import { childPageDocument, childPages } from '@keel-system/keel-core/gen/child-pages';
-import { loadExpectingAdapter, loadsExpecting } from './conditional-writes.js';
+import { deleteLoadedMongo, deletesLoaded, loadExpectingAdapter, loadsExpecting } from './conditional-writes.js';
 import { javaFile, javaPath, subPackage } from './render.js';
 import * as history from './history.js';
 import { domainMembers, domainSubPackage, capitalize } from './entities.js';
@@ -420,6 +420,7 @@ ${history.historyRecordLine(model, entity, 'deleted', id.name, imports, '       
     ]),
     ...history.historyAdapterMethods(model, entity, imports)
   );
+  if (deletesLoaded(model, entity)) methods.push(deleteLoadedMongo(entity, id, imports));
 
   const mappers = involved.flatMap((involvedEntity) => [
     renderToDomain(model, involvedEntity, imports),
@@ -452,7 +453,7 @@ ${history.historyRecordLine(model, entity, 'deleted', id.name, imports, '       
   }
   // MongoTemplate solo donde hay reclamo o búsqueda: ni findAndModify, ni una consulta acotada por la marca de espera,
   // ni los filtros de un finder (DSL 2.22) se expresan con un repositorio derivado.
-  if (claimMethods.length > 0 || searchFinders.length > 0 || scopedReads.length > 0 || childPages(model, entity.name).length > 0) {
+  if (claimMethods.length > 0 || searchFinders.length > 0 || scopedReads.length > 0 || childPages(model, entity.name).length > 0 || deletesLoaded(model, entity)) {
     imports.add('org.springframework.data.mongodb.core.MongoTemplate');
     fields.push('    private final MongoTemplate mongoTemplate;');
     ctorParams.push('MongoTemplate mongoTemplate');

@@ -17,7 +17,9 @@ import {
   CW_SABOTAGES,
   PRECONDITION_ORDER,
   conditionalWriteErrors,
+  conditionalDeleteRoots,
   conditionalWriteGateRows,
+  conditionalWritesGateScript,
   conditionalWriteNote,
   conditionalWritesFrontierErrors,
   conditionalWritesOf,
@@ -53,9 +55,11 @@ test('catalog-conditional: las dos escrituras listadas, su lectura derivada y qu
   const plan = conditionalWritesOf(model);
   assert.equal(plan.policy, 'required');
   assert.deepEqual(plan.writes, [
-    { name: 'updateProduct', root: 'Product', echoes: true },
-    { name: 'retireProduct', root: 'Product', echoes: true }
+    { name: 'updateProduct', root: 'Product', echoes: true, deletes: false },
+    { name: 'retireProduct', root: 'Product', echoes: true, deletes: false },
+    { name: 'deleteProduct', root: 'Product', echoes: false, deletes: true }
   ]);
+  assert.deepEqual([...conditionalDeleteRoots(model)], ['Product']);
   // getProductBySlug es la única query con endpoint que devuelve UN Product: las demás son lista o página.
   assert.deepEqual(plan.readers, [{ name: 'getProductBySlug', root: 'Product' }]);
   assert.deepEqual(plan.problems, []);
@@ -143,7 +147,8 @@ test('la nota del handler y las filas del gate', () => {
     conditionalWriteGateRows(model).map((row) => [row.operation, row.handlerClass, row.marker]),
     [
       ['updateProduct', 'UpdateProductCommandHandler', 'loadExpecting'],
-      ['retireProduct', 'RetireProductCommandHandler', 'loadExpecting']
+      ['retireProduct', 'RetireProductCommandHandler', 'loadExpecting'],
+      ['deleteProduct', 'DeleteProductCommandHandler', 'loadExpecting']
     ]
   );
 });
@@ -171,7 +176,7 @@ test('la frontera neutral: escritura condicional con Idempotency-Key no se gener
 test('los casos y los sabotajes: ids únicos, y cada sabotaje cae en casos que existen', () => {
   const ids = CW_CASES.map((entry) => entry.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.equal(ids.length, 12);
+  assert.equal(ids.length, 13);
   const sabotages = CW_SABOTAGES.map((entry) => entry.id);
   assert.equal(new Set(sabotages).size, sabotages.length);
   for (const sabotage of CW_SABOTAGES) {
@@ -184,4 +189,28 @@ test('el derivado documental valida igual y deriva lo mismo', () => {
   const document = derived('catalog-conditional-mongo');
   assert.deepEqual(checkCrossRefs({ layers: document.layers }).errors, []);
   assert.deepEqual(conditionalWritesOf(document.model).writes, conditionalWritesOf(relational.model).writes);
+});
+
+// G116 (tanda de policy-drafts, 2026-12-10): el borrado condicional borra con la versión cargada. La nota del handler del
+// borrado nombra deleteLoaded, y el gate exige esa llamada en su handler (y solo en el suyo).
+test('G116: el borrado de la raíz es una escritura que borra; el de una hija, no', () => {
+  const { model } = derived('catalog-conditional');
+  const args = { read: 'command.expectedVersions()', load: 'products.loadExpecting(id, …)', versioned: 'Versioned<Dto>', deleteCall: 'products.deleteLoaded(product)' };
+  const note = conditionalWriteNote(model, operationOf(model, 'deleteProduct'), args);
+  assert.match(note, /Para borrar, llama a products\.deleteLoaded\(product\) con lo que cargaste, no a deleteById/);
+  assert.doesNotMatch(conditionalWriteNote(model, operationOf(model, 'updateProduct'), args), /deleteLoaded/);
+  // Un DELETE cuyo último parámetro no es el id de la raíz borra una hija: es una edición del agregado.
+  const { layers } = derived('catalog-conditional');
+  layers.api.endpoints.deleteProduct.path = '/products/{id}/images/{imageId}';
+  const childDelete = conditionalWritesOfLayers(layers).writes.find((write) => write.name === 'deleteProduct');
+  assert.equal(childDelete?.deletes, false);
+});
+
+test('G116: el gate exige deleteLoaded en el handler del borrado', () => {
+  const { model } = derived('catalog-conditional');
+  const script = conditionalWritesGateScript(model, { handlerPath: (row) => `h/${row.operation}`, call: 'loadExpecting', deleteCall: 'deleteLoaded' });
+  assert.match(script, /check_delete 'deleteProduct' 'h\/deleteProduct'/);
+  assert.doesNotMatch(script, /check_delete 'updateProduct'/);
+  // Sin deleteCall (un generador que aún no lo pasa) no hay comprobación del borrado.
+  assert.doesNotMatch(conditionalWritesGateScript(model, { handlerPath: (row) => `h/${row.operation}`, call: 'loadExpecting' }), /check_delete '/);
 });

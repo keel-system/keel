@@ -3,7 +3,7 @@
 // que ejecutan los otros generadores. `sample` es el agregado de muestra ya renderizado; `check` y `designError`
 // son los del script de cada red.
 
-import { loadsExpecting, PRECONDITION_FAILED_TS } from '../../src/scaffold/conditional-writes.js';
+import { deletesLoaded, loadsExpecting, PRECONDITION_FAILED_TS } from '../../src/scaffold/conditional-writes.js';
 
 export function conditionalWriteBlock(model, root, ctx, sample) {
   if (!loadsExpecting(model, root)) return '';
@@ -43,6 +43,25 @@ export function conditionalWriteBlock(model, root, ctx, sample) {
     } catch (error) {
       const translated = designError(error);
       check('${name} CW-5: otra escritura entre la carga y el guardado es el 409, no el 412', translated?.httpStatus === 409, translated?.code ?? error?.message);
-    }
+    }${deletesLoaded(model, root) ? deleteLoadedProbe(name, idName) : ''}
   }`;
+}
+
+// CW-13 (G116): el borrado de una escritura condicional borra con la versión CARGADA. Otra escritura entre la carga y el
+// borrado es el 409 de concurrencia y el agregado sigue ahí; con la versión vigente, borra. Al final del bloque: la
+// muestra es suya.
+function deleteLoadedProbe(name, idName) {
+  return `
+    const mine = await repository.loadExpecting(saved.${idName}, null);
+    await repository.save(await repository.findById(saved.${idName}));
+    try {
+      await repository.deleteLoaded(mine);
+      check('${name} CW-13: borrar tras otra escritura es el 409 y no borra', false, 'borró');
+    } catch (error) {
+      const translated = designError(error);
+      check('${name} CW-13: borrar tras otra escritura es el 409 y no borra', translated?.httpStatus === 409, translated?.code ?? error?.message);
+    }
+    check('${name} CW-13: el borrado perdedor no se lleva la versión del otro', (await repository.findById(saved.${idName})) != null);
+    await repository.deleteLoaded(await repository.loadExpecting(saved.${idName}, null));
+    check('${name} CW-13: con la versión vigente, borra', (await repository.findById(saved.${idName})) == null);`;
 }

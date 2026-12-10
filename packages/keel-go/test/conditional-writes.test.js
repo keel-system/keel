@@ -49,6 +49,18 @@ const withCall = (file) =>
   /(update|retire)_product_command_handler\.go$/.test(file.path)
     ? file.content.replace('\t// TODO (agente):', '\t_, _, _ = h.productRepository.LoadExpecting(ctx, cmd.ID, cmd.ExpectedVersions)\n\t// TODO (agente):')
     : file.content;
+// El borrado condicional (G116): carga comparando y borra con lo cargado.
+const withDelete = (file) =>
+  /delete_product_command_handler\.go$/.test(file.path)
+    ? file.content.replace(
+        '\t// TODO (agente):',
+        '\tproduct, _, _ := h.productRepository.LoadExpecting(ctx, cmd.ID, cmd.ExpectedVersions)\n\t_ = h.productRepository.DeleteLoaded(ctx, product)\n\t// TODO (agente):'
+      )
+    : withCall(file);
+const withLoadOnly = (file) =>
+  /delete_product_command_handler\.go$/.test(file.path)
+    ? file.content.replace('\t// TODO (agente):', '\t_, _, _ = h.productRepository.LoadExpecting(ctx, cmd.ID, cmd.ExpectedVersions)\n\t// TODO (agente):')
+    : withCall(file);
 
 test('la escritura condicional entra en la frontera de keel-go, en las tres siluetas', () => {
   for (const { name } of CONDITIONAL_WRITE_DESIGNS) {
@@ -69,6 +81,12 @@ test('lo emitido: el mensaje, el borde, la lectura que da el ETag, el puerto y l
     assert.match(find('domain/product_repository.go'), /LoadExpecting\(ctx context\.Context, id uuid\.UUID, expected \[\]int64\) \(\*Product, bool, error\)/, name);
     assert.match(find(`infrastructure/${store}/product_repository.go`), /domain\.CheckVersion\(expected, loaded\.LockVersion\(\)\)/, name);
     assert.match(find(CHECK_CONDITIONAL_WRITES_SH), /check 'updateProduct' 'Product' 'internal\/application\/update_product_command_handler\.go'/, name);
+    // G116: el borrado condicional borra con la versión cargada, tras una valla que la compara.
+    assert.match(find('domain/product_repository.go'), /DeleteLoaded\(ctx context\.Context, e \*Product\) error/, name);
+    const adapter = find(`infrastructure/${store}/product_repository.go`);
+    assert.match(adapter, store === 'mongo' ? /\{Key: "lock_version", Value: \*version\}/ : /AND lock_version = \$2", e\.ID\(\), \*version\)/, name);
+    assert.match(adapter, /return errStaleVersion\n\t\t\}\n\t\treturn r\.DeleteByID\(ctx, /, name);
+    assert.match(find('application/delete_product_command_handler.go'), /h\.productRepository\.DeleteLoaded\(ctx, product\)/, name);
   }
 });
 
@@ -79,14 +97,21 @@ test('CW-12: el gate sale ROJO recién generado y VERDE con LoadExpecting escrit
   assert.equal(fresh.code, 1, fresh.out);
   assert.match(fresh.out, /✗ updateProduct/);
   assert.match(fresh.out, /✗ retireProduct/);
-  const written = runGate(files, { edit: withCall });
+  assert.match(fresh.out, /✗ deleteProduct: su handler no borra con DeleteLoaded/);
+  // G116: cargar comparando no basta en el borrado; borrar con DeleteByID deja la carrera abierta.
+  const loadOnly = runGate(files, { edit: withLoadOnly });
+  assert.equal(loadOnly.code, 1, loadOnly.out);
+  assert.match(loadOnly.out, /✓ deleteProduct carga Product con LoadExpecting/);
+  assert.match(loadOnly.out, /✗ deleteProduct: su handler no borra con DeleteLoaded/);
+  const written = runGate(files, { edit: withDelete });
   assert.equal(written.code, 0, written.out);
   assert.match(written.out, /✓ retireProduct carga Product con LoadExpecting/);
+  assert.match(written.out, /✓ deleteProduct borra con DeleteLoaded/);
 });
 
 test('cw-gate: un gate que no mira el handler sale verde sobre lo recién generado, y CW-12 lo ve', (t) => {
   const { files } = plan('catalog-conditional');
-  const sabotaged = runGate(files, { script: (text) => text.replace("grep -q 'LoadExpecting('", 'true') });
+  const sabotaged = runGate(files, { script: (text) => text.replace("grep -q 'LoadExpecting('", 'true').replace("grep -q 'DeleteLoaded('", 'true') });
   if (!sabotaged) return t.skip('sin bash');
   assert.equal(sabotaged.code, 0, 'el sabotaje no se aplicó: el gate sigue mirando el handler');
 });

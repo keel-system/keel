@@ -6,7 +6,7 @@
 
 import { childPages } from '@keel-system/keel-core/gen/child-pages';
 const lowerFirst = (name) => name.charAt(0).toLowerCase() + name.slice(1);
-import { loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
+import { deleteLoadedJpa, deleteLoadedPort, deletesLoaded, loadExpectingAdapter, loadExpectingPort, loadsExpecting } from './conditional-writes.js';
 import { javaFile, javaPath, subPackage } from './render.js';
 import { domainMembers, domainSubPackage, domainTypeImport, capitalize } from './entities.js';
 import { jpaMembers, backReferenceTo, JPA_PKG } from './persistence-entities.js';
@@ -394,6 +394,8 @@ export function renderPort(model, entity, paginated, batchLookup) {
     imports.add('java.util.List');
     methods.push(loadExpectingPort(entity, id));
   }
+  // El borrado de una escritura condicional, con la versión cargada (G116).
+  if (deletesLoaded(model, entity)) methods.push(deleteLoadedPort(entity));
   // La carga acotada (DSL 2.27, D5): por id o por la clave natural de la ruta (T7).
   methods.push(...readScopePortMethods(model, entity, imports));
   if (batchLookup) {
@@ -1002,6 +1004,7 @@ ${history.historyRecordLine(model, entity, 'deleted', id.name, imports, '       
     ]),
     ...history.historyAdapterMethods(model, entity, imports)
   );
+  if (deletesLoaded(model, entity)) methods.push(deleteLoadedJpa(entity, id, jpaField, imports));
 
   // Entidades que alguien construye desde cero al mapear (relación one-to-one
   // interna): solo esas necesitan el atajo `toJpa`. El resto se vuelca sobre una

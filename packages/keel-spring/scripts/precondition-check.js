@@ -58,6 +58,9 @@ const SABOTAGES = {
     /public (\w+) save\((\w+) entity\) \{/,
     'public $1 save($2 entity) {\n        try {\n            return saveUnchecked(entity);\n        } catch (org.springframework.dao.OptimisticLockingFailureException conflict) {\n            throw new PreconditionFailedException();\n        }\n    }\n\n    private $1 saveUnchecked($2 entity) {'
   ],
+  // El borrado condicional borra aunque la versión no sea la cargada (G116): cae CW-13. En JPA se salta la comparación y
+  // el bloqueo con incremento; en MongoDB la valla deja de exigir que case.
+  'cw-delete-unversioned': ['{root}RepositoryImpl.java', /(public void deleteLoaded\(\w+ entity\) \{)/, '$1\n        if (true) {\n            deleteById(entity.getId());\n            return;\n        }'],
   // El borde no exige la cabecera.
   'cw-no-428': ['IfMatchInterceptor.java', '&& ConditionalRequests.absent(', '&& false && ConditionalRequests.absent('],
   // La comparación acepta W/.

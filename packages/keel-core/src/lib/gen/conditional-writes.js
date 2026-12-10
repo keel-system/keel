@@ -37,6 +37,13 @@ export const EXPECTED_VERSIONS_FIELD = 'expectedVersions';
 
 /** El método del puerto del repositorio que carga comparando (D4) y el tipo que devuelve el handler (D6). */
 export const LOAD_EXPECTING = 'loadExpecting';
+/**
+ * G116 (tanda de policy-drafts, 2026-12-10): el borrado de una escritura condicional borra con la versión que CARGÓ
+ * `loadExpecting`. Con `deleteById` la comparación quedaba en el SELECT y el DELETE iba sin versión: una edición
+ * confirmada entre los dos se borraba sin el 409 de concurrencia. `deleteLoaded(<lo cargado>)` borra con
+ * `WHERE … AND lock_version = <la cargada>`, y si no borra nada es la carrera (CW-13).
+ */
+export const DELETE_LOADED = 'deleteLoaded';
 export const VERSIONED_TYPE = 'Versioned';
 
 /** El campo que lleva la versión de una raíz, con `all` (infraestructura) y con `declared` (dominio). */
@@ -116,7 +123,10 @@ function derive({ concurrency, operations, versionedRoot }) {
       problems.push({ operation: name, kind: 'create', root });
       continue;
     }
-    candidates.push({ name, root, echoes: operation.single === root });
+    // Borra la RAÍZ un DELETE cuyo último parámetro de ruta es su id; el de /products/{productId}/images/{imageId} borra
+    // una hija y es una edición del agregado (su save ya lleva la versión).
+    const deletes = operation.route?.method === 'DELETE' && owns.has(operation.pathParams.at(-1));
+    candidates.push({ name, root, echoes: operation.single === root, deletes });
   }
   const roots = new Set(candidates.map((write) => write.root));
   const readers = operations
@@ -200,6 +210,11 @@ export function conditionalWritesOf(model) {
     plans.set(model, derive({ concurrency: model.api?.concurrency, operations, versionedRoot }));
   }
   return plans.get(model);
+}
+
+/** Las raíces con una escritura condicional que BORRA: las que ganan `deleteLoaded` en su puerto (G116). */
+export function conditionalDeleteRoots(model) {
+  return new Set((conditionalWritesOf(model)?.writes ?? []).filter((write) => write.deletes).map((write) => write.root));
 }
 
 /** ¿Emite el servicio escritura condicional? */
@@ -287,7 +302,7 @@ export const PRECONDITION_ORDER = [401, 403, 428, 400, 404, 412, 409];
  * lenguaje del generador (`command.expectedVersions()`), `load` cómo se llama al puerto (`products.loadExpecting(id,
  * …)`) y `versioned` cómo se escribe el tipo de retorno (`Versioned<ProductResponseDto>`).
  */
-export function conditionalWriteNote(model, operation, { read, load, versioned }) {
+export function conditionalWriteNote(model, operation, { read, load, versioned, deleteCall = null, deleteById = 'deleteById' }) {
   const write = conditionalWrite(model, operation);
   if (write) {
     return (
@@ -295,6 +310,10 @@ export function conditionalWriteNote(model, operation, { read, load, versioned }
       `${read}, que el borde estampó desde If-Match. La comparación la hace el adaptador: si la versión no es la esperada ` +
       `lanza la precondición (412) sin tocar la fila, y con ${read} nulo (sin cabecera, '*' u otra puerta) no compara. ` +
       'No cargues con el método sin comparar ni compares a mano: el gate check-conditional-writes.sh lo vigila.' +
+      (write.deletes && deleteCall
+        ? ` Para borrar, llama a ${deleteCall} con lo que cargaste, no a ${deleteById}: borra con esa versión, y si otra ` +
+          'escritura la cambió después de cargarla sale el 409 de concurrencia en vez de borrar la versión nueva.'
+        : '') +
       (write.echoes
         ? ` Devuelve ${versioned} con la versión que deja el guardado (la que devuelve save, ya persistida), no la que cargaste: ` +
           'con la de antes del commit, el ETag va un número por detrás y la siguiente edición encadenada da 412 sin conflicto.'
@@ -317,7 +336,7 @@ export function conditionalWriteNote(model, operation, { read, load, versioned }
 export function conditionalWriteGateRows(model) {
   return (conditionalWritesOf(model)?.writes ?? []).map((write) => {
     const operation = allOperations(model).find((candidate) => candidate.name === write.name);
-    return { operation: write.name, handlerClass: operation?.handlerClass ?? null, root: write.root, marker: LOAD_EXPECTING };
+    return { operation: write.name, handlerClass: operation?.handlerClass ?? null, root: write.root, marker: LOAD_EXPECTING, deletes: Boolean(write.deletes) };
   });
 }
 
@@ -333,11 +352,15 @@ export const CHECK_CONDITIONAL_WRITES_SH = 'infra/check-conditional-writes.sh';
  * `handlerPath(row)` es la ruta del handler relativa a la raíz del proyecto; `lineComment` el comentario de línea del
  * lenguaje (las líneas que empiezan por él no cuentan).
  */
-export function conditionalWritesGateScript(model, { handlerPath, call, lineComment = '//' }) {
+export function conditionalWritesGateScript(model, { handlerPath, call, deleteCall = null, lineComment = '//' }) {
   const rows = conditionalWriteGateRows(model);
   if (rows.length === 0) return null;
   const quote = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
   const checks = rows.map((row) => `check ${quote(row.operation)} ${quote(row.root)} ${quote(handlerPath(row))}`);
+  // G116: el handler de un borrado condicional tiene que borrar con ${DELETE_LOADED}, no con deleteById.
+  const deletes = deleteCall
+    ? rows.filter((row) => row.deletes).map((row) => `check_delete ${quote(row.operation)} ${quote(handlerPath(row))}`)
+    : [];
   return `#!/usr/bin/env bash
 # Gate de la ESCRITURA CONDICIONAL (api.concurrency, DSL 2.25) de ${model.service.name}. Generado por build: no lo edites.
 #
@@ -361,8 +384,17 @@ check() {
     missing=1
   fi
 }
+check_delete() {
+  [ -f "$2" ] || return
+  if grep -v '^[[:space:]]*${lineComment}' "$2" | grep -q '${deleteCall ?? DELETE_LOADED}('; then
+    echo "  ✓ $1 borra con ${deleteCall ?? DELETE_LOADED}"
+  else
+    echo "  ✗ $1: su handler no borra con ${deleteCall ?? DELETE_LOADED}(…) — sin él, una edición confirmada entre la carga y el borrado se borra sin 409"
+    missing=1
+  fi
+}
 echo "Escritura condicional (${CHECK_CONDITIONAL_WRITES_SH}):"
-${checks.join('\n')}
+${[...checks, ...deletes].join('\n')}
 if [ "$broken" -ne 0 ]; then exit 2; fi
 exit "$missing"
 `;
@@ -433,7 +465,9 @@ export const CW_CASES = [
   { id: 'CW-9', level: 'api', asserts: 'ETag va en las cabeceras expuestas de CORS' },
   { id: 'CW-10', level: 'api', asserts: 'el ETag de la lectura tiene el formato de D1' },
   { id: 'CW-11', level: 'cache', asserts: 'un acierto de caché devuelve el mismo ETag que la lectura que lo llenó' },
-  { id: 'CW-12', level: 'gate', asserts: 'el gate sale rojo sobre el proyecto recién generado y verde con la llamada escrita' }
+  { id: 'CW-12', level: 'gate', asserts: 'el gate sale rojo sobre el proyecto recién generado y verde con la llamada escrita' },
+  // G116: la carrera dentro del servidor en el BORRADO, la gemela de CW-5 para el save.
+  { id: 'CW-13', level: 'adapter', asserts: 'deleteLoaded con lo cargado y otra escritura confirmada entre la carga y el borrado sale el 409 de concurrencia y no borra la fila' }
 ];
 
 /** Los sabotajes, con el mismo id en los cuatro: verde significa que cada uno cae en exactamente sus casos. */
@@ -446,7 +480,8 @@ export const CW_SABOTAGES = [
   { id: 'cw-error-map', breaks: 'la precondición sale como 409', falls: ['CW-8'] },
   { id: 'cw-cors', breaks: 'ETag no se expone', falls: ['CW-9'] },
   { id: 'cw-cache-etag', breaks: 'la caché guarda solo el cuerpo', falls: ['CW-11'] },
-  { id: 'cw-gate', breaks: 'el gate no mira el handler', falls: ['CW-12'] }
+  { id: 'cw-gate', breaks: 'el gate no mira el handler', falls: ['CW-12'] },
+  { id: 'cw-delete-unversioned', breaks: 'deleteLoaded borra sin la versión cargada', falls: ['CW-13'] }
 ];
 
 function allOperations(model) {

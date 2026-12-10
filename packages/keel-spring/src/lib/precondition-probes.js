@@ -11,6 +11,7 @@
 //     ETag expuesto en CORS, el formato del ETag y la entrada de la caché con su versión (RedisOperationCache sobre un
 //     CacheManager en memoria: lo que cambia es el tipo que guarda, y el store lo miden las corridas).
 
+import { deletesLoaded } from '../scaffold/conditional-writes.js';
 import { conditionalWritesOf } from '@keel-system/keel-core/gen/conditional-writes';
 import { conditionalWriteCases } from '@keel-system/keel-core/gen/api-cases';
 import { WIRE_ETAG_CASES } from '@keel-system/keel-core/gen/wire';
@@ -143,6 +144,33 @@ ${document
         assertFalse(thrown instanceof PreconditionFailedException, "CW-5: el conflicto de la ventana salió como 412");
         assertTrue(thrown instanceof OptimisticLockingFailureException, "CW-5: no es el conflicto de concurrencia (409): " + thrown);
     }`);
+    // CW-13 (G116): el borrado de una escritura condicional borra con la versión CARGADA. Otra escritura confirmada entre
+    // la carga y el borrado es el 409 y el agregado sigue ahí; con la versión vigente, borra.
+    if (deletesLoaded(model, entity)) {
+      tests.push(`
+    @Test
+    void cw13_${name}_borrarTrasOtraEscrituraEsEl409YNoBorra() {
+${saved()}
+${document
+  ? `        ${entity.name} mine = ${port}.loadExpecting(saved.${id}, List.of(version)).orElseThrow();
+        ${port}.save(${port}.findById(saved.${id}).orElseThrow());
+        RuntimeException thrown = assertThrows(RuntimeException.class, () -> ${port}.deleteLoaded(mine), "CW-13: borró encima de otra escritura");`
+  : `        // Como en un handler: cargar y borrar en UNA transacción, y otra escritura confirmada en medio.
+        TransactionTemplate handler = new TransactionTemplate(transactions);
+        TransactionTemplate other = new TransactionTemplate(transactions);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        RuntimeException thrown = assertThrows(RuntimeException.class, () -> handler.executeWithoutResult(status -> {
+            ${entity.name} mine = ${port}.loadExpecting(saved.${id}, List.of(version)).orElseThrow();
+            other.executeWithoutResult(inner -> ${port}.save(${port}.findById(saved.${id}).orElseThrow()));
+            ${port}.deleteLoaded(mine);
+        }), "CW-13: borró encima de otra escritura");`}
+        assertFalse(thrown instanceof PreconditionFailedException, "CW-13: el conflicto del borrado salió como 412");
+        assertTrue(thrown instanceof OptimisticLockingFailureException, "CW-13: no es el conflicto de concurrencia (409): " + thrown);
+        assertTrue(${port}.findById(saved.${id}).isPresent(), "CW-13: el borrado perdedor se llevó la versión del otro");
+        ${port}.deleteLoaded(${port}.loadExpecting(saved.${id}, null).orElseThrow());
+        assertTrue(${port}.findById(saved.${id}).isEmpty(), "CW-13: con la versión vigente no borró");
+    }`);
+    }
   }
   // Lo que el adaptador pide en su constructor y no trae la rebanada de Spring Data (la tienda del reclamo de
   // reconciliación, la configuración de transacciones de Mongo): `collaborators`, con su nombre cualificado.

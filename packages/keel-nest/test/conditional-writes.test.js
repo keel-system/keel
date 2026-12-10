@@ -41,6 +41,19 @@ const withCall = (file) =>
     ? file.content.replace("throw new Error('TODO:", "await this.productRepository.loadExpecting(command.id, command.expectedVersions);\n    throw new Error('TODO:")
     : file.content;
 
+// El borrado condicional (G116): carga comparando y borra con lo cargado; solo cargar deja la carrera abierta.
+const withDelete = (file) =>
+  /delete-product-command-handler\.ts$/.test(file.path)
+    ? file.content.replace(
+        "throw new Error('TODO:",
+        "const product = await this.productRepository.loadExpecting(command.id, command.expectedVersions);\n    await this.productRepository.deleteLoaded(product!);\n    throw new Error('TODO:"
+      )
+    : withCall(file);
+const withLoadOnly = (file) =>
+  /delete-product-command-handler\.ts$/.test(file.path)
+    ? file.content.replace("throw new Error('TODO:", "await this.productRepository.loadExpecting(command.id, command.expectedVersions);\n    throw new Error('TODO:")
+    : withCall(file);
+
 test('CW-12: el gate sale ROJO recién generado y VERDE con loadExpecting escrito en cada handler', async (t) => {
   const { files } = plan('catalog-conditional');
   const fresh = runGate(files);
@@ -48,14 +61,19 @@ test('CW-12: el gate sale ROJO recién generado y VERDE con loadExpecting escrit
   assert.equal(fresh.code, 1, fresh.out);
   assert.match(fresh.out, /✗ updateProduct/);
   assert.match(fresh.out, /✗ retireProduct/);
-  const written = runGate(files, { edit: withCall });
+  assert.match(fresh.out, /✗ deleteProduct: su handler no borra con deleteLoaded/);
+  const loadOnly = runGate(files, { edit: withLoadOnly });
+  assert.equal(loadOnly.code, 1, loadOnly.out);
+  assert.match(loadOnly.out, /✗ deleteProduct: su handler no borra con deleteLoaded/);
+  const written = runGate(files, { edit: withDelete });
   assert.equal(written.code, 0, written.out);
   assert.match(written.out, /✓ retireProduct carga Product con loadExpecting/);
+  assert.match(written.out, /✓ deleteProduct borra con deleteLoaded/);
 });
 
 test('cw-gate: un gate que no mira el handler sale verde sobre lo recién generado, y CW-12 lo ve', async (t) => {
   const { files } = plan('catalog-conditional');
-  const sabotaged = runGate(files, { script: (text) => text.replace("grep -q 'loadExpecting('", 'true') });
+  const sabotaged = runGate(files, { script: (text) => text.replace("grep -q 'loadExpecting('", 'true').replace("grep -q 'deleteLoaded('", 'true') });
   if (!sabotaged) return t.skip('sin bash');
   assert.equal(sabotaged.code, 0, 'el sabotaje no se aplicó: el gate sigue mirando el handler');
 });

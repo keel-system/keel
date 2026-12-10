@@ -22,7 +22,7 @@ import { documentShape, DOCUMENT_ID, storageOf } from '@keel-system/keel-core/ge
 import { snakeCase } from '@keel-system/keel-core/gen/naming';
 import { idBatchReason } from '@keel-system/keel-core/gen/ref-targets';
 import { DIRS, classPath, entityDir, tsModule, tsString } from './render.js';
-import { PRECONDITION_FAILED_TS, loadExpectingAdapter, loadsExpecting } from './conditional-writes.js';
+import { PRECONDITION_FAILED_TS, deleteLoadedDocument, deletesLoaded, loadExpectingAdapter, loadsExpecting } from './conditional-writes.js';
 import { domainMembers } from './entities.js';
 import { TEXT_FOLD_TS } from './persistence-entities.js';
 import { BSON_VALUES_TS } from './document-persistence.js';
@@ -620,6 +620,17 @@ ${history.historyRecordLine(entity, 'deleted', idName, imports, '      ')}    })
     ...history.historyReadMethods(model, entity, imports),
     ...history.historyAdapterHelpers(model, entity, imports)
   );
+  if (deletesLoaded(model, entity)) {
+    imports.push({ symbol: 'OptimisticLockConflict', from: PERSISTENCE_ERRORS_TS }, { symbol: 'asContractError', from: PERSISTENCE_ERRORS_TS });
+    methods.push(
+      deleteLoadedDocument(entity, {
+        idName,
+        idFilter,
+        versionProp: entity.declaresLockVersion ? 'lockVersion' : LOCK_VERSION.field,
+        versionKey: LOCK_VERSION.column
+      })
+    );
+  }
 
   for (const name of helpers) imports.push({ symbol: name, from: BSON_VALUES_TS });
   const paginated =
