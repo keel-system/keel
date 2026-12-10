@@ -48,7 +48,8 @@ export function infrastructurePackages(model) {
     // La persistencia documental: el driver oficial de MongoDB, sin mapeo de clases (el adaptador escribe el documento).
     ...(usesDocument(model) ? ['MongoDB.Driver'] : []),
     // La seguridad con token: la validación del JWT (capa security).
-    ...(usesJwt(model) ? ['Microsoft.IdentityModel.JsonWebTokens'] : []),
+    // (con la transitiva de IdentityModel fijada en su versión corregida: ver dotnet-stack.js)
+    ...(usesJwt(model) ? ['Microsoft.IdentityModel.JsonWebTokens', 'Microsoft.Bcl.Cryptography'] : []),
     // La mensajería sobre RabbitMQ: el cliente oficial (sin MassTransit, que pasó a licencia comercial).
     ...(usesRabbitMq(model) ? ['RabbitMQ.Client'] : []),
     // La mensajería sobre Kafka: el cliente de Confluent (librdkafka). También lo usa el arnés, para esperar a los grupos.

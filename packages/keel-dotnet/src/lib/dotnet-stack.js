@@ -91,6 +91,13 @@ export const PACKAGES = {
   // un parche de servicio de Microsoft frente a emitir a sabiendas una versión con un aviso de gravedad alta. Revisar
   // al subir MailKit: si MimeKit ya pide la corregida, la línea sobra.
   'System.Security.Cryptography.Pkcs': { version: '10.0.13', license: 'MIT', use: 'transitiva de MimeKit fijada en la versión corregida (capa mail)' },
+  // Lo mismo con la transitiva de Microsoft.IdentityModel.Tokens (que trae JsonWebTokens): pide >= 10.0.2 también en la
+  // 8.25.0, y de la 10.0.0 a la 10.0.15 tiene un aviso de gravedad alta (GHSA-jhxf-6qff-p2jg, CVE-2026-128145, denegación
+  // de servicio en .NET, publicado el 2026-12-10), corregido en la 10.0.16. dotnet build lo emite como NU1903 en Api,
+  // Infrastructure y las pruebas, y con «un warning es un error» lo vio la corrida de control de mailer-guard-mongo el
+  // mismo día. La misma excepción a la regla de las dos semanas que Pkcs (la 10.0.16 se publicó el 2026-12-08). Revisar al
+  // subir IdentityModel: si ya pide la corregida, la línea sobra.
+  'Microsoft.Bcl.Cryptography': { version: '10.0.16', license: 'MIT', use: 'transitiva de Microsoft.IdentityModel.Tokens fijada en la versión corregida (capa security)' },
   // La caché de lectura (incremento 13f): StackExchange.Redis, el cliente de Redis de .NET (también habla con Valkey).
   // La 3.3.1 salió el 2026-09-22; la 3.4.0 está retirada del catálogo y la 3.4.5 tiene dos días. Su transitiva
   // Pipelines.Sockets.Unofficial es MIT: la comprueba cs-check. Verificada el 2026-10-15.
