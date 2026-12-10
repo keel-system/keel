@@ -661,8 +661,8 @@ Huecos nuevos del generador:
 - **G104** (los cuatro): `docs/openapi.yaml` pierde las cotas de un value object compuesto. El esquema del value object sale con sus reglas (`openapi.js`). HECHO.
 
 **Para retomar:**
-1. Decisión del usuario sobre `templateId` (lo coherente con G48: corregir FL-TPL-001/010 y recarear, en la sonda y en el par del MVP).
-2. G101-G104 hechos y verificados (lote de redes `20261210-0015`: los cinco test y las cuatro de tipos en verde). Con el `templateId` decidido, el control de G101-G104 con la sonda corta.
-2. Decidir los candidatos que quedan arriba.
+1. `templateId` decidido (el usuario, 2026-12-10): FL-TPL-001 afirma `templateId: <t1>` en cada variable, como manda `use-cases.md` y emiten los cuatro desde G48. Corregido en las dos sondas y en el par del MVP, con careo acotado de FL-TPL-001/010/012 por el agente de careo en contexto limpio (sin hallazgos) y resello con `sealAfter` (`d0fbf597`, keel-probes `4b6bf84`). De paso, `nets.js` no registraba en `estado.json` los verdes de las redes de tipos de keel-dotnet y keel-go (`54368925`).
+2. G101-G104 hechos y verificados (lote de redes `20261210-0015`). Control en curso: lote `mailer-guard-mongo-20261210-0153`, la misma matriz.
+3. Decidir los candidatos que quedan arriba.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
