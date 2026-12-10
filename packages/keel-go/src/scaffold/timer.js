@@ -28,6 +28,7 @@
 // bucle. El modo POR RÉPLICA no se emite: su único usuario es el relay (inc. 9), y un modo sin sujeto no lo ejecuta ninguna
 // red.
 
+import { parameterValue as profileValue } from '@keel-system/keel-core/gen/messaging-stores';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { towardsClocked as towards } from '@keel-system/keel-core/gen/deadlines';
 import {
@@ -601,7 +602,8 @@ ${alignRows(rows).join('\n')}
 
 /** Un parámetro del cronómetro en su perfil: el default literal en local y test, la variable con default fuera. */
 function parameterValue(profile, parameter) {
-  const value = profile === 'local' || profile === 'test' ? String(parameter.default) : `\${${parameter.env}:${parameter.default}}`;
+  const fallback = profileValue(parameter, profile);
+  const value = profile === 'local' || profile === 'test' ? String(fallback) : `\${${parameter.env}:${fallback}}`;
   return parameter.cron ? `"${value}"` : value;
 }
 

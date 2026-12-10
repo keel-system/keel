@@ -803,6 +803,10 @@ Dos consecuencias prácticas:
 
 - **El efecto es asíncrono.** Se afirma con `await(...)` sobre una lectura por la API, nunca
   en la línea siguiente a la entrega.
+- **Un barrido programado no se espera: se adelanta.** Si el efecto sale de una operación con
+  `schedule` (el envío que saca el barrido de la cola, un rescate), el escenario no espera a su cron, que puede ser de un minuto o de una hora: tras preparar la precondición lo adelanta, y en el perfil `local` el sondeador del cronómetro lo recoge en un segundo. Esperar al cron hacía que cada escenario de barrido tardara hasta 90 s (control de mailer-guard-mongo, 2026-12-10). Con
+  `fireTimer("schedule:<operación>")` y después `await(...)`. Solo lo trae el arnés de un
+  servicio con cronómetro; sin él, el barrido es un `@Scheduled` y se espera.
 - **Y una AUSENCIA asíncrona se afirma con `holdsFor(...)`, nunca con una lectura seca.** Es
   el gemelo negativo de `await`: comprueba que la condición se mantiene durante toda una
   ventana. Un `assertThat(contador).isEqualTo(1)` en la línea siguiente a la reentrega **sale

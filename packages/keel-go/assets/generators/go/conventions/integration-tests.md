@@ -178,6 +178,10 @@ conectado a él (SMOKE-8 lo comprueba en el humo).
 | `s.DeadLetteredEvents()` | con `reliability: outbox` | cuántos eventos se rindió el outbox: el Then natural de casi cualquier escenario del outbox es que siga en 0 |
 | `s.AbandonOutboxEvent(evento)` / `s.ClearAbandonedOutboxEvents()` | con `reliability: outbox` | agota el presupuesto de reintentos del evento pendiente de ese tipo (la precondición de la rendición) y lo retira después |
 
+Un barrido programado no se espera: se adelanta. Si el efecto sale de una operación con `schedule` (el envío que saca
+el barrido de la cola, un rescate), el escenario no espera a su cron, que puede ser de un minuto o de una hora: tras preparar la precondición lo adelanta, y en el perfil `local` el sondeador del cronómetro lo recoge en un segundo. Esperar al cron hacía que cada escenario de barrido tardara hasta 90 s (control de mailer-guard-mongo, 2026-12-10). Con `s.FireTimer("schedule:<operación>")`, que solo trae el arnés de un
+servicio con cronómetro, y después `s.Eventually`.
+
 Lo asíncrono se afirma con `s.Eventually`, nunca con una espera fija:
 
 ```go

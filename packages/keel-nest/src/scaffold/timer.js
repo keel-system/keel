@@ -28,6 +28,7 @@
 // no se aparca: se rearma. El relay sigue en su bucle: migra en el incremento 9. El modo POR RÉPLICA no se emite (su
 // único usuario es el relay, inc. 9).
 
+import { parameterValue } from '@keel-system/keel-core/gen/messaging-stores';
 import { towardsClocked as towards } from '@keel-system/keel-core/gen/deadlines';
 import {
   modelDeadlines,
@@ -1092,7 +1093,8 @@ export function timerYaml(profile) {
       parent = segments[1];
       lines.push(`  ${parent}:`);
     }
-    const rendered = parameter.cron ? cronWithDefault(profile, parameter.env, parameter.default) : envWithDefault(profile, parameter.env, parameter.default);
+    const value = parameterValue(parameter, profile);
+    const rendered = parameter.cron ? cronWithDefault(profile, parameter.env, value) : envWithDefault(profile, parameter.env, value);
     lines.push(`${'  '.repeat(segments.length - 1)}${segments.at(-1)}: ${rendered}`);
   }
   const [root, leaf] = TIMER_SWITCH.key.split('.');

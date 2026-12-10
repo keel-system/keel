@@ -64,7 +64,12 @@ export function timerDocumentId(kind, entityId = NIL_ENTITY_ID) {
 
 export const TIMER_PARAMETERS = Object.freeze({
   // Cuánto duerme como mucho el sondeador sin plazos próximos: lo que tarda en ver lo que arma OTRA réplica.
-  maxSleepMs: Object.freeze({ key: 'timer.max-sleep-ms', env: 'TIMER_MAX_SLEEP_MS', default: 30000 }),
+  //
+  // En `local`, 1 s, por lo mismo que el sondeo de respaldo del relay (`OUTBOX_RELAY.pollMs`): ahí el arnés de flujos
+  // mueve temporizadores por SQL a espaldas del sondeador (`fireTimer`, `ageForDeadline`, el rescate y la reconciliación
+  // envejecidos), y nada de eso lo despierta. Con 30 s, cada escenario de barrido esperaba hasta medio minuto tras
+  // adelantarlo; medido en el control de mailer-guard-mongo (2026-12-10), donde la suite tardaba 620-1000 s por pasada.
+  maxSleepMs: Object.freeze({ key: 'timer.max-sleep-ms', env: 'TIMER_MAX_SLEEP_MS', default: 30000, local: 1000 }),
   batchSize: Object.freeze({ key: 'timer.batch-size', env: 'TIMER_BATCH_SIZE', default: 50 }),
   // Mayor que lo que tarda un lote (T4): si fuera menor, otra réplica le quitaría a una lenta lo que aún procesa.
   leaseMs: Object.freeze({ key: 'timer.lease-ms', env: 'TIMER_LEASE_MS', default: 120000 }),

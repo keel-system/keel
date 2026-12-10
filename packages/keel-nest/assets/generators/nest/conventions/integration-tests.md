@@ -32,6 +32,7 @@ Lo genera build y **no se edita** (ver § El arnés es del generador). Lo que tr
 | `await db(sql)` | una sentencia contra la base de prueba (solo con persistencia): para lo que no se ve por HTTP |
 | `await resetState()` | el reset, a mano (useFlow ya lo hace al empezar cada flujo) |
 | `eventually(cond, ms, msg)` | espera a que algo asíncrono se cumpla |
+| `await fireTimer('schedule:<operación>')` | con cronómetro: adelanta un barrido programado para que venza ya. Un escenario cuyo efecto sale de un barrido lo llama en vez de esperar: el escenario no espera a su cron, que puede ser de un minuto o de una hora: tras preparar la precondición lo adelanta, y en el perfil `local` el sondeador del cronómetro lo recoge en un segundo. Esperar al cron hacía que cada escenario de barrido tardara hasta 90 s (control de mailer-guard-mongo, 2026-12-10) |
 | `bearer(token)` | la cabecera `Authorization` de un token (solo con capa `security`) |
 | `tokenFor(rol, n?)` | token de usuario del rol; `n = 2` es el segundo usuario del mismo rol (titularidad) y `tokenFor('no-role')` el autenticado sin roles |
 | `serviceCredential(cliente)` | token `client_credentials` de un cliente del diseño o de la matriz `test-m2m-*`; con `serviceAuth: api-key`, su clave |
