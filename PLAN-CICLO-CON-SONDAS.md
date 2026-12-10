@@ -628,7 +628,28 @@ Fixture de keel-system en keel-probes (`probes/stock-reservation/`): 13/13; `che
 - Candidatos sin G que dejó el ciclo: un helper de build para el redespacho ante el conflicto de versión (los agentes de los cuatro escriben el mismo bucle de 3 intentos, ya anotado); el `INFORME-GENERACION.md` no repite la línea `deadlines:` del agente de calidad; el Then 3 de FL-OBX-001 de la sonda conserva el texto viejo de la guía; spring conserva `@EnableJpaAuditing` sin campos auditados.
 - Registrado en `docs/corridas/2026-12-09-stock-reservation-<tech>-<variante>-control-4.md`.
 
+### Sonda notification-mailer-mongo (2026-12-09)
+
+Primera sonda sobre MongoDB (fixture del par del MVP, 23 escenarios: la última fixture entera; las siguientes son CORTAS, de 6 a 12 escenarios). Lote `notification-mailer-mongo-20261209-2053`, generadores en `9a5dd641`, diagonal spring-kafka, nest-snssqs, dotnet-rabbitmq y go-kafka: las cuatro 23/23. Registro en `docs/corridas/2026-12-09-notification-mailer-mongo-<tech>-<variante>.md`.
+
+Destapó dos fallos de la herramienta, arreglados en `2accd323` y en `cloud-runs.js`: el triage leía como matriz el `RESULTADO:` de `check-footprint.sh`; `claude -p` mataba a los 10 min el agente de calidad que el orquestador dejaba en segundo plano (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`), y `watch` detenía un sandbox que no había podido traer (ahora lo reintenta en la pasada siguiente).
+
+Huecos del generador:
+- **G93** (los cuatro, dotnet/go/nest/spring): la transición que aplica el reclamo de GUARDA del correo (`queued → sending`) seguía pidiendo método semántico; G68 solo miraba el reclamo de cola. `stateClaimsOf` incluye `guardClaim` y `attachClaimedTransitions` corre después de `classifyGuardClaims`. HECHO.
+- **G94** (los cuatro): la nota mandaba lanzar `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_KEY_IN_PROGRESS` y `CONCURRENT_MODIFICATION`, que produce el mecanismo. `producedErrors` gana las fuentes `idempotency-race`, `idempotency-reuse` y `concurrency`. HECHO.
+- **G95** (nest y spring, y sus skills de correo): la carrera perdida del reclamo de guarda «se traduce al error que el diseño declara», contra «termina sin error». `GUARD_RACE_LOST` en `race-notes.js`, la misma frase en los cuatro. HECHO.
+- **G96** (spring, rama documental): el relay del outbox guarda el documento entero (`save(row)`) tras el envío; un envío en vuelo largo (Kafka) deja pisar `attempts` o `published_at` escritos por otro. El agente lo reescribió con `updateFirst`/`findAndModify`. Pendiente, con sonda en `store-check` y sabotaje.
+- **G97** (go): la nota de identidad del listener dice «se resuelve 1:1» ignorando `resolvedBy`. Pendiente.
+- **G98** (go, probablemente dotnet): Reply-To fijo; el dominio dice que el mensaje lo lleva y el adaptador lo ignora. Pendiente.
+- **G99** (go): `klauspost/compress` fijado con documental aunque Kafka pide otra versión; tidy lo mueve y la huella lo cuenta. Pendiente.
+- **G100** (go o auditoría): `interface{}` en una línea no se puede ampliar sin «reformar». Pendiente.
+
+Decisiones pendientes del usuario:
+- **`templateId` en FL-TPL-001** (fixtures `notification-mailer{,-mongo}` y la sonda): el escenario dice «ninguno más» y la doctrina de G48 pone el id de la raíz en toda hija. Lo coherente es corregir el escenario y recarear; el `@JsonIgnore` del agente de spring es el parche equivocado.
+- Candidatos sin G: la nota `naturalKeyConflict` de keel-spring («repórtalo como designGap») cuando el diseño ya decidió; la interna sin `dispatches` cableada a mano (¿aviso para una interna huérfana?); las pruebas que esperan con `sleep` en vez de `fireTimer` para afirmar una ausencia; el envío parcial que cuenta como `sent`.
+
 **Para retomar:**
-1. Decidir los candidatos que quedan arriba.
-2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
+1. Arreglar G96-G100, uno a uno, con su red; después el control con una sonda CORTA (6-12 escenarios) del correo y el relay documental, no la fixture entera.
+2. Decidir los candidatos que quedan arriba.
+3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).

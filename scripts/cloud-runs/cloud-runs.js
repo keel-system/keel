@@ -421,7 +421,16 @@ async function watch(options) {
       printSandboxStatus(key, sandbox, info);
       const agentDone = info.startedAt && info.alive === 'no';
       if (info.error || agentDone) {
-        if (agentDone) await fetchResults(batchDir, batch, key).catch((err) => console.log(`[${key}] no se pudo traer: ${err.message}`));
+        // Si no se pudo traer, NO se detiene: se reintenta en la pasada siguiente. Detenido, `fetch` falla con «is
+        // stopping» o no responde, y la corrida se queda sin traer (spring de notification-mailer-mongo, 2026-12-09:
+        // la credencial de la nube tardó más de 10 s y watch la detuvo igual).
+        if (agentDone) {
+          const fetched = await fetchResults(batchDir, batch, key).then(() => true, (err) => {
+            console.log(`[${key}] no se pudo traer: ${err.message}; se reintenta en la próxima pasada`);
+            return false;
+          });
+          if (!fetched) continue;
+        }
         batch = readBatch(batchDir);
         const current = batch.sandboxes[key];
         const result = await sbxCloud(['stop', current.name], { quiet: true, allowFailure: true });
