@@ -51,6 +51,15 @@ const ROUNDING: Record<RoundingMode, DecimalJs.Rounding> = {
 const LITERAL = /^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$/;
 
 /**
+ * decimal.js redondea el resultado de cada operación a su precisión, 20 dígitos significativos por defecto: un total de
+ * 17 dígitos enteros con cuatro decimales se redondeaba por el camino y después otra vez a su escala (G122). BigDecimal
+ * suma y multiplica exacto, así que el valor se construye con un clon de precisión amplia: decimal.js opera con la del
+ * constructor de la instancia. Mil dígitos cubren cualquier producto de dos columnas (65 dígitos como mucho); la
+ * división sigue redondeando a la escala que se le pide.
+ */
+const Exact = DecimalJs.clone({ precision: 1000 });
+
+/**
  * Un decimal EXACTO con su escala, con la semántica de BigDecimal.
  *
  * Todo importe, tasa o cálculo con decimales del diseño es un \`Decimal\`, nunca un \`number\`: un
@@ -71,12 +80,12 @@ export class Decimal {
     if (!LITERAL.test(trimmed)) throw new RangeError(\`'\${text}' no es un decimal\`);
     const [mantissa, exponent = '0'] = trimmed.toLowerCase().split('e');
     const fraction = mantissa!.includes('.') ? mantissa!.split('.')[1]!.length : 0;
-    return new Decimal(new DecimalJs(trimmed), Math.max(0, fraction - Number(exponent)));
+    return new Decimal(new Exact(trimmed), Math.max(0, fraction - Number(exponent)));
   }
 
   static of(value: string | number | bigint | Decimal): Decimal {
     if (value instanceof Decimal) return value;
-    if (typeof value === 'bigint') return new Decimal(new DecimalJs(value.toString()), 0);
+    if (typeof value === 'bigint') return new Decimal(new Exact(value.toString()), 0);
     if (typeof value === 'number') {
       if (!Number.isFinite(value)) throw new RangeError(\`'\${value}' no es un decimal\`);
       return Decimal.parse(String(value));

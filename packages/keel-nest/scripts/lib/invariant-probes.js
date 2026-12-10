@@ -46,7 +46,9 @@ const shared = {
   // Redondea la mitad al par.
   'cp-half-even': [ENTITIES, "'HALF_UP'", "'HALF_EVEN'"],
   // No comprueba que el resultado quepa.
-  'cp-no-overflow': [ENTITIES, 'if (exceedsDecimal(', 'if (false && exceedsDecimal(']
+  'cp-no-overflow': [ENTITIES, 'if (exceedsDecimal(', 'if (false && exceedsDecimal('],
+  // El Decimal vuelve a la precisión por defecto de decimal.js, 20 dígitos, que redondea el intermedio (G122).
+  'cp-intermediate-precision': [/src[\\/]domain[\\/]support[\\/]decimal\.ts$/, 'DecimalJs.clone({ precision: 1000 })', 'DecimalJs.clone()']
 };
 
 export const INVARIANT_SABOTAGE_SPECS = Object.fromEntries([

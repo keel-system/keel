@@ -119,6 +119,9 @@ export const INVARIANT_VECTORS = Object.freeze([
   vector('CP-1', 'tres imágenes', { images: [image(1, null, null), image(2, null, null), image(3, null, null)] }, null, { imageCount: 3 }),
   vector('CP-2', 'una sola vez al final', { images: [image(1, '1.2345', 2), image(2, '0.0025', 2)] }, null, { printTotal: '2.47' }),
   vector('CP-2', 'la mitad se aleja del cero', { images: [image(1, '1.2325', 2)] }, null, { printTotal: '2.47' }),
+  // Diecisiete dígitos enteros, que caben en la columna: la suma exacta tiene 21 dígitos significativos y no puede
+  // redondearse por el camino (G122: con 20, ...000.0049 pasaba por ...000.005 y salía .01).
+  vector('CP-2', 'diecisiete dígitos enteros, sin redondeo intermedio', { images: [image(1, '99999999999999.0000', 1000), image(2, '0.0049', 1)] }, null, { printTotal: '99999999999999000.00' }),
   vector('CP-3', 'sumandos y factores ausentes', { images: [image(1, null, 3), image(2, '1.0000', null), image(3, '2.0000', 1)] }, null, { printTotal: '2.00' }),
   vector('CP-4', 'no cabe en la columna', { images: [image(1, '999999999999999.9999', 1000)] }, 'INVARIANT_VIOLATED'),
   vector('CP-5', 'tras quitar una imagen', { images: [image(1, '1.0000', 1)] }, null, { imageCount: 1, printTotal: '1.00' })

@@ -118,7 +118,8 @@ export function evaluateComputed(spec, children = [], { sabotage = null } = {}) 
     if (isAbsent(amount) || isAbsent(factor)) return { units: 0n, scale: 0 };
     const left = parseDecimal(amount);
     const right = parseDecimal(factor);
-    return { units: left.units * right.units, scale: left.scale + right.scale };
+    const line = { units: left.units * right.units, scale: left.scale + right.scale };
+    return sabotage === 'cp-intermediate-precision' ? roundSignificant(line, INTERMEDIATE_DIGITS) : line;
   });
   if (spec.base !== 'decimal') {
     // Un sumando entero sobre un entero: exacto, sin escala.
@@ -129,11 +130,28 @@ export function evaluateComputed(spec, children = [], { sabotage = null } = {}) 
   const rounding = sabotage === 'cp-half-even' ? 'HALF_EVEN' : 'HALF_UP';
   const scaled = sabotage === 'cp-round-each' ? lines.map((line) => roundDecimal(line, target, rounding)) : lines;
   const scale = Math.max(target, ...scaled.map((line) => line.scale));
-  const exact = { units: scaled.reduce((sum, line) => sum + widen(line, scale), 0n), scale };
+  const exact =
+    sabotage === 'cp-intermediate-precision'
+      ? scaled.reduce((sum, line) => {
+          const common = Math.max(sum.scale, line.scale);
+          return roundSignificant({ units: widen(sum, common) + widen(line, common), scale: common }, INTERMEDIATE_DIGITS);
+        }, { units: 0n, scale })
+      : { units: scaled.reduce((sum, line) => sum + widen(line, scale), 0n), scale };
   const total = roundDecimal(exact, target, rounding);
   const integerDigits = (total.units < 0n ? -total.units : total.units).toString().length - target;
   if (sabotage !== 'cp-no-overflow' && integerDigits > DECIMAL_PRECISION - target) return { error: INVARIANT_VIOLATED };
   return { value: formatDecimal(total) };
+}
+
+// La precisión por defecto de decimal.js (20 dígitos significativos): lo que hacía el Decimal de keel-nest con cada
+// producto y cada suma parcial antes de G122. Solo la usa el sabotaje `cp-intermediate-precision`.
+const INTERMEDIATE_DIGITS = 20;
+
+/** El decimal redondeado (HALF_UP) a `digits` dígitos significativos, sin bajar de escala 0. */
+function roundSignificant(value, digits) {
+  const length = (value.units < 0n ? -value.units : value.units).toString().length;
+  if (length <= digits) return value;
+  return roundDecimal(value, Math.max(0, value.scale - (length - digits)), 'HALF_UP');
 }
 
 function integerResult(base, total) {
@@ -175,5 +193,7 @@ export const COMPUTED_SABOTAGES = Object.freeze({
   'cp-round-each': { breaks: ['CP-2'], reference: true, what: 'redondea cada línea antes de sumar' },
   'cp-half-even': { breaks: ['CP-2'], reference: true, what: 'redondea la mitad al par' },
   'cp-no-overflow': { breaks: ['CP-4'], reference: true, what: 'no comprueba que el resultado quepa' },
+  // G122: el Decimal de keel-nest heredaba la precisión de decimal.js y redondeaba el intermedio antes del HALF_UP final.
+  'cp-intermediate-precision': { breaks: ['CP-2'], reference: true, what: 'cada producto y cada suma parcial se redondea a 20 dígitos significativos' },
   'cp-stale': { breaks: ['CP-5'], reference: false, what: 'el save persiste el valor que la entidad traía, sin recalcular' }
 });
