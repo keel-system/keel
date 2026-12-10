@@ -334,7 +334,7 @@ public sealed class MailDeliveryException(
 
     public string? Detail { get; } = detail ?? cause?.Message;
 
-    /// <summary>¿El correo salió para alguno? Es la pregunta que decide el desenlace del envío.</summary>
+    /// <summary>¿El correo salió para alguno? Qué desenlace es, con Accepted y Rejected, lo dicen las reglas de la operación.</summary>
     public bool Partial() => Accepted.Count > 0;
 }`;
 }

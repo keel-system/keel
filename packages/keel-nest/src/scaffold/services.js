@@ -15,7 +15,7 @@
 // idempotencia, el correo, los clientes salientes) llega con su incremento: el handler de hoy solo
 // inyecta lo que existe.
 
-import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
+import { fixedReplyToNote, PARTIAL_DELIVERY_CLAUSE } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
@@ -510,7 +510,7 @@ function handlerNotes(model, operation) {
             'y el ciclo siguiente manda un SEGUNDO correo a una persona real'
           : `${operation.idempotency ? 'la clave de idempotencia' : 'la transición declarada'} tiene que estar persistida y ` +
             'confirmada antes de llamar a this.mailSender.send(...), no solo aplicada en memoria') +
-        '. Un MailDeliveryException con partial() es un correo que SALIÓ para alguien: no lo trates como «no salió». ' +
+        `. Un MailDeliveryException con partial() ${PARTIAL_DELIVERY_CLAUSE}. ` +
         'El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-nest-mail'
     );
     const fixedReplyTo = fixedReplyToNote(model.mail);

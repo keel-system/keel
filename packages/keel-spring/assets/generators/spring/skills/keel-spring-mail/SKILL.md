@@ -60,8 +60,9 @@ adaptador: `mail.message-id-domain` (`MAIL_MESSAGE_ID_DOMAIN`) o, sin él, el de
 rechaza a un destinatario y acepta a otro, el correo sale para los aceptados y `send` lanza
 igualmente `MailDeliveryException`. Decide con lo que trae, sin desenvolver la causa ni escribir
 otro puerto: `partial()` (¿salió para alguno?), `accepted()`, `rejected()` (los 5xx de su
-`RCPT TO`) y `detail()` (la respuesta del relay). Tratarla siempre como «no salió» da por
-fallido un correo que ya llegó.
+`RCPT TO`) y `detail()` (la respuesta del relay). Qué desenlace es lo dicen las reglas de la
+operación (por ejemplo, el destinatario principal); sin regla, tratarla siempre como «no salió»
+da por fallido un correo que ya llegó.
 
 Tres decisiones que el diseño ya tomó y que tienes que respetar:
 

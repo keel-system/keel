@@ -41,7 +41,8 @@ if err != nil {
 err = h.mailSender.Send(ctx, message)
 var delivery *domain.MailDeliveryError
 if errors.As(err, &delivery) && delivery.Partial() {
-	// SALIÓ para alguien: no es «no salió»
+	// salió para PARTE de los destinatarios (delivery.Accepted, delivery.Rejected): qué desenlace es
+	// lo dicen las reglas de la operación; sin regla, no es «no salió»
 }
 ```
 

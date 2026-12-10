@@ -59,7 +59,7 @@ await this.mailSender.send(
   o, sin él, el del remitente. No toques el transporte para ponerlo.
 - **Un fallo puede ser PARCIAL.** Si el relay rechaza a un destinatario y acepta a otro, el correo sale para los
   aceptados y `send` lanza igualmente `MailDeliveryException`. Decide con lo que trae: `partial()` (¿salió para
-  alguno?), `accepted`, `rejected` y `detail`. Tratarla siempre como «no salió» da por fallido un correo que llegó.
+  alguno?), `accepted`, `rejected` y `detail`. Qué desenlace es lo dicen las reglas de la operación (por ejemplo, el destinatario principal); sin regla, tratarla siempre como «no salió» da por fallido un correo que llegó.
 - **La parte (`TemplatePart`) decide el escapado**: HTML escapa las variables, TEXT y SUBJECT no. No la metas en
   la clave ni deshagas el escapado a mano.
 - **La operación que DA DE ALTA una plantilla** la valida con `this.templateRenderer.compile(source)` por cada

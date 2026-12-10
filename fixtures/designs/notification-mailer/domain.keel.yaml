@@ -20,14 +20,16 @@ types:
   TemplateVariableDeclaration:
     description: Una variable que la plantilla declara aceptar, tal como la escribe quien la registra.
     fields:
-      name: { type: string, required: true, constraints: { maxLength: 64 } }
+      # Un identificador: lo que un marcador de la plantilla puede nombrar. Con un nombre vacío o con
+      # espacios ninguna plantilla la referencia, y si es requerida todo envío falla por ella.
+      name: { type: string, required: true, constraints: { maxLength: 64, pattern: "^[A-Za-z][A-Za-z0-9_]*$" } }
       required: { type: boolean, required: true }
       description: { type: string, constraints: { maxLength: 255 } }
 
   TemplateVariableValue:
     description: El valor de una variable de plantilla para un envío concreto.
     fields:
-      name: { type: string, required: true, constraints: { maxLength: 64 } }
+      name: { type: string, required: true, constraints: { maxLength: 64, pattern: "^[A-Za-z][A-Za-z0-9_]*$" } }
       # No en blanco: un valor vacío o solo de espacios es una petición malformada (400), no un
       # correo con el hueco vacío. El patrón es el notBlank que el DSL no tiene como cota.
       value: { type: string, required: true, constraints: { maxLength: 1000, pattern: "^[\\s\\S]*\\S[\\s\\S]*$" } }
@@ -107,7 +109,9 @@ entities:
       subject:
         type: string
         required: true
-        constraints: { maxLength: 200 }
+        # No en blanco, con el mismo patrón que el valor de una variable: un correo sin asunto es legal
+        # en SMTP y no lo quiere nadie.
+        constraints: { maxLength: 200, pattern: "^[\\s\\S]*\\S[\\s\\S]*$" }
         description: Asunto con sus llaves sin procesar, tal cual lo escribió quien lo registró.
       # Cota de contrato, no de almacén: un correo de más de 100 000 caracteres no lo muestra
       # bien ningún cliente, y sin ella cada generador elegiría la suya (o ninguna).
@@ -122,7 +126,7 @@ entities:
     description: Variable que la plantilla declara aceptar; es contrato y se consulta en cada envío para validar.
     fields:
       id: { type: uuid, id: true, generated: true }
-      name: { type: string, required: true, constraints: { maxLength: 64 } }
+      name: { type: string, required: true, constraints: { maxLength: 64, pattern: "^[A-Za-z][A-Za-z0-9_]*$" } }
       required: { type: boolean, required: true }
       description: { type: string, constraints: { maxLength: 255 } }
 

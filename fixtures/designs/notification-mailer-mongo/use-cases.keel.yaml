@@ -80,7 +80,7 @@ operations:
             credenciales tiene una sola Application.
         templateKey: { type: string, required: true, constraints: { maxLength: 64 } }
         locale: { type: Locale, required: true }
-        subject: { type: string, required: true, constraints: { maxLength: 200 } }
+        subject: { type: string, required: true, constraints: { maxLength: 200, pattern: "^[\\s\\S]*\\S[\\s\\S]*$" } }
         bodyHtml: { type: text, required: true, constraints: { maxLength: 100000 } }
         bodyText: { type: text, required: true, constraints: { maxLength: 100000 } }
         variables:
@@ -291,6 +291,15 @@ operations:
         único fallo de entrega que este servicio puede observar. Un rebote posterior —el relay
         acepta y el destino devuelve el correo horas después— llega por un canal que este diseño
         NO declara, así que queda explícitamente fuera de alcance.
+      - >-
+        Con direcciones en copia, decide el destinatario principal: si el relay acepta recipient, el
+        envío queda en sent aunque rechace alguna copia; si rechaza recipient, queda en failed aunque
+        alguna copia haya salido. Las copias son de cortesía y no cambian el desenlace.
+      - >-
+        Un fallo ANTES de entregar el correo al relay (leer la versión congelada, renderizar) no es un
+        desenlace de entrega: la operación falla y el envío se queda en sending, visible por
+        sendingSince como cualquier envío parado. No se marca failed, que dice que el relay lo rechazó
+        o no contestó, y no vuelve a queued: el reclamo ya está confirmado.
       - >-
         El cuerpo se renderiza con la versión CONGELADA en el envío aunque ya esté retirada: ninguna
         operación borra versiones, así que siempre está. Por eso no hay error de «plantilla no

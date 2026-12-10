@@ -253,7 +253,7 @@ public class MailDeliveryException extends RuntimeException {
         return rejected;
     }
 
-    /** ¿El correo salió para alguno? Es la pregunta que decide el desenlace del envío. */
+    /** ¿El correo salió para alguno? Qué desenlace es, con accepted() y rejected(), lo dicen las reglas de la operación. */
     public boolean partial() {
         return !accepted.isEmpty();
     }

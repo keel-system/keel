@@ -61,7 +61,7 @@ await mailSender.Send(
   o, sin él, el del remitente. No toques el transporte para ponerlo.
 - **Un fallo puede ser PARCIAL.** Si el relay rechaza a un destinatario y acepta a otro, el correo sale para los
   aceptados y `Send` lanza igualmente `MailDeliveryException`. Decide con lo que trae: `Partial()` (¿salió para
-  alguno?), `Accepted`, `Rejected` y `Detail`. Tratarla siempre como «no salió» da por fallido un correo que llegó.
+  alguno?), `Accepted`, `Rejected` y `Detail`. Qué desenlace es lo dicen las reglas de la operación (por ejemplo, el destinatario principal); sin regla, tratarla siempre como «no salió» da por fallido un correo que llegó.
 - **La parte (`TemplatePart`) decide el escapado**: `Html` escapa las variables, `Text` y `Subject` no. No la
   metas en la clave ni deshagas el escapado a mano.
 - **Las variables** son un `IReadOnlyDictionary<string, object?>` con las claves TAL CUAL las nombra la plantilla

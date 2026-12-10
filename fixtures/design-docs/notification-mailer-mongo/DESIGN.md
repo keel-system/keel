@@ -76,6 +76,12 @@ Campos generados: los `id` y `Notification.requestedAt`. `Notification.status` n
   también estén asignadas.
 - `NotificationSent` se emite solo al pasar a `sent`. Un relay que rechaza, no se alcanza o no
   contesta a tiempo deja el envío en `failed`, sin reintentar: no se sabe si el correo salió.
+- Con direcciones en copia decide el destinatario principal: aceptado, `sent` aunque rebote
+  alguna copia; rechazado, `failed` aunque alguna copia haya salido.
+- Un fallo antes de entregar el correo al relay (leer la versión, renderizar) deja el envío en
+  `sending`, visible por `sendingSince`: no es un rechazo del relay, y el reclamo ya está confirmado.
+- El nombre de una variable es un identificador (lo que un marcador puede nombrar), y el asunto
+  de una plantilla no va en blanco.
 
 ## 4. Qué hace
 

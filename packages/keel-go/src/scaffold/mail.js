@@ -16,7 +16,7 @@
 
 import { TEMPLATE_CACHE_KEY_IDENTITY } from '@keel-system/keel-core/gen/mail-message';
 import { fixedReplyToFieldClause } from '@keel-system/keel-core/gen/mail-message';
-import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
+import { fixedReplyToNote, PARTIAL_DELIVERY_CLAUSE } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { observedMailFile } from './telemetry.js';
 import { MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS, MAIL_HEADER_NAME_CLASS, HTML_ESCAPES, COMPILED_TEMPLATES_LIMIT, MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
@@ -370,7 +370,7 @@ func (e *MailDeliveryError) Error() string {
 // Unwrap es el fallo del transporte.
 func (e *MailDeliveryError) Unwrap() error { return e.Cause }
 
-// Partial dice si el correo salió para alguno: es la pregunta que decide el desenlace del envío.
+// Partial dice si el correo salió para alguno; qué desenlace es, con Accepted y Rejected, lo dicen las reglas de la operación.
 func (e *MailDeliveryError) Partial() bool { return len(e.Accepted) > 0 }
 
 // MailSender es la salida de correo del servicio: lo invocan los handlers de ${mail.sentBy.join(', ')} (mail.sentBy) y lo
@@ -1084,7 +1084,7 @@ export function mailNote(model, operation) {
     (guard
       ? `empieza por h.${guard.entity[0].toLowerCase()}${guard.entity.slice(1)}Repository.${guardMethod(guard)}(ctx, id), que pasa el agregado a ${guard.to} en su PROPIA transacción y devuelve found=false si otra ejecución llegó antes (${GUARD_RACE_LOST}). Hacer esa transición solo en memoria la deja sin existir para nadie hasta el commit final, que llega DESPUÉS del envío: si el proceso cae en medio, el agregado vuelve a ${guard.from.join(' o ')} y el ciclo siguiente manda un SEGUNDO correo a una persona real`
       : 'la transición declarada tiene que estar persistida y confirmada antes de llamar a Send, no solo aplicada en memoria') +
-    '. Un *domain.MailDeliveryError con Partial() es un correo que SALIÓ para alguien: no lo trates como «no salió». ' +
+    `. Un *domain.MailDeliveryError con Partial() ${PARTIAL_DELIVERY_CLAUSE}. ` +
     'El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-go-mail' +
     // G105 (control de mailer-guard-mongo, 2026-12-10): la nota del Reply-To es otra frase; sin el punto se leía pegada a la skill.
     (fixedReplyToNote(model.mail) ? `. ${fixedReplyToNote(model.mail)}` : '')

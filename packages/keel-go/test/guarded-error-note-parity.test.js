@@ -356,3 +356,19 @@ test('docs/openapi.yaml: el value object compuesto lleva sus cotas (G104)', () =
     });
   }
 }
+
+// G110 (control de mailer-guard-mongo limpia, 2026-12-10): la nota del envío parcial decidía el desenlace («SALIÓ para
+// alguien: no lo trates como no salió») y tres agentes lo dieron por enviado y uno por fallido. El desenlace es de las
+// reglas de la operación; la nota, la misma en los cuatro, solo dice dónde está el dato.
+{
+  const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  for (const [generator, plan] of Object.entries(GENERATORS)) {
+    test(`${generator}: el envío parcial remite a las reglas de la operación (G110)`, async () => {
+      const { PARTIAL_DELIVERY_CLAUSE } = await import('@keel-system/keel-core/gen/mail-message');
+      const files = plan({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
+      const handler = flat(String(files.find((file) => /send.?accepted.?notification.?command.?handler/i.test(file.path)).content));
+      assert.ok(handler.includes(PARTIAL_DELIVERY_CLAUSE), 'falta la cláusula neutral del envío parcial');
+      assert.doesNotMatch(handler, /SALIÓ para alguien/, 'sigue decidiendo el desenlace');
+    });
+  }
+}

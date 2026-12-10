@@ -212,7 +212,7 @@ export class MailDeliveryException extends Error {
     this.detail = detail;
   }
 
-  /** ¿El correo salió para alguno? Es la pregunta que decide el desenlace del envío. */
+  /** ¿El correo salió para alguno? Qué desenlace es, con accepted y rejected, lo dicen las reglas de la operación. */
   partial(): boolean {
     return this.accepted.size > 0;
   }

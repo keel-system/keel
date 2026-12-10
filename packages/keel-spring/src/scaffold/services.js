@@ -7,7 +7,7 @@
 
 import { DEFAULT_IDEMPOTENCY_TTL_SECONDS } from '@keel-system/keel-core/gen/request-idempotency';
 import { constraintErrors } from '@keel-system/keel-core/gen/constraint-errors';
-import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
+import { fixedReplyToNote, PARTIAL_DELIVERY_CLAUSE } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
@@ -638,6 +638,7 @@ function renderHandler(model, service, operation) {
             `el save final con la entidad vieja del contexto sería un conflicto con el correo ya enviado`
           : `${operation.idempotency ? 'la clave de idempotencia' : 'la transición declarada'} tiene que estar ` +
             `persistida y confirmada antes de llamar a mailSender.send(...), no solo aplicada en memoria`) +
+        `. Una MailDeliveryException con partial() ${PARTIAL_DELIVERY_CLAUSE}` +
         `. El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-spring-mail`
     );
     const fixedReplyTo = fixedReplyToNote(model.mail);

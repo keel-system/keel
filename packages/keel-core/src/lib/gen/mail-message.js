@@ -89,3 +89,15 @@ export function fixedReplyToFieldClause(mail) {
  */
 export const TEMPLATE_CACHE_KEY_IDENTITY =
   'la VERSIÓN de la plantilla: su id, o su clave natural ENTERA, con el inquilino o la aplicación si los lleva (dos pueden tener la misma clave y versión con contenidos distintos)';
+
+/**
+ * Lo que la nota del handler dice de un envío PARCIAL (el relay acepta a unos destinatarios y rechaza a otros), la misma
+ * cola en los cuatro tras el nombre del error de su lenguaje (G110, control de mailer-guard-mongo limpia, 2026-12-10).
+ * Antes decía «es un correo que SALIÓ para alguien: no lo trates como no salió», que es un desenlace que el generador no
+ * puede decidir: tres agentes lo dieron por enviado y uno por fallido, y el diseño acabó decidiéndolo por el destinatario
+ * principal. El desenlace es de las reglas de la operación; la nota solo dice dónde está el dato.
+ */
+export const PARTIAL_DELIVERY_CLAUSE =
+  'es un correo que salió para PARTE de los destinatarios (el error dice cuáles aceptó el relay y cuáles rechazó): qué ' +
+  'desenlace es lo dicen las reglas de la operación —por ejemplo, el destinatario principal—, y solo si no dicen nada, ' +
+  'no lo trates como «no salió»';
