@@ -520,9 +520,11 @@ test('la espera de correo cubre la cadencia del barrido que hay en medio', () =>
   // 60 s de cadencia + 15 de margen. El valor importa menos que de dónde sale.
   assert.ok(harness.includes('private static final int MAIL_AWAIT_SECONDS = 75;'), harness.slice(0, 0) || 'no deriva del cron');
   assert.ok(harness.includes('Instant.now().plusSeconds(MAIL_AWAIT_SECONDS)'));
-  // Y el margen del Then negativo es el MISMO: con uno menor, «no ha llegado» y
-  // «todavía no ha llegado» son indistinguibles y el escenario sale verde siempre.
-  assert.ok(harness.includes('sleepQuietly(MAIL_AWAIT_SECONDS * 1000L)'));
+  // El Then negativo: con uno menor que la cadencia, «no ha llegado» y «todavía no ha llegado»
+  // serían indistinguibles. Con cronómetro, ADELANTA el barrido antes de mirar y le basta la
+  // ventana corta (keel-core/gen/mail-absence.js); lo que no puede es acortarla sin adelantarlo.
+  assert.ok(harness.includes('fireTimer("schedule:queueAcceptedNotifications");'), 'el Then negativo no adelanta el barrido');
+  assert.ok(harness.includes('sleepQuietly(15 * 1000L / 2)'));
   // Sin literales sueltos: el valor repetido era lo que hacía imposible derivarlo.
   assert.ok(!harness.includes('plusSeconds(15)'));
 });
