@@ -170,6 +170,39 @@ if [ -f "$SCENARIOS" ]; then
 fi`;
 
 /**
+ * El recuento de la matriz, en bash: `ok`, `ko` y `sk`. Va después de `SCENARIO_DOCUMENT_SCORING`.
+ *
+ * Con documento se cuenta POR ESCENARIO DECLARADO, no por prueba (G117, control de policy-drafts del 2026-12-10: un
+ * `it.each` de casos de rechazo con el id `FL-DRF-001-V` sumaba una fila por caso, y la matriz dio 29 sobre un documento
+ * de 12). Cada fila es del id declarado MÁS LARGO que la contiene —`FL-DRF-002-B` es suyo y no de `FL-DRF-002`, que el
+ * documento también declara—, y un escenario sale en FALLO si alguna de sus filas falla, en OK si ninguna falla y alguna
+ * pasa, y OMITIDO si todas se omitieron. Una prolongación que falla sigue tumbando su escenario; lo que deja de hacer es
+ * sumar. Sin documento se cuentan las filas, como antes.
+ */
+export const SCENARIO_COUNTS = `if [ -f "$SCENARIOS" ]; then
+  scored="$(printf '%s\\n' "$matrix" | awk -F '\\t' -v ids="$(printf '%s ' $declared)" '
+    BEGIN { n = split(ids, list, " ") }
+    NF >= 2 {
+      best = ""
+      for (i = 1; i <= n; i++) {
+        d = list[i]
+        if (d == "") continue
+        if (($2 == d || index($2, d "-") == 1) && length(d) > length(best)) best = d
+      }
+      if (best == "") next
+      if ($1 == "FALLO") state[best] = "FALLO"
+      else if ($1 == "OK") { if (state[best] != "FALLO") state[best] = "OK" }
+      else if (!(best in state)) state[best] = "OMITIDO"
+    }
+    END { for (id in state) print state[id] "\\t" id }')"
+else
+  scored="$matrix"
+fi
+ok=$(printf '%s\\n' "$scored" | grep -c '^OK')
+ko=$(printf '%s\\n' "$scored" | grep -c '^FALLO')
+sk=$(printf '%s\\n' "$scored" | grep -c '^OMITIDO')`;
+
+/**
  * Las filas ajenas al documento, para imprimir debajo de la matriz. Va después de
  * `SCENARIO_DOCUMENT_SCORING`.
  */

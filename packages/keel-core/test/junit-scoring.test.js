@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpDir } from './helpers/tmp.js';
-import { JUNIT_MATRIX_AWK, JUNIT_NON_SCENARIO_AWK, SCENARIO_DOCUMENT_SCORING, FOREIGN_ROWS_PRINT } from '../src/lib/gen/junit-scoring.js';
+import { JUNIT_MATRIX_AWK, JUNIT_NON_SCENARIO_AWK, SCENARIO_COUNTS, SCENARIO_DOCUMENT_SCORING, FOREIGN_ROWS_PRINT } from '../src/lib/gen/junit-scoring.js';
 
 const CASES = [
   { id: 'FL-PRD-001-A', title: 'FL-PRD-001-A: crea el producto', outcome: 'ok' },
@@ -212,6 +212,8 @@ echo "FAILURES<<"; printf '%s\\n' "$foreign_failures"; echo ">>"
 echo "PRINT<<"
 ${FOREIGN_ROWS_PRINT}
 echo ">>"
+${SCENARIO_COUNTS}
+echo "COUNTS:$ok $ko $sk"
 `
   );
   const result = spawnSync('bash', [runner], { encoding: 'utf8' });
@@ -223,7 +225,8 @@ echo ">>"
     uncovered: out.match(/^UNCOVERED:(.*)$/m)[1].trim().split(/\s+/).filter(Boolean),
     foreign: out.match(/^FOREIGN:(.*)$/m)[1].trim().split(/\s+/).filter(Boolean),
     failures: block('FAILURES').join('\n'),
-    print: block('PRINT').join('\n')
+    print: block('PRINT').join('\n'),
+    counts: out.match(/^COUNTS:(\d+) (\d+) (\d+)$/m).slice(1).map(Number)
   };
 }
 
@@ -283,4 +286,51 @@ test('con todo dentro del documento la matriz queda intacta', () => {
   assert.deepEqual(scored.matrix, rows.map((row) => row.join('\t')));
   assert.deepEqual(scored.foreign, []);
   assert.deepEqual(scored.uncovered, []);
+});
+
+// G117 (control de policy-drafts, 2026-12-10): la matriz cuenta ESCENARIOS DECLARADOS, no pruebas. Un it.each de casos de
+// rechazo con el id FL-DRF-001-V sumaba una fila por caso, y el resultado dio 29 sobre un documento de 12.
+test('G117: se cuenta por escenario declarado; las prolongaciones no suman', () => {
+  const scored = runScoring(DOCUMENT, [
+    ['OK', 'FL-PRD-001', 'ProductFlowIT'],
+    ['OK', 'FL-PRD-001-V', 'ProductFlowIT'],
+    ['OK', 'FL-PRD-001-V', 'ProductFlowIT'],
+    ['OK', 'FL-PRD-001-V', 'ProductFlowIT'],
+    ['OK', 'FL-PRD-002', 'ProductFlowIT'],
+    ['OK', 'FL-REC-002', 'SweepFlowIT'],
+    ['OK', 'FL-REC-002-B', 'SweepFlowIT']
+  ]);
+  assert.deepEqual(scored.counts, [4, 0, 0]);
+});
+
+test('G117: una prolongación en rojo tumba su escenario, y solo el suyo (el id declarado más largo)', () => {
+  const scored = runScoring(DOCUMENT, [
+    ['OK', 'FL-PRD-001', 'ProductFlowIT'],
+    ['FALLO', 'FL-PRD-001-V', 'ProductFlowIT'],
+    ['OK', 'FL-PRD-002', 'ProductFlowIT'],
+    ['OK', 'FL-REC-002', 'SweepFlowIT'],
+    // FL-REC-002-B es suyo, no de FL-REC-002: su rojo no tumba al barrido.
+    ['FALLO', 'FL-REC-002-B', 'SweepFlowIT']
+  ]);
+  assert.deepEqual(scored.counts, [2, 2, 0]);
+});
+
+test('G117: un escenario con todas sus pruebas omitidas cuenta como omitido, y con una que pasa, como OK', () => {
+  const scored = runScoring(DOCUMENT, [
+    ['OMITIDO', 'FL-PRD-001', 'ProductFlowIT'],
+    ['OMITIDO', 'FL-PRD-002', 'ProductFlowIT'],
+    ['OK', 'FL-PRD-002-A', 'ProductFlowIT'],
+    ['OK', 'FL-REC-002', 'SweepFlowIT'],
+    ['OK', 'FL-REC-002-B', 'SweepFlowIT']
+  ]);
+  assert.deepEqual(scored.counts, [3, 0, 1]);
+});
+
+test('G117: sin documento se cuentan las filas, como antes', () => {
+  const scored = runScoring(null, [
+    ['OK', 'FL-PRD-001', 'ProductFlowIT'],
+    ['OK', 'FL-PRD-001-V', 'ProductFlowIT'],
+    ['FALLO', 'FL-XYZ-999', 'OtherFlowIT']
+  ]);
+  assert.deepEqual(scored.counts, [2, 1, 0]);
 });

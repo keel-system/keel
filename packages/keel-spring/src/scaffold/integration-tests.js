@@ -74,7 +74,7 @@ import {
 // copia — se vio rompiendo esto a propósito y viendo el check seguir en verde.
 import { stallSql, missingClockCountSql, rescueShape } from '../lib/claim-probes.js';
 import { declaresIdempotency } from './http-idempotency.js';
-import { JUNIT_MATRIX_AWK, JUNIT_NON_SCENARIO_AWK, SCENARIO_DOCUMENT_SCORING, FOREIGN_ROWS_PRINT, specsSealCheck } from '@keel-system/keel-core/gen/junit-scoring';
+import { JUNIT_MATRIX_AWK, JUNIT_NON_SCENARIO_AWK, SCENARIO_COUNTS, SCENARIO_DOCUMENT_SCORING, FOREIGN_ROWS_PRINT, specsSealCheck } from '@keel-system/keel-core/gen/junit-scoring';
 import { KAFKA_LOCAL_PRODUCER_TIMEOUTS } from './config.js';
 // Fuente única de los comandos de broker: lo que se emite aquí es lo mismo que
 // `scripts/broker-check.js` ejecuta contra los brokers reales.
@@ -579,9 +579,8 @@ for id in $uncovered; do
 done
 ${FOREIGN_ROWS_PRINT}
 
-ok=$(printf '%s\\n' "$matrix" | grep -c '^OK')
-ko=$(printf '%s\\n' "$matrix" | grep -c '^FALLO')
-sk=$(printf '%s\\n' "$matrix" | grep -c '^OMITIDO')
+# Por escenario declarado, no por prueba (G117): keel-core/gen/junit-scoring.
+${SCENARIO_COUNTS}
 nc=0
 for id in $uncovered; do nc=$((nc + 1)); done
 

@@ -156,7 +156,8 @@ function scoreProject(xml, { scenarios, init = null }) {
 
 test('score-scenarios.sh --score puntúa el XML de xUnit: OK, FALLO, OMITIDO, NO_EJERC y lo que no es escenario', async () => {
   const { status, output } = await scoreProject(XML, {
-    scenarios: ['FL-PRD-001', 'FL-PRD-002', 'FL-PRD-003'],
+    // A y B declarados por separado: se puntúa por escenario declarado (G117), y uno en rojo tumba al suyo.
+    scenarios: ['FL-PRD-001-A', 'FL-PRD-001-B', 'FL-PRD-002', 'FL-PRD-003'],
     init: { flow: 'ProductUpdateFlow', message: 'Given roto' }
   });
   assert.equal(status, 1, output);
