@@ -50,9 +50,12 @@ export const HANDLEBARS_VERSION = '4.4.0';
 export const JACKSON_NULLABLE_VERSION = '0.2.13';
 // Mongo embebido del perfil `test` del modelo documental (el análogo de H2). El
 // artefacto y la versión del servidor que descarga van juntos: son las dos mitades
-// de la misma decisión.
+// de la misma decisión. 4.33.0 es la última del adaptador de Spring Boot 4 (spring4x); la regla de qué binario baja
+// para cada Debian es del packageresolver (la misma en la 5.0.0 del núcleo), y depende de la VERSIÓN del servidor:
+// con 7.0.4 un Debian 13 caía al binario de Debian 11, que enlaza OpenSSL 1.1 y no arranca (medido en el sandbox de
+// las corridas, 2026-12-10). 7.0.34, la última de la rama de la imagen `mongo:7` de infra/, tiene binario de Debian 12.
 export const FLAPDOODLE_SPRING_VERSION = '4.33.0';
-export const EMBEDDED_MONGO_VERSION = '7.0.4';
+export const EMBEDDED_MONGO_VERSION = '7.0.34';
 // Telemetría (solo con `telemetry: otel` en keel-stack.json). El resto de piezas —el puente
 // de Micrometer Tracing, el SDK y los exportadores OTLP— las gobierna el BOM de Boot; estas dos
 // no. El appender de logback va ALINEADO con el SDK que trae Boot (2.28.0-alpha depende de
