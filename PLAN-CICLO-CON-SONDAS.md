@@ -686,6 +686,16 @@ Huecos nuevos del generador:
      - **Fallo antes de entregar al relay**: la operación falla y el envío se queda en `sending`, visible por `sendingSince`; ni `failed` ni vuelta a `queued`. La vuelta a `queued` queda como mejora futura con su propia sonda, porque toca la forma de la guarda.
      - **La puerta**: la clase 17 de `gap-analysis.md` pregunta ahora por el envío parcial y por el fallo antes de enviar.
    - **Duración, ARREGLO HECHO (`3b3fdc79`), falta medirlo**: 45-61 min de pared por 11-29 de agente. La suite tarda 620-1000 s por pasada, casi todo en esperas. Hay dos causas. (1) Los agentes de pruebas de los cuatro esperaban al cron del barrido, que corre cada minuto, en vez de adelantarlo (nest con un `sleep(75_000)`). (2) Aun con `fireTimer`, el sondeador del cronómetro dormía hasta 30 s en `local`. Ahora `timer.max-sleep-ms` vale 1 s en `local` (keel-core; nest y go escribían el default en todos los perfiles), y las convenciones de pruebas de los cuatro mandan adelantar el barrido con `fireTimer("schedule:<operación>")`. No cubre FL-CLU-001 (réplicas) ni las ventanas de `holdsFor`. Se mide en el próximo control comparando los tiempos por escenario con el lote `mailer-guard-mongo-20261210-0619`.
-6. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
+6. **Control final** (lote `mailer-guard-mongo-20261210-0843`, generadores en `53b736d5`): **4×15/15 OK**, `audit` sin nada sin declarar. Registro en `docs/corridas/2026-12-10-mailer-guard-mongo-<tech>-<variante>-control-4.md`. Se sostienen:
+   - G107-G110 (spring aún comprueba también las credenciales, sin daño);
+   - las tres decisiones de diseño, que los cuatro aplican igual;
+   - `contextLoads` de spring en verde, con el agente de calidad en OK;
+   - dotnet sin avisos.
+   Las esperas: de pared, de 43-61 min a 12-43; la suite, de 624-2150 s por pasada a 184-740. Un hueco nuevo del generador en cuatro corridas:
+   - **G111** (keel-go, en una nota y en su skill de correo): manda renderizar el asunto, que el diseño congela al aceptar. El agente lo rodeó tras un rojo de FL-NTF-001, sin declararlo.
+   Para arbitrar:
+   - **Esperas que quedan:** `assertNoMailTo` duerme fijo 75 s (el cron más 15) en nest y go. FL-CLU-001 dice «durante 3 minutos» y «corre en todas las réplicas» (es una por tick). nest no usó `fireTimer`: los agentes de pruebas de los cuatro no lo nombran, solo la convención.
+   - **Candidatos:** que la nota de una precondición cubierta por `transitionTo` lo diga (spring declaró un designGap falso); y la aplicación dada de baja por la vía de evento, que acaba en la cola de descarte (repetido en dotnet y go, inalcanzable hoy).
+7. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
