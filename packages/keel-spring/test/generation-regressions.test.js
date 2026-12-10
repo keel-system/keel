@@ -1342,7 +1342,7 @@ test('idempotencia de comando: el stub manda reclamar ANTES de ejecutar el negoc
   assert.ok(handler.includes('SOLO DESPUÉS ejecuta el negocio'), handler);
   // Y el porqué, no solo la instrucción: sin él, «reclamar primero» es una preferencia
   // de estilo que el siguiente refactor deshace.
-  assert.ok(handler.includes('EXIGE el orden de arriba'), handler);
+  assert.ok(handler.includes('Por eso se reclama PRIMERO'), handler);
   // La instrucción vieja no puede sobrevivir en ninguna parte de la nota.
   assert.ok(!handler.includes('ejecuta y llama a save'), handler);
 });

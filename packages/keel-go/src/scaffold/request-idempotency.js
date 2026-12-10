@@ -21,6 +21,7 @@
 // cuando un escenario exige el mecanismo, y el suyo sale con otra tabla y otro algoritmo. La purga de las claves
 // caducadas llegó con el reloj (10b) y el gate check-idempotency.sh con el 10d (idempotency-check.js).
 
+import { IDEMPOTENCY_CLAIM_FIRST_REASON } from '@keel-system/keel-core/gen/race-notes';
 import { missingKeyNote } from '@keel-system/keel-core/gen/idempotency-key';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { idempotencyOutcomeCodes, idempotencyOutcomeCode } from '@keel-system/keel-core/gen';
@@ -413,8 +414,7 @@ export function idempotencyNotes(model, operation) {
       `devuelve domain.IdempotencyReuse(scope, clave) (${reuse}). Si no la hay, RECLAMA PRIMERO: decide el id del recurso ` +
       `(uuid.NewV7()), h.idempotencyStore.Save(ctx, scope, clave, firma, &id, cmd.IdempotencyTTLSeconds()) —la ventana la da el comando: no la escribas— y SOLO DESPUÉS ejecuta el negocio con ese id.`,
     'La CARRERA (dos peticiones con la misma clave a la vez) no la ve Find: la arbitra la clave primaria del registro, y el ' +
-      `adaptador devuelve domain.IdempotencyConflict (${race}). NO la captures. Y por eso el orden de arriba: con Save ` +
-      'al final, la perdedora choca antes contra la primera restricción de negocio y sale su code, no el de la clave en curso.'
+      `adaptador devuelve domain.IdempotencyConflict (${race}). NO la captures. ${IDEMPOTENCY_CLAIM_FIRST_REASON}`
   ];
 }
 

@@ -341,3 +341,18 @@ test('docs/openapi.yaml: el value object compuesto lleva sus cotas (G104)', () =
     });
   }
 }
+
+// G109 (control de mailer-guard-mongo limpia, 2026-12-10): la nota de la idempotencia por cabecera mandaba reclamar la
+// clave PRIMERO y la frase siguiente decía «con Save al final…», el orden antiguo. Ahora es una frase de keel-core.
+{
+  const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  for (const [generator, plan] of Object.entries(GENERATORS)) {
+    test(`${generator}: la idempotencia por cabecera da UNA razón para reclamar primero (G109)`, async () => {
+      const { IDEMPOTENCY_CLAIM_FIRST_REASON } = await import('@keel-system/keel-core/gen/race-notes');
+      const files = plan({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
+      const handler = flat(String(files.find((file) => /request.?notification.?command.?handler/i.test(file.path)).content));
+      assert.ok(handler.includes(IDEMPOTENCY_CLAIM_FIRST_REASON), 'falta la razón neutral');
+      assert.doesNotMatch(handler, /con save al final/i, 'sigue la frase del orden antiguo');
+    });
+  }
+}

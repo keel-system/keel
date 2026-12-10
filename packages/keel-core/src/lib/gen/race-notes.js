@@ -94,3 +94,14 @@ export const CLAIMED_CONFLICT_MARKERS = ['no es un fallo del handler', 'el mensa
  * frase en los cuatro.
  */
 export const GUARD_RACE_LOST = 'la carrera perdida: NO envíes, y termina como digan las reglas, sin efecto o con el error que el diseño declare';
+
+/**
+ * Por qué la idempotencia de petición RECLAMA la clave antes del negocio, la misma frase en los cuatro (G109, control
+ * de mailer-guard-mongo limpia, 2026-12-10). La de antes decía «Y por eso el orden de arriba: con Save al final, la
+ * perdedora choca antes…», justo después de mandar reclamar primero: leída sola, «con Save al final» es el orden
+ * antiguo, y un agente que la siguiera guardaría la clave al final.
+ */
+export const IDEMPOTENCY_CLAIM_FIRST_REASON =
+  'Por eso se reclama PRIMERO: si la clave se guardara al final del handler, la perdedora de la carrera chocaría antes ' +
+  'contra la primera restricción de negocio (la unicidad de algún campo) y saldría su code, no el de la clave en curso; ' +
+  'se seguiría ejecutando una sola vez, pero el contrato de errores no.';

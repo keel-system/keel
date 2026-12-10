@@ -11,7 +11,7 @@ import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
-import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
+import { IDEMPOTENCY_CLAIM_FIRST_REASON, sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
 import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
 import { unsupportedContentTypeRaise } from './storage.js';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
@@ -840,7 +840,7 @@ function renderHandler(model, service, operation) {
       // y el cliente recibe ESE código en vez del de la clave en curso. El servidor sigue
       // ejecutando una sola vez, así que parece correcto; lo que rompe es el contrato de
       // errores, y solo lo delata un escenario de concurrencia que afirme el code exacto.
-      `Y eso EXIGE el orden de arriba: con save al final, la perdedora de la carrera choca antes contra la primera restricción de negocio (la unicidad de algún campo) y sale su code, no el de la clave en curso — la garantía sigue en pie y el contrato de errores no. ` +
+      `${IDEMPOTENCY_CLAIM_FIRST_REASON} ` +
       `Qué NO cubre: la reentrega del mismo mensaje por el broker — esa la para el IdempotencyGuard del listener (tabla processed_event), que es otro mecanismo y no se toca desde aquí`;
     // De dónde sale la clave cambia el ESQUELETO del handler, no un detalle: con
     // payload-hash no hay cabecera que pueda faltar, así que la rama "sin clave,

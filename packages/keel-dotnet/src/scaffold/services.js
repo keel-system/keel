@@ -17,7 +17,7 @@ import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
-import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
+import { IDEMPOTENCY_CLAIM_FIRST_REASON, sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
 import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
 import { unsupportedContentTypeRaise } from './storage.js';
 import { adjustsInputScale } from '@keel-system/keel-core/gen/constraints';
@@ -954,8 +954,7 @@ function idempotencyNotes(model, operation) {
       `(Guid.CreateVersion7()), await idempotencyStore.Save(scope, clave, firma, id.ToString(), command.IdempotencyTtlSeconds(), cancellationToken) y SOLO ` +
       'DESPUÉS ejecuta el negocio con ese id.',
     'La CARRERA (dos peticiones con la misma clave a la vez) no la ve Find: la arbitra la clave primaria del registro, y el ' +
-      `adaptador la traduce a IdempotencyConflictException (${race}). NO la captures. Y por eso el orden de arriba: con Save ` +
-      'al final, la perdedora choca antes contra la primera restricción de negocio y sale su code, no el de la clave en curso.'
+      `adaptador la traduce a IdempotencyConflictException (${race}). NO la captures. ${IDEMPOTENCY_CLAIM_FIRST_REASON}`
   ];
 }
 
