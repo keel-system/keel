@@ -117,6 +117,11 @@ function both(entry) {
 SABOTAGES['order-collation'] = {
   relational: ['ProductJpa.java', /(name = "name", nullable = false, )columnDefinition = "varchar\((\d+)\) collate [^"]+"/, '$1length = $2']
 };
+// La collation de la columna que compara un filtro exacto (G119): `notes` vuelve a la de por defecto del motor. Solo se
+// ve en MySQL, que con utf8mb4_0900_ai_ci da por igual «roble» y «Roble».
+SABOTAGES['filter-collation'] = {
+  relational: ['ProductJpa.java', /(name = "notes", )columnDefinition = "text collate [^"]+"/, '$1columnDefinition = "text"']
+};
 
 /** Los casos que un sabotaje de 2.32 tiene que tumbar, y solo esos (keel-core); los de 2.22 no lo declaran. */
 const EXACT_BREAKS = {
@@ -124,7 +129,7 @@ const EXACT_BREAKS = {
   'child-page-order': { breaks: ['CL-2'] },
   ...FINDER_SABOTAGES,
   ...SO_SABOTAGES,
-  ...(database === 'mysql' ? { 'order-collation': { breaks: ['FS-3', 'FS-9', 'FS-11'] } } : {})
+  ...(database === 'mysql' ? { 'order-collation': { breaks: ['FS-3', 'FS-9', 'FS-11'] } } : { 'filter-collation': { breaks: [] } })
 };
 
 function run(command, commandArgs, options = {}) {

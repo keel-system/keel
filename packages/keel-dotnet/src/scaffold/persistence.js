@@ -55,7 +55,7 @@ import { usesUnmapped } from './repositories.js';
 import { KEEL_TIMER_ROW, timerSchemaNames, usesTimer } from './timer.js';
 import { historyRows, historySchemaNames } from './history.js';
 import { batchJobRows, batchJobSchemaNames } from './batch-jobs.js';
-import { orderedTextColumns } from '@keel-system/keel-core/gen/pagination';
+import { binaryTextColumns } from '@keel-system/keel-core/gen/pagination';
 import { binaryCollationFor } from '@keel-system/keel-core/gen/infra-catalog';
 import { MYSQL_GUID_FORMAT, placeholderConnection, relationalEngine, useProvider, usesMySql } from './relational-engine.js';
 import { usesRelational, usesDocument, usesPersistence } from '@keel-system/keel-core/gen/features';
@@ -86,7 +86,7 @@ export function persistenceNamespace(model) {
 export function orderCollations(model, entity) {
   const collation = binaryCollationFor(relationalEngine(model))?.replace(/^"(.*)"$/, '$1');
   if (!collation) return new Map();
-  return new Map(orderedTextColumns(model, entity.name).map((column) => [column.property, collation]));
+  return new Map(binaryTextColumns(model, entity.name).map((column) => [column.property, collation]));
 }
 
 export function persistedEntities(model) {

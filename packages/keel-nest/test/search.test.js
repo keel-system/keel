@@ -111,12 +111,15 @@ test('las columnas de texto ordenables llevan la collation binaria del motor (U7
   const pg = fileOf(plan('catalog-search').files, 'product-orm.ts');
   assert.match(pg, /name: 'name', type: 'varchar', length: 120, collation: 'C', nullable: false/);
   assert.match(pg, /name: 'sku', type: 'varchar', length: 8, collation: 'C', nullable: false/);
-  // notes no se ordena: sin collation.
-  assert.match(pg, /name: 'notes', type: 'text', nullable: true/);
+  // notes no se ordena, pero la compara el filtro exacto de notNotes (G119): también la binaria.
+  assert.match(pg, /name: 'notes', type: 'text', collation: 'C', nullable: true/);
   const mysql = fileOf(plan('catalog-search', 'mysql').files, 'product-orm.ts');
   assert.match(mysql, /name: 'name', type: 'varchar', length: 120, collation: 'utf8mb4_bin', nullable: false/);
   // sku ya la tenía por única (la misma utf8mb4_bin): una sola.
   assert.match(mysql, /name: 'sku', type: 'varchar', length: 8, collation: 'utf8mb4_bin', nullable: false/);
+  // G119: la columna del filtro exacto y la sombra que compara la búsqueda, sin plegar mayúsculas ni acentos en MySQL.
+  assert.match(mysql, /name: 'notes', type: 'text', collation: 'utf8mb4_bin', nullable: true/);
+  assert.match(mysql, /name: 'notes_normalized', type: 'varchar', length: 255, collation: 'utf8mb4_bin', nullable: true/);
 });
 
 test('la clave de la caché de un listado paginado suma la página, el tamaño y el orden (D18)', () => {

@@ -32,7 +32,7 @@ import {
 } from '@keel-system/keel-core/gen/relational';
 import { isLogicallyDeleted } from '@keel-system/keel-core/gen/relational';
 import { jpaMarkDeclarations, lifecycleMarks } from './data-lifecycle.js';
-import { orderedTextColumns } from '@keel-system/keel-core/gen/pagination';
+import { binaryTextColumns } from '@keel-system/keel-core/gen/pagination';
 import { binaryCollationFor } from '@keel-system/keel-core/gen/infra-catalog';
 import { withOrderCollation } from '../lib/type-mapper.js';
 
@@ -43,7 +43,7 @@ import { withOrderCollation } from '../lib/type-mapper.js';
 export function orderCollations(model, entity) {
   const collation = binaryCollationFor(model.stack?.database);
   if (!collation) return new Map();
-  return new Map(orderedTextColumns(model, entity.name).map((column) => [column.property, collation]));
+  return new Map(binaryTextColumns(model, entity.name).map((column) => [column.property, collation]));
 }
 
 export const JPA_PKG = 'infrastructure.persistence.entities';

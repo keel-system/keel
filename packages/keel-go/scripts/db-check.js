@@ -57,7 +57,7 @@ import { resolveRuntime, startDatabase, stopDatabase } from '../../keel-nest/scr
 import { ENGINE_LABELS, STORE_PACKAGES } from '../src/lib/relational-engine.js';
 import { SUPPORTED_DATABASES } from '../src/lib/supported-features.js';
 import { schemaSteps } from '../src/scaffold/persistence.js';
-import { orderedTextColumns } from '@keel-system/keel-core/gen/pagination';
+import { binaryTextColumns } from '@keel-system/keel-core/gen/pagination';
 import { binaryCollationFor } from '@keel-system/keel-core/gen/infra-catalog';
 import { snakeCase } from '@keel-system/keel-core/gen';
 
@@ -751,7 +751,7 @@ function orderCollationDifferences(model, actual) {
   if (!wanted) return [];
   const differences = [];
   for (const entity of model.entities.filter((candidate) => candidate.persisted)) {
-    for (const column of orderedTextColumns(model, entity.name)) {
+    for (const column of binaryTextColumns(model, entity.name)) {
       const name = snakeCase(column.property);
       const got = actual.get(entity.tableName)?.columns.get(name);
       if (!got) differences.push(`${entity.tableName}.${name}: se ordena (${column.path}) y no está en el motor`);

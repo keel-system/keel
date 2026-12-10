@@ -83,7 +83,9 @@ export const SEARCH_SABOTAGE_SPECS = {
   // La collation del orden (U7, D17): `name` vuelve a la de por defecto del motor. Solo la ven FS-3 y FS-9 en MySQL, que
   // ordena 'Ñandú' junto a la N con utf8mb4_0900_ai_ci; PostgreSQL alpine compara bytes igualmente (B0, M11). En los dos
   // motores la ve la comparación del esquema contra el diseño (orderCollationDifferences de db-check).
-  'order-collation': { relational: { files: BASELINE, from: /^(\s+name\s+varchar\(\d+\)) COLLATE (?:"C"|utf8mb4_bin)/m, to: '$1' } }
+  'order-collation': { relational: { files: BASELINE, from: /^(\s+name\s+varchar\(\d+\)) COLLATE (?:"C"|utf8mb4_bin)/m, to: '$1' } },
+  // La collation de la columna que compara un filtro exacto (G119): `notes` vuelve a la de por defecto del motor.
+  'filter-collation': { relational: { files: BASELINE, from: /^(\s+notes\s+(?:longtext|text)) COLLATE (?:"C"|utf8mb4_bin)/m, to: '$1' } }
 };
 
 for (const spec of Object.values(SEARCH_SABOTAGE_SPECS)) {
@@ -108,7 +110,13 @@ export function searchCases(model) {
 /** Lo que tiene que caer con un sabotaje: sus casos, y solo esos (`order-collation`: FS-3 y FS-9 solo en MySQL). */
 export function searchSabotageVerdict(failures, id, model, { engine = null } = {}) {
   const cases = searchCases(model);
-  const breaks = id === 'order-collation' ? (engine === 'mysql' ? ['FS-3', 'FS-9', 'FS-11'] : []) : BREAKS[id] ?? [];
+  // Los de la collation solo se ven en un motor que pliega por defecto (MySQL); en PostgreSQL la columna ya compara bytes.
+  const breaks =
+    id === 'order-collation'
+      ? engine === 'mysql' ? ['FS-3', 'FS-9', 'FS-11'] : []
+      : id === 'filter-collation'
+        ? engine === 'mysql' ? ['FS-12'] : []
+        : BREAKS[id] ?? [];
   const want = breaks.filter((caseId) => cases.includes(caseId)).sort();
   const failed = [...new Set(failures.flatMap((line) => [...line.matchAll(/_(FS|SO)(\d+)_/g)].map((match) => `${match[1]}-${match[2]}`)))].sort();
   return { exact: failed.length === want.length && failed.every((name, index) => name === want[index]), failed, want };

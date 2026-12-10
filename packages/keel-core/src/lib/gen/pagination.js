@@ -11,7 +11,7 @@
 
 import { operationTargetEntity, resolveRoute } from './model.js';
 import { isTextual } from './types.js';
-import { tableOf } from './relational.js';
+import { foldedShadow, tableOf } from './relational.js';
 import { snakeCase } from './naming.js';
 
 /**
@@ -157,6 +157,59 @@ export function orderedTextColumns(model, entityName) {
 }
 
 /**
+ * Las columnas de TEXTO de una raíz que llevan la collation BINARIA del motor (`binaryCollationFor`), cada una con el
+ * motivo (`reason`):
+ *
+ *   - `order`: se ordena por ella (`orderedTextColumns`, U7 y D17).
+ *   - `filter`: la compara un criterio del finder de una query (DSL 2.22 y 2.32): un filtro de texto exacto (`eq`, `ne`
+ *     o `in`, con cualquier `match`) sobre la columna del campo, o uno plegado o una búsqueda sobre su sombra.
+ *   - `shadow`: es la sombra plegada de un campo (`compare` en el dominio o en un filtro), comparada para su unicidad,
+ *     sus filtros y su orden.
+ *
+ * G119 (tanda de title-search, 2026-12-10): en un motor que pliega por defecto (MySQL con `utf8mb4_0900_ai_ci`), una
+ * columna que no era única ni ordenable se comparaba sin distinguir mayúsculas ni acentos. Así `notSeries=naturaleza`
+ * excluía «Naturaleza», y el contrato dice que el filtro exacto es la desigualdad exacta. La sombra de un `compare:
+ * ignore-case`, que sí distingue acentos, los perdía igual. Con la collation binaria se compara byte a byte lo que el
+ * adaptador escribió: el valor tal cual, o ya plegado en la sombra. Devuelve `[{ path, property, folded, reason }]`,
+ * sin repetir columna; una columna ordenable conserva el motivo `order`.
+ */
+export function binaryTextColumns(model, entityName) {
+  const entity = (model.entities ?? []).find((candidate) => candidate.name === entityName);
+  if (!entity?.persisted) return [];
+  const out = new Map(orderedTextColumns(model, entityName).map((column) => [column.property, { ...column, reason: 'order' }]));
+  const add = (property, path, folded, reason) => {
+    if (!out.has(property)) out.set(property, { path, property, folded, reason });
+  };
+  for (const operation of (model.services ?? []).flatMap((group) => group.operations)) {
+    const finder = operation.finder;
+    if (finder?.entity !== entityName) continue;
+    for (const criterion of finder.criteria ?? []) {
+      const targets = criterion.op === 'search' ? criterion.targets ?? [] : [{ target: criterion.target, shadow: criterion.shadow }];
+      for (const { target, shadow } of targets) {
+        if (shadow) add(shadow.name, target.path, true, 'filter');
+        else if (target?.kind === 'field' && isTextual(target.field)) add(target.field.name, target.path, false, 'filter');
+        else if (target?.kind === 'vo' && isTextual(target.sub)) {
+          const property = `${target.field.name}${target.sub.name[0].toUpperCase()}${target.sub.name.slice(1)}`;
+          add(property, target.path, false, 'filter');
+        }
+      }
+    }
+  }
+  for (const field of entity.fields ?? []) {
+    const shadow = foldedShadow(field);
+    if (shadow) add(shadow.name, field.name, true, 'shadow');
+  }
+  return [...out.values()];
+}
+
+/** Por qué lleva una columna la collation binaria, en la frase de `EVOLUTION.md`. */
+const COLLATION_REASONS = {
+  order: (path) => `se ordena (${path})`,
+  filter: (path) => `la compara un filtro de texto (${path})`,
+  shadow: (path) => `es la sombra plegada de ${path}`
+};
+
+/**
  * Lo que la collation del orden (U7, D17) deja PENDIENTE en una base ya desplegada: build cambia el mapeo de cada
  * columna de texto ordenable, y eso llega a una base nueva con su baseline, pero no altera una columna que ya existe.
  * `baseline` es el texto del esquema exportado del proyecto (el de la base desplegada) o null si no lo hay todavía;
@@ -169,14 +222,14 @@ export function orderCollationWork(model, baseline, collation) {
   const work = [];
   for (const entity of (model.entities ?? []).filter((candidate) => candidate.persisted)) {
     const table = tableOf(model, entity.name);
-    for (const column of orderedTextColumns(model, entity.name)) {
+    for (const column of binaryTextColumns(model, entity.name)) {
       const name = snakeCase(column.property);
       // El nombre de la columna seguido de su tipo, no de un `=`: la clase de una migración de TypeORM lleva la propiedad
       // `name = '<Migración>'`, y una columna ordenable que se llame `name` la tomaba por ella.
       const declared = lines.find((line) => new RegExp(`^\\s*[\`"]?${name}[\`"]?\\s+[^=\\s]`, 'i').test(line));
       if (!declared || /collat/i.test(declared)) continue;
       work.push(
-        `La columna \`${table}.${name}\` se ordena (${column.path}) y desde DSL 2.32 lleva la collation binaria \`${collation}\` para ordenar igual en los tres motores (D17); la base desplegada no la tiene: añade un paso que la altere con la collation y el tipo que declara el mapeo.`
+        `La columna \`${table}.${name}\` ${COLLATION_REASONS[column.reason](column.path)} y lleva la collation binaria \`${collation}\` para comparar y ordenar igual en los tres motores (D17, G119); la base desplegada no la tiene: añade un paso que la altere con la collation y el tipo que declara el mapeo.`
       );
     }
   }

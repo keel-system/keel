@@ -47,7 +47,7 @@ import { hasPatternFilter } from '@keel-system/keel-core/gen/text-filters';
 import { DIRS, classPath, capitalize, decapitalize, isNullable, tsModule, tsString } from './render.js';
 import { usesRelational, usesDocument, usesPersistence } from '@keel-system/keel-core/gen/features';
 import { lifecycleMarks, markComment } from './data-lifecycle.js';
-import { orderedTextColumns } from '@keel-system/keel-core/gen/pagination';
+import { binaryTextColumns } from '@keel-system/keel-core/gen/pagination';
 import { binaryCollationFor } from '@keel-system/keel-core/gen/infra-catalog';
 export { usesRelational, usesDocument, usesPersistence };
 
@@ -269,7 +269,7 @@ function inverseCollectionOf(model, entity, relation) {
 export function orderCollations(model, entity) {
   const collation = binaryCollationFor(engineOf(model))?.replace(/^"(.*)"$/, '$1');
   if (!collation) return new Map();
-  return new Map(orderedTextColumns(model, entity.name).map((column) => [column.property, collation]));
+  return new Map(binaryTextColumns(model, entity.name).map((column) => [column.property, collation]));
 }
 
 function renderEntity(model, entity) {

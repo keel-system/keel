@@ -75,12 +75,15 @@ test('las columnas de texto ordenables llevan la collation binaria del motor, co
   const pg = fileOf(plan('catalog-search').files, '/ProductJpa.java');
   assert.match(pg, /name = "name", nullable = false, columnDefinition = "varchar\(120\) collate \\"C\\""/);
   assert.match(pg, /name = "sku", nullable = false, columnDefinition = "varchar\(8\) collate \\"C\\""/);
-  // notes no se ordena: sin collation.
-  assert.match(pg, /name = "notes", columnDefinition = "text"\)/);
+  // notes no se ordena, pero la compara el filtro exacto de notNotes (G119): también la binaria.
+  assert.match(pg, /name = "notes", columnDefinition = "text collate \\"C\\""\)/);
   const mysql = fileOf(plan('catalog-search', 'mysql').files, '/ProductJpa.java');
   // sku ya la tenía por única (la misma utf8mb4_bin): una sola.
   assert.match(mysql, /name = "sku", nullable = false, columnDefinition = "varchar\(8\) collate utf8mb4_bin"\)/);
   assert.match(mysql, /name = "name", nullable = false, columnDefinition = "varchar\(120\) collate utf8mb4_bin"\)/);
+  // G119: la columna del filtro exacto y la sombra que compara la búsqueda, sin plegar mayúsculas ni acentos en MySQL.
+  assert.match(mysql, /name = "notes", columnDefinition = "text collate utf8mb4_bin"\)/);
+  assert.match(mysql, /name = "notes_normalized", columnDefinition = "varchar\(255\) collate utf8mb4_bin"\)/);
 });
 
 test('withOrderCollation conserva la cota y no dobla la collation', () => {

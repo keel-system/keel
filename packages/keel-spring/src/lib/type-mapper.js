@@ -190,7 +190,8 @@ export function columnAnnotations(fieldName, field, resolved, { collation = null
 
 /**
  * La misma `@Column` con la collation BINARIA del motor (U7 de PLAN-DSL-231-232, DSL 2.32): la lleva toda columna de
- * texto por la que se ordena (`orderedTextColumns` de keel-core/gen/pagination.js), para que el texto se ordene por
+ * texto por la que se ordena, que compara un filtro exacto o que es la sombra plegada de un campo (`binaryTextColumns`
+ * de keel-core/gen/pagination.js, G119), para que el texto se compare y se ordene por
  * punto de código en los tres motores (D17). Como la de las únicas, va DENTRO del `columnDefinition`, que sustituye al
  * tipo: la cota del diseño se conserva. Una columna que ya trae su collation (la única de MySQL, que es la misma
  * `utf8mb4_bin`) no se toca; sin collation que poner (MongoDB) tampoco.

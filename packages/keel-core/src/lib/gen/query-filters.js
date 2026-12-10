@@ -345,6 +345,9 @@ export function matchesFinder(finder, row, inputs, { sabotage = null } = {}) {
       continue;
     }
     const stored = valueAt(row, criterion.target.path);
+    // `filter-collation` (G119): la columna se queda con la collation que pliega mayúsculas y acentos
+    // (utf8mb4_0900_ai_ci), así que una comparación exacta compara plegado.
+    const collapsed = sabotage === 'filter-collation' && criterion.compare === 'exact';
     if (criterion.op === 'in') {
       if (sabotage === 'finder-in') {
         if (!textMatches(stored, wanted[0], 'exact', criterion.compare)) return false;
@@ -356,7 +359,7 @@ export function matchesFinder(finder, row, inputs, { sabotage = null } = {}) {
         if (sabotage === 'finder-ne-null') return false;
         continue;
       }
-      if (stored === wanted) return false;
+      if (collapsed ? foldText(String(stored), 'ignore-case-accents') === foldText(String(wanted), 'ignore-case-accents') : stored === wanted) return false;
       continue;
     }
     if (criterion.op === 'eq') {
@@ -394,14 +397,19 @@ export const FINDER_SEARCH_CASES = Object.freeze([
   { id: 'FS-8', inputs: { statuses: ['active'], q: 'mesa' }, expect: ['AAA-0004'], what: 'los criterios se suman (AND); la búsqueda es un OR solo dentro de over' },
   { id: 'FS-9', inputs: {}, expect: ['AAA-0004', 'AAA-0002', 'AAA-0003', 'AAA-0001'], what: 'sin inputs, el listado entero' },
   { id: 'FS-10', inputs: { q: 'r.ble' }, expect: [], what: 'search: un punto es un punto, no cualquier carácter (el comodín de una expresión regular)' },
-  { id: 'FS-11', inputs: { statuses: [] }, expect: ['AAA-0004', 'AAA-0002', 'AAA-0003', 'AAA-0001'], what: 'in con la lista vacía no restringe: es como llega la ausencia (la vacía explícita es 400 en el borde)' }
+  { id: 'FS-11', inputs: { statuses: [] }, expect: ['AAA-0004', 'AAA-0002', 'AAA-0003', 'AAA-0001'], what: 'in con la lista vacía no restringe: es como llega la ausencia (la vacía explícita es 400 en el borde)' },
+  // G119 (tanda de title-search, 2026-12-10): el filtro exacto distingue mayúsculas también en un motor que pliega por
+  // defecto (MySQL), porque la columna que compara lleva la collation binaria (binaryTextColumns de pagination.js).
+  { id: 'FS-12', inputs: { notNotes: 'roble' }, expect: ['AAA-0004', 'AAA-0002', 'AAA-0003', 'AAA-0001'], what: 'ne es exacto: «roble» no es «Roble», que sale' }
 ]);
 
 /** Los sabotajes de los finders de 2.32, con los casos que tumban; los nombra la red de cada generador. */
 export const FINDER_SABOTAGES = Object.freeze({
   'finder-in': { breaks: ['FS-1'], what: 'in compara solo con el primer elemento de la lista' },
   'finder-in-empty': { breaks: ['FS-11'], what: 'in con la lista vacía no casa con nada (el `IN ()`): la lista ausente vacía el listado' },
-  'finder-ne-null': { breaks: ['FS-3'], what: 'ne deja fuera la fila sin valor (el `<>` de SQL a pelo)' },
+  'finder-ne-null': { breaks: ['FS-3', 'FS-12'], what: 'ne deja fuera la fila sin valor (el `<>` de SQL a pelo)' },
+  // Solo en un motor que pliega por defecto (MySQL): en PostgreSQL la columna ya compara bytes y no cae ninguno.
+  'filter-collation': { breaks: ['FS-12'], what: 'la columna que compara un filtro exacto se queda sin la collation binaria (G119)', engines: ['mysql'] },
   // Uno por familia de patrón, porque cada modelo tiene sus comodines: LIKE (relacional) y la expresión regular (documental).
   'finder-search-literal': { breaks: ['FS-7'], what: 'el texto de la búsqueda se usa como patrón LIKE, sin escapar (rama relacional)' },
   'finder-search-regex': { breaks: ['FS-10'], what: 'el texto de la búsqueda se usa como expresión regular, sin citar (rama documental)' }

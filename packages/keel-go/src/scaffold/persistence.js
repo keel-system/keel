@@ -58,7 +58,7 @@ import { KEEL_TIMER } from '@keel-system/keel-core/gen/timer-store';
 import { usesTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { CHANGE_HISTORY, CHANGE_HISTORY_FIELD } from '@keel-system/keel-core/gen/history-store';
 import { usesHistory } from '@keel-system/keel-core/gen/history';
-import { orderCollationWork, orderedTextColumns } from '@keel-system/keel-core/gen/pagination';
+import { binaryTextColumns, orderCollationWork } from '@keel-system/keel-core/gen/pagination';
 import { binaryCollationFor } from '@keel-system/keel-core/gen/infra-catalog';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -279,7 +279,7 @@ function auditColumns(entity) {
 export function orderCollations(model, entity) {
   const collation = binaryCollationFor(relationalEngine(model))?.replace(/^"(.*)"$/, '$1');
   if (!collation) return new Map();
-  return new Map(orderedTextColumns(model, entity.name).map((column) => [column.property, collation]));
+  return new Map(binaryTextColumns(model, entity.name).map((column) => [column.property, collation]));
 }
 
 /** Las tablas del esquema, como datos: lo que escribe el SQL y lo que relee la prueba de su forma. */

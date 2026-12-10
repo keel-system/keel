@@ -1385,7 +1385,8 @@ export function caseSensitiveCollationFor(database) {
 
 /**
  * La collation con la que ESTE motor ordena un texto por punto de código (U7, D17), o `null` si ya lo hace (MongoDB)
- * o nadie la ha decidido (Oracle). La lleva toda columna de texto ordenable (`orderedTextColumns` de pagination.js).
+ * o nadie la ha decidido (Oracle). La lleva toda columna de texto ordenable, comparada por un filtro exacto o sombra
+ * plegada de un campo (`binaryTextColumns` de pagination.js, G119).
  */
 export function binaryCollationFor(database) {
   return DATABASES[database]?.binaryCollation ?? null;

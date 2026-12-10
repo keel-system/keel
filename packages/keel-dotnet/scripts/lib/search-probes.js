@@ -55,7 +55,9 @@ export const SEARCH_SABOTAGE_SPECS = {
   ...Object.fromEntries(Object.entries(so).map(([id, spec]) => [id, { relational: spec, document: spec }])),
   // La collation del orden (U7, D17): `name` vuelve a la de por defecto del motor. Solo se ve en MySQL, que ordena 'Ñandú'
   // junto a la N con utf8mb4_0900_ai_ci; PostgreSQL alpine compara bytes igualmente (B0, M11).
-  'order-collation': { relational: ['Persistence/Rows/ProductRow.cs', /(row\.Property\(r => r\.Name\)\.HasColumnName\("name"\)\.HasMaxLength\(\d+\))\.UseCollation\("[^"]+"\)/g, '$1'] }
+  'order-collation': { relational: ['Persistence/Rows/ProductRow.cs', /(row\.Property\(r => r\.Name\)\.HasColumnName\("name"\)\.HasMaxLength\(\d+\))\.UseCollation\("[^"]+"\)/g, '$1'] },
+  // La collation de la columna que compara un filtro exacto (G119): `notes` vuelve a la de por defecto del motor.
+  'filter-collation': { relational: ['Persistence/Rows/ProductRow.cs', /(row\.Property\(r => r\.Notes\)\.HasColumnName\("notes"\)\.HasColumnType\("text"\))\.UseCollation\("[^"]+"\)/g, '$1'] }
 };
 
 const BREAKS = Object.fromEntries([...Object.entries(FINDER_SABOTAGES), ...Object.entries(SO_SABOTAGES)].map(([id, entry]) => [id, entry.breaks]));
@@ -76,7 +78,13 @@ export function searchCases(model) {
 /** Lo que tiene que caer con un sabotaje: sus casos, y solo esos (`order-collation`, solo en MySQL: en PostgreSQL, ninguno). */
 export function searchSabotageVerdict(failures, id, model, { engine = null } = {}) {
   const cases = searchCases(model);
-  const breaks = id === 'order-collation' ? (engine === 'mysql' ? ['FS-3', 'FS-9', 'FS-11'] : []) : BREAKS[id] ?? [];
+  // Los de la collation solo se ven en un motor que pliega por defecto (MySQL); en PostgreSQL la columna ya compara bytes.
+  const breaks =
+    id === 'order-collation'
+      ? engine === 'mysql' ? ['FS-3', 'FS-9', 'FS-11'] : []
+      : id === 'filter-collation'
+        ? engine === 'mysql' ? ['FS-12'] : []
+        : BREAKS[id] ?? [];
   const want = breaks.filter((caseId) => cases.includes(caseId)).sort();
   const failed = [...new Set(failures.flatMap((line) => [...line.matchAll(/_(FS|SO)(\d+)_/g)].map((match) => `${match[1]}-${match[2]}`)))].sort();
   return { exact: failed.length === want.length && failed.every((name, index) => name === want[index]), failed, want };

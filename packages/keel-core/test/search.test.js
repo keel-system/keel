@@ -192,14 +192,34 @@ test('una base desplegada sin la collation del orden es trabajo de esquema pendi
   const model = modelOf('catalog-search');
   const before = ['CREATE TABLE products (', '    id uuid NOT NULL,', '    sku character varying(8) NOT NULL,', '    name character varying(120) NOT NULL,', '    notes text', ');'].join('\n');
   const work = orderCollationWork(model, before, '"C"');
-  assert.equal(work.length, 2);
-  assert.match(work[0], /`products\.sku`/);
-  assert.match(work[1], /`products\.name`.*"C"/);
-  const after = before.replace(/\) NOT NULL,/g, ') COLLATE pg_catalog."C" NOT NULL,');
+  // sku y name se ordenan; notes la compara el filtro exacto de notNotes (G119).
+  assert.equal(work.length, 3);
+  assert.match(work[0], /`products\.sku` se ordena/);
+  assert.match(work[1], /`products\.name` se ordena.*"C"/);
+  assert.match(work[2], /`products\.notes` la compara un filtro de texto \(notes\)/);
+  const after = before.replace(/\) NOT NULL,/g, ') COLLATE pg_catalog."C" NOT NULL,').replace('    notes text', '    notes text COLLATE pg_catalog."C"');
   assert.deepEqual(orderCollationWork(model, after, '"C"'), []);
   // La propiedad `name = '…'` de la clase de una migración de TypeORM no es la columna `name` (lo destapó B8).
   assert.deepEqual(orderCollationWork(model, `  name = 'BaselineSchema1000000000000';\n${after}`, '"C"'), []);
   // Sin baseline (todavía no se exportó) o en un motor que ya ordena por punto de código, nada.
   assert.deepEqual(orderCollationWork(model, null, '"C"'), []);
   assert.deepEqual(orderCollationWork(model, before, null), []);
+});
+
+// G119 (tanda de title-search, 2026-12-10): la collation binaria la lleva también la columna que compara un filtro de
+// texto exacto, y la sombra plegada de un campo; no solo lo que se ordena.
+test('G119: binaryTextColumns suma a lo ordenable las columnas de un filtro exacto y las sombras plegadas', async () => {
+  const { binaryTextColumns } = await import('../src/lib/gen/pagination.js');
+  const model = modelOf('catalog-search');
+  const columns = binaryTextColumns(model, 'Product');
+  const reasons = Object.fromEntries(columns.map((column) => [column.property, column.reason]));
+  assert.equal(reasons.sku, 'order');
+  assert.equal(reasons.name, 'order');
+  // notNotes es un `ne` exacto sobre notes: su columna.
+  assert.equal(reasons.notes, 'filter');
+  // La búsqueda libre compara las sombras de name y notes.
+  assert.equal(reasons.nameNormalized, 'filter');
+  assert.equal(reasons.notesNormalized, 'filter');
+  // Un número (price.amount) no lleva collation.
+  assert.ok(!columns.some((column) => column.path === 'price.amount'));
 });

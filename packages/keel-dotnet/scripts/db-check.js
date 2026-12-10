@@ -113,7 +113,7 @@ import { BATCH_KEY_SABOTAGE_SPECS, BATCH_KEY_SUBJECTS, batchKeySabotageVerdict, 
 import { INVARIANT_SABOTAGE_SPECS, invariantCases, invariantSabotageVerdict, isInvariantSabotage } from './lib/invariant-probes.js';
 import { SEARCH_SABOTAGE_SPECS, isSearchSabotage, searchCases, searchSabotageVerdict } from './lib/search-probes.js';
 import { CHILD_PAGE_SABOTAGE_SPECS, childPageCases, childPageSabotageVerdict, isChildPageSabotage } from './lib/child-page-probes.js';
-import { orderedTextColumns } from '@keel-system/keel-core/gen/pagination';
+import { binaryTextColumns } from '@keel-system/keel-core/gen/pagination';
 import { binaryCollationFor } from '@keel-system/keel-core/gen/infra-catalog';
 import { resolveRuntime, startDatabase, stopDatabase, run } from '../../keel-nest/scripts/lib/database-container.js';
 
@@ -646,7 +646,7 @@ function postgresqlSchemaCheck(database, { model, files }) {
     return [false, `no se pudo leer el catálogo: ${error.message.split('\n')[0]}`];
   }
   for (const entity of model.entities.filter((candidate) => candidate.persisted)) {
-    const ordered = new Set(orderedTextColumns(model, entity.name).map((column) => column.property));
+    const ordered = new Set(binaryTextColumns(model, entity.name).map((column) => column.property));
     for (const member of persistedMembers(model, entity)) {
       const columns = [];
       if (member.kind === 'scalar' && member.field.kind !== 'enum' && ordered.has(member.name)) columns.push(member.field.columns.name);
@@ -745,7 +745,7 @@ function designCollations(model) {
   const columns = [];
   const binary = binaryCollationFor('mysql');
   for (const entity of model.entities.filter((candidate) => candidate.persisted)) {
-    const ordered = new Set(orderedTextColumns(model, entity.name).map((column) => column.property));
+    const ordered = new Set(binaryTextColumns(model, entity.name).map((column) => column.property));
     const collationOf = (spec, property) => spec?.collation ?? (ordered.has(property) && !spec?.enum ? binary : null);
     for (const member of persistedMembers(model, entity)) {
       if (member.kind === 'scalar') {
