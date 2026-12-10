@@ -46,6 +46,8 @@ if errors.As(err, &delivery) && delivery.Partial() {
 }
 ```
 
+Se renderiza solo lo que la operación compone en ese momento. Lo que el diseño congela ya interpolado (un asunto renderizado al aceptar la petición y guardado en la entidad) se usa tal cual: renderizarlo otra vez lo deja sin la transformación que se le aplicó al congelarlo (un truncado, por ejemplo), y el correo no dice lo que se guardó.
+
 - **La guarda primero, y confirmada.** Un correo que sale no lo deshace ningún rollback. La transición a «enviando» hecha
   solo en memoria no existe para nadie hasta el commit final, que llega DESPUÉS del envío: si el proceso cae en medio,
   el siguiente ciclo manda un SEGUNDO correo a una persona real. `ClaimFor…` confirma en su propia transacción.

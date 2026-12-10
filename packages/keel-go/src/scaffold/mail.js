@@ -1078,7 +1078,10 @@ export function mailNote(model, operation) {
   const guard = operation.guardClaim;
   return (
     'Correo: esta operación lo manda (mail.sentBy). Compón el mensaje con domain.NewMailMessage(...)' +
-    (usesTemplating(model) ? ' (asunto y cuerpos con h.templateRenderer.Render, una vez por parte)' : '') +
+    // G111 (control final de mailer-guard-mongo, 2026-12-10): decía «asunto y cuerpos con Render», y el diseño congela el
+    // asunto ya interpolado al aceptar; el agente lo siguió, FL-NTF-001 cayó y lo rodeó. Qué partes se renderizan lo dicen
+    // las reglas, como en los otros tres, que no lo dictan.
+    (usesTemplating(model) ? ' (lo que renderices, con h.templateRenderer.Render, una vez por parte; lo que el diseño congela ya interpolado se usa tal cual)' : '') +
     ' y llama a h.mailSender.Send(ctx, ...). Un correo que sale NO lo deshace ningún rollback, así que la guarda tiene que estar ' +
     'CONFIRMADA antes del envío —no basta con que haya ocurrido—: ' +
     (guard

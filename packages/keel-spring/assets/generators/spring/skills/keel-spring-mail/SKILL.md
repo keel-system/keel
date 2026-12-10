@@ -46,6 +46,8 @@ String text = templateRenderer.render(Part.TEXT, cacheKey, template.bodyText(), 
 mailSender.send(new MailMessage(sender, null, List.of(recipient), List.of(), subject, html, text));
 ```
 
+Se renderiza solo lo que la operación compone en ese momento. Lo que el diseño congela ya interpolado (un asunto renderizado al aceptar la petición y guardado en la entidad) se usa tal cual: renderizarlo otra vez lo deja sin la transformación que se le aplicó al congelarlo (un truncado, por ejemplo), y el correo no dice lo que se guardó.
+
 Si el diseño pide **cabeceras propias** (p. ej. un `X-…` con el id del envío, que el proveedor
 devuelve con el rebote), van en el último argumento: `new MailMessage(…, text, Map.of("X-Notification-Id",
 id))`. El constructor las sanea y rechaza las que el mensaje ya compone (`From`, `To`, `Bcc`,

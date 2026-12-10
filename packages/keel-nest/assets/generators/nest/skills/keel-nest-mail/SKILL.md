@@ -52,6 +52,8 @@ await this.mailSender.send(
 );
 ```
 
+Se renderiza solo lo que la operación compone en ese momento. Lo que el diseño congela ya interpolado (un asunto renderizado al aceptar la petición y guardado en la entidad) se usa tal cual: renderizarlo otra vez lo deja sin la transformación que se le aplicó al congelarlo (un truncado, por ejemplo), y el correo no dice lo que se guardó.
+
 - **Las cabeceras propias** van en `headers`. El constructor las sanea y **rechaza** las que el mensaje ya
   compone (`From`, `To`, `Bcc`, `Subject`, `Content-*`…): no las añadas en el adaptador.
 - **Un Message-ID propio** (el diseño pide que su parte local sea el id del agregado, para asociar un rebote) va en

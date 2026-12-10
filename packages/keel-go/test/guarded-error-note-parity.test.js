@@ -372,3 +372,16 @@ test('docs/openapi.yaml: el value object compuesto lleva sus cotas (G104)', () =
     });
   }
 }
+
+// G111 (control final de mailer-guard-mongo, 2026-12-10): la nota de correo de keel-go mandaba renderizar «asunto y
+// cuerpos», y el diseño congela el asunto al aceptar (renderedSubject). Ninguna de las cuatro dicta qué partes se renderizan.
+{
+  const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  for (const [generator, plan] of Object.entries(GENERATORS)) {
+    test(`${generator}: la nota del envío no manda renderizar el asunto (G111)`, () => {
+      const files = plan({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
+      const handler = flat(String(files.find((file) => /send.?accepted.?notification.?command.?handler/i.test(file.path)).content));
+      assert.doesNotMatch(handler, /asunto y cuerpos con/i);
+    });
+  }
+}
