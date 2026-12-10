@@ -26,10 +26,14 @@ export const SUPPORTED_DSL = ['2.33'];
 //   · `toolchain` fija la estable con la que se mide. Un Go más antiguo que ella la descarga solo
 //     (GOTOOLCHAIN=auto), así que todos compilan con la misma. Es go1.27.4 desde el 2026-11-11 sin las dos
 //     semanas de antigüedad (es del 2026-11-02): go1.27.3 trae GO-2026-6859 en net/http, alcanzable desde
-//     el servidor, y govulncheck lo marcaba en todo proyecto (corrida asset-vault 2.27 con Cognito).
+//     el servidor, y govulncheck lo marcaba en todo proyecto (corrida asset-vault 2.27 con Cognito). Y es
+//     go1.27.5 desde el 2026-12-10 (G123, control de purchase-orders): go1.27.4 trae GO-2026-7052, -7051 y
+//     -7049 en net/http y GO-2026-7038 en encoding/json/v2, las cuatro alcanzables, y keel-go-quality paraba la
+//     corrida sin commit. La versión de los sandboxes (GO_VERSION de scripts/cloud-runs/provision-sandbox.sh) es
+//     la misma: lo comprueba test/toolchain.test.js.
 // Las versiones de cada módulo, con su licencia, viven en `go-stack.js`.
 export const GO_MIN_VERSION = '1.27.0';
-export const GO_TOOLCHAIN = 'go1.27.4';
+export const GO_TOOLCHAIN = 'go1.27.5';
 
 export function packageVersion() {
   return JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).version;

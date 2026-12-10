@@ -57,7 +57,7 @@ step() { echo; echo "== $(date -u +%H:%M:%S) $*"; }
 NODE_VERSION=v24.23.0
 JAVA_MAJOR=25
 DOTNET_CHANNEL=10.0
-GO_VERSION=go1.27.4
+GO_VERSION=go1.27.5
 PERSISTENT_ENV=/etc/sandbox-persistent.sh
 
 step "git"
