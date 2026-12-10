@@ -15,6 +15,15 @@ export const entityFinders = (model, entity) => findersOf(model, entity.name);
 export const hasFilter = (finder) => finder.criteria.length > 0;
 const sortConstant = (finder) => `${screamingSnake(finder.method)}_SORT`;
 
+/**
+ * El tipo de un campo del filtro de un finder. Una lista es de solo lectura (G118, tanda de title-search del 2026-12-10):
+ * el mensaje la lleva `readonly`, y con el puerto mutable la llamada que dicta la nota del handler (`statuses:
+ * query.statuses`) no compilaba en strict; el agente la rodeaba con una copia.
+ */
+function filterFieldType(criterion) {
+  return criterion.input.list ? `readonly ${criterion.input.tsType}` : criterion.input.tsType;
+}
+
 export function finderSignature(finder, entity) {
   // En una lectura acotada (DSL 2.27, D2) el scope es OBLIGATORIO: el compilador obliga al handler a pasarlo.
   const params = [hasFilter(finder) ? `filter: ${finder.filterType}` : null, finder.result === 'page' ? 'pageable: Pageable' : null, finder.scope ? 'scope: ReadScope' : null].filter(Boolean);
@@ -52,7 +61,7 @@ export function portFinderParts(model, entity, imports) {
 ${finder.criteria.map((criterion) => ` * ${criterion.name}: ${criterionDoc(criterion)}.`).join('\n')}
  */
 export interface ${finder.filterType} {
-${finder.criteria.map((criterion) => `  readonly ${criterion.name}: ${criterion.input.tsType}${criterion.required ? '' : ' | null'};`).join('\n')}
+${finder.criteria.map((criterion) => `  readonly ${criterion.name}: ${filterFieldType(criterion)}${criterion.required ? '' : ' | null'};`).join('\n')}
 }`);
     }
     methods.push(
@@ -129,7 +138,8 @@ export function relationalFinderMethods(model, entity, imports, { ormClass, hasR
       let condition;
       if (criterion.op === 'in') {
         imports.push({ symbol: 'In', from: 'typeorm' });
-        condition = `In(${value})`;
+        // La lista del filtro es de solo lectura (G118): In recibe una copia.
+        condition = criterion.shadow ? `In(${value})` : `In([...${value}])`;
       } else if (criterion.op === 'ne') {
         // Distinto, y la fila sin valor también lo es (D11): el `<>` de SQL a pelo la dejaría fuera.
         imports.push({ symbol: 'Or', from: 'typeorm' }, { symbol: 'IsNull', from: 'typeorm' }, { symbol: 'Not', from: 'typeorm' }, { symbol: 'Equal', from: 'typeorm' });

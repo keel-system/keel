@@ -42,7 +42,8 @@ test('los sujetos de la búsqueda pasan la frontera de keel-nest', () => {
 
 test('el finder relacional: In, ne con la fila nula y la búsqueda como ramas OR sobre las sombras, con el texto literal', () => {
   const adapter = fileOf(plan('catalog-search').files, 'product-repository-impl.ts');
-  assert.match(adapter, /and\('status', In\(filter\.statuses\)\);/);
+  // La lista del filtro es de solo lectura (G118): In recibe una copia.
+  assert.match(adapter, /and\('status', In\(\[\.\.\.filter\.statuses\]\)\);/);
   assert.match(adapter, /and\('notes', Or\(IsNull\(\), Not\(Equal\(filter\.notNotes\)\)\)\);/);
   assert.match(adapter, /const text = TextFold\.foldCaseAndAccents\(filter\.q\);/);
   assert.match(adapter, /\[\['nameNormalized', Like\(LikePattern\.contains\(text\)\)\], \['notesNormalized', Like\(LikePattern\.contains\(text\)\)\]\]/);

@@ -33,7 +33,7 @@ const so = {
 
 export const SEARCH_SABOTAGE_SPECS = {
   'finder-in': {
-    relational: [IMPL, /In\((filter\.\w+)\)/g, 'In($1.slice(0, 1))'],
+    relational: [IMPL, /In\(\[\.\.\.(filter\.\w+)\]\)/g, 'In([...$1.slice(0, 1)])'],
     document: [IMPL, /\$in: (filter\.\w+)\.map/g, '$in: $1.slice(0, 1).map']
   },
   // La lista vacía de un `in` vuelve a restringir: el `IN ()` que vacía el listado cuando la lista no viene (FS-11).
