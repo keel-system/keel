@@ -76,6 +76,8 @@ const BASE = Object.freeze({
   internalCode: null,
   attributes: null,
   stockCount: 5,
+  // El derivado como se cargó (G120): el mismo valor viejo en las cuatro redes, que un check no debe leer.
+  printTotal: '0.00',
   images: []
 });
 
