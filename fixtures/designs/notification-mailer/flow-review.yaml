@@ -42,6 +42,8 @@ flows:
 # destapó: tres de cuatro corridas pararon en FL-TPL-001. Careo acotado de FL-TPL-001, FL-TPL-010 y FL-TPL-012, sin
 # gastar pasada (el presupuesto de la versión está agotado), por el agente de careo en contexto limpio sobre la fixture
 # notification-mailer y la sonda mailer-guard-mongo: sin hallazgos. El escenario vuelve a afirmar templateId.
+# Resello acotado (v2.1.2, 2026-12-10), escrito por el diseñador: FL-CLU-001 describe la condición del barrido en vez de
+# una duración de 3 minutos, y dice que corre en cualquiera de las réplicas. Los Given y los Then no cambian.
 findings:
   - flow: FL-TPL-001
     step: "Then 2"
@@ -56,3 +58,15 @@ findings:
       Afirmar `templateId: <t1>` en cada variable del Then 2, y que «ninguno más» cuente el id de la raíz.
     resolution: scenario
     sealAfter: f5ffe7e15a6dd778eaa8e53c877da1713bc74a95e07df43500e8fdbbbce563b7
+  - flow: FL-CLU-001
+    kind: other
+    artifact: validation-scenarios.md
+    evidence: >-
+      El When fijaba la duración («se deja correr el barrido en las dos réplicas durante 3 minutos») y la
+      introducción decía que el barrido corre en todas las réplicas. Con el cronómetro corre en una por tick, y un
+      agente tradujo los 3 minutos a una espera fija de 180 s (control final de mailer-guard-mongo, 2026-12-10).
+    proposal: >-
+      Describir la condición (tantas pasadas como hagan falta y una más tras el último desenlace) en vez de la
+      duración, y decir que corre en cualquiera de las réplicas. Los Then no cambian.
+    resolution: scenario
+    sealAfter: c5cc955bed5a35fdbb748c545f1c53c1c984c596f1e9985334a156be12f70e05

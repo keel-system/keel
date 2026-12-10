@@ -639,7 +639,8 @@ nunca se fabrica escribiendo en el almacén.
 
 ### FL-CLU-001: con dos réplicas, cada envío sale una vez
 
-`queueAcceptedNotifications` corre en **todas** las réplicas, y su efecto —el correo, por
+`queueAcceptedNotifications` corre en **cualquiera** de las réplicas (en una por tick, y el siguiente
+puede tocarle a la otra), y su efecto —el correo, por
 `sendAcceptedNotification`— sale de la transacción: una llamada al relay ya está en el cable
 cuando la transacción del perdedor hace rollback. Es el escenario que ninguna prueba de una sola
 instancia puede sustituir.
@@ -649,8 +650,9 @@ instancia puede sustituir.
 (`status: "sent"`) antes de arrancar la segunda réplica.
 
 **When**: la petición de prueba para cada uno de `r1@cliente.example` … `r5@cliente.example`
-(cinco `202`), y se deja correr el barrido en las dos réplicas durante 3 minutos: tiempo de sobra
-para que cada envío complete su desenlace, sea cual sea el tamaño de lote.
+(cinco `202`), y el barrido corre con las dos réplicas vivas las veces que haga falta para que cada envío
+complete su desenlace, sea cual sea el tamaño de lote, y una más después del último: si alguna réplica fuera a
+repetir un envío, lo haría ahí. No es una espera de reloj: el arnés que sabe adelantar el barrido lo adelanta.
 
 **Then**:
 1. El buzón recibe **exactamente un** correo para cada uno de `r1` … `r5`: cinco para esas
