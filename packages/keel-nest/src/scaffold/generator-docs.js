@@ -9,6 +9,7 @@
 //   · lo que solo es markdown que un agente lee por ruta —architecture, constitution, orchestration,
 //     conventions— va a `docs/keel/`, UNA sola copia, y no puede citar rutas de harness.
 
+import { usesDeadlinesCheck } from './deadlines-check.js';
 import { GIT_ROOT_PRECONDITION } from '@keel-system/keel-core/gen/skill-preconditions';
 import { identityProvider } from '@keel-system/keel-core/gen/identity-providers';
 import { conditionalWritesAgentNote } from '@keel-system/keel-core/gen/conditional-writes';
@@ -184,6 +185,10 @@ ${conditionalWritesAgentNote(model, { call: 'loadExpecting', versioned: 'Version
 ` : ''}${
     (model.formatTypes ?? []).length > 0
       ? '\n`infra/check-domain-guards.sh` sale en ROJO recién generado a propósito: el formato de los value types escalares lo hace cumplir `<Tipo>Format.validate(...)`, y esa llamada es del agente.\n'
+      : ''
+  }${
+    usesDeadlinesCheck(model)
+      ? `\n\`infra/check-deadlines.sh\` sale en ROJO recién generado a propósito (G92): comprueba que la operación que caduca cada plazo ya no sea el stub y guarde la entidad, que la entidad aplique esa transición y que quien la saca del estado con plazo, o la hace nacer, le dé al dominio \`this.clock.now()\`. El cronómetro que la despacha no lo ve ningún escenario que no espere a un vencimiento, así que este es su gate.\n`
       : ''
   }${
     usesIdempotencyCheck(model)
