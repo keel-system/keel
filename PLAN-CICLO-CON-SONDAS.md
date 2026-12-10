@@ -706,6 +706,7 @@ Huecos nuevos del generador:
      - La cota `maxLength`: runas en keel-go frente a UTF-16 en keel-spring.
      - `MaxVersionBy`, escrita a mano en tres generadores.
      - Lo que queda de las esperas: el ciclo del broker (LocalStack), los 17 s de `abandonOutboxEvent` con Kafka y los sleeps fijos de los agentes.
-8. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
+8. **`awaitMailTo` adelanta los barridos, HECHO (`a7b2f72e`)**: con cronómetro adelanta los barridos cada 5 s mientras espera (y `lastMailTo` con él), con los mismos `kinds` que `assertNoMailTo`. Hay una prueba de paridad en los cuatro (sin el adelanto caen los doce casos), y `unit` y las cuatro redes de tipos están en verde sobre `a7b2f72e`. Falta medirlo en una corrida.
+9. **Siguiente sonda.** `deadline` no hacía falta: `stock-reservation` ya lo ejercitaba (FL-EXP-001 y FL-EXP-001-B) y solo faltaba declararlo en su `probe.yaml` (keel-probes `7afa623`). Quedan 23 de 35 mecanismos con sonda. El siguiente de negocio es `read-scope`, con dos caminos, para el usuario: recortar `asset-vault` (12/13, pesado de infraestructura, unos 15-18 escenarios para seguir en 13/13) o una sonda corta desde el sujeto `read-scope-designs.js`, completada con `/keel-design` (recomendada).
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
