@@ -229,7 +229,12 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
 
     test(`${generator}: con el Reply-To fijo, la nota y el mensaje dicen que lo pone el adaptador (G98)`, () => {
       const all = files.map((file) => flat(String(file.content ?? ''))).join('\n');
-      assert.ok(text(/send.?accepted.?notification.?command.?handler/i).includes(fixedReplyToNote(mailer.layers.mail ? { replyTo: mailer.layers.mail.replyTo } : null)));
+      const note = fixedReplyToNote(mailer.layers.mail ? { replyTo: mailer.layers.mail.replyTo } : null);
+      assert.ok(text(/send.?accepted.?notification.?command.?handler/i).includes(note));
+      // G105: es una frase aparte, no la cola de la anterior («…la skill keel-go-mail Reply-To: …»).
+      // En la MISMA línea, detrás de una palabra: va pegada a la frase anterior (otra línea es otra nota).
+      const raw = String(files.find((file) => /send.?accepted.?notification.?command.?handler/i.test(file.path))?.content ?? '');
+      assert.ok(!/[\w-] Reply-To: /.test(raw), 'la nota del Reply-To va pegada a la frase anterior');
       assert.ok(all.includes(fixedReplyToFieldClause({ replyTo: { source: 'fixed' } }).trim()));
     });
 

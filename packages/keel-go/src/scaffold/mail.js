@@ -1086,7 +1086,8 @@ export function mailNote(model, operation) {
       : 'la transición declarada tiene que estar persistida y confirmada antes de llamar a Send, no solo aplicada en memoria') +
     '. Un *domain.MailDeliveryError con Partial() es un correo que SALIÓ para alguien: no lo trates como «no salió». ' +
     'El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-go-mail' +
-    (fixedReplyToNote(model.mail) ? ` ${fixedReplyToNote(model.mail)}` : '')
+    // G105 (control de mailer-guard-mongo, 2026-12-10): la nota del Reply-To es otra frase; sin el punto se leía pegada a la skill.
+    (fixedReplyToNote(model.mail) ? `. ${fixedReplyToNote(model.mail)}` : '')
   );
 }
 
