@@ -662,7 +662,19 @@ Huecos nuevos del generador:
 
 **Para retomar:**
 1. `templateId` decidido (el usuario, 2026-12-10): FL-TPL-001 afirma `templateId: <t1>` en cada variable, como manda `use-cases.md` y emiten los cuatro desde G48. Corregido en las dos sondas y en el par del MVP, con careo acotado de FL-TPL-001/010/012 por el agente de careo en contexto limpio (sin hallazgos) y resello con `sealAfter` (`d0fbf597`, keel-probes `4b6bf84`). De paso, `nets.js` no registraba en `estado.json` los verdes de las redes de tipos de keel-dotnet y keel-go (`54368925`).
-2. G101-G104 hechos y verificados (lote de redes `20261210-0015`). Control en curso: lote `mailer-guard-mongo-20261210-0153`, la misma matriz.
-3. Decidir los candidatos que quedan arriba.
+2. **Control de G101-G104** (lote `mailer-guard-mongo-20261210-0153`, generadores en `d0fbf597`): **4×15/15 OK**, `audit` sin nada sin declarar, G93-G104 se sostienen en los cuatro y el `templateId` ya no para ninguna corrida. Registro en `docs/corridas/2026-12-10-mailer-guard-mongo-<tech>-<variante>-control-2.md`. Huecos nuevos del generador, los dos menores y los dos HECHOS:
+   - **G105** (keel-go, cosmético): la nota del Reply-To fijo iba pegada a la frase anterior. HECHO (commit de G105; la paridad de los cuatro mira la línea sin aplanar).
+   - **G106** (los cuatro, en lo neutral): la factory de una entidad interna pedía «aplicar los invariantes» que ya comprueba la guarda de su raíz (G78 en las hijas). HECHO (`7b479bcf`: la hija hereda `guardsInvariants`; suites de los cinco paquetes en verde).
+   Huecos del generador por corrida: 2 → 1 → 0,5 (dos menores en cuatro corridas).
+3. **Hueco de la sonda** (para el usuario): al recortarla quedaron citados cinco escenarios sin bloque (FL-APP-001-B, FL-TPL-003, FL-TPL-011, FL-EVT-002 y FL-EVT-003), con sus sellos en `flow-review.yaml`. Limpiarlos obliga a resellar FL-APP-001, FL-TPL-001 y FL-TPL-010 con el presupuesto agotado. Y una pregunta para la puerta: ningún criterio de `--ready` caza una referencia a un escenario que no existe ni un sello huérfano (¿un `CHK-SCEN-*`?).
+4. Candidatos sin G, para arbitrar:
+   - La precedencia entre dos unicidades: la nota de `registerApplication` dice «no hace falta comprobarlo antes», y la regla exige que gane APPLICATION_ALREADY_EXISTS. Lo comprueban antes los agentes de spring y go, y en dos corridas seguidas: ¿nota que cite el orden cuando una regla ordena dos errores de constraint?
+   - El envío parcial cuenta como `sent` (doctrina de la nota y no del diseño).
+   - La aplicación dada de baja en la vía de evento (inalcanzable hoy).
+   - `fireTimer` fuera de la tabla de helpers.
+   - El truncado del asunto en puntos de código frente a la prosa UTF-16.
+   - FL-OBX-001 paso 3 («el canal no recibió nada» con el broker parado).
+   - El designGap indebido de nest: leyó `gaps.yaml` con `head` (¿la skill debería decir que se busca por `unit`?).
+5. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
