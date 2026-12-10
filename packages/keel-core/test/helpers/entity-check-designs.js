@@ -34,7 +34,10 @@ function withInvariants(layers, model) {
     { field: 'discount', op: 'lte', than: 'listPrice', error: 'DISCOUNT_EXCEEDS_PRICE' },
     { field: 'listPrice', op: 'gt', value: 0, when: { field: 'status', in: ['active'] } },
     { exactlyOne: ['ean', 'internalCode'] },
-    { requires: 'attributes', when: { field: 'status', equals: 'active' } }
+    { requires: 'attributes', when: { field: 'status', equals: 'active' } },
+    // Un check sobre un DERIVADO (G120): se evalúa con el derivado recalculado desde las hijas, no con el que se cargó.
+    // Solo en activo: así no se adelanta al desbordamiento de CP-4, que es un borrador.
+    { field: 'printTotal', op: 'lte', value: 1000, when: { field: 'status', in: ['active'] } }
   ];
   const image = layers.domain.entities.ProductImage;
   Object.assign(image.fields, {
@@ -107,6 +110,9 @@ export const INVARIANT_VECTORS = Object.freeze([
   vector('IC-10', 'activo sin publishedAt, sobre una fila que ya existía', { ...ACTIVE, publishedAt: null }, 'INVARIANT_VIOLATED'),
   vector('IC-11', 'descuento por encima del precio', { discount: '10.01' }, 'DISCOUNT_EXCEEDS_PRICE'),
   vector('IC-11', 'descuento por debajo del precio', { discount: '9.99' }, null),
+  // El estado trae el derivado guardado vacío (como se cargó): el check tiene que leer el recalculado desde las imágenes.
+  vector('IC-12', 'activo con el total de impresión recalculado por encima de 1000', { ...ACTIVE, images: [image(1, '600.0000', 2)] }, 'INVARIANT_VIOLATED'),
+  vector('IC-12', 'activo con el total de impresión recalculado dentro', { ...ACTIVE, images: [image(1, '400.0000', 2)] }, null, { printTotal: '800.00' }),
   vector('CP-1', 'sin imágenes', {}, null, { imageCount: 0, printTotal: '0.00' }),
   vector('CP-1', 'tres imágenes', { images: [image(1, null, null), image(2, null, null), image(3, null, null)] }, null, { imageCount: 3 }),
   vector('CP-2', 'una sola vez al final', { images: [image(1, '1.2345', 2), image(2, '0.0025', 2)] }, null, { printTotal: '2.47' }),

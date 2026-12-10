@@ -62,6 +62,8 @@ const SABOTAGES = {
   'ic-children': [[ENTITIES, /\n        for \(\w+ child : \w+\) \{\n            child\.ensureInvariants\(\);\n        \}/g, '']],
   // Ignora el error del check.
   'ic-default-code': [[ENTITIES, /throw new (?!InvariantViolatedException|InvalidStateTransitionException)(\w+Error)\(/g, 'throw new InvariantViolatedException(']],
+  // Un check sobre un derivado lee el campo guardado, no el recalculado (G120: lo que emitía build).
+  'ic-derived-stored': [[ENTITIES, /(Objects\.isNull|decimalOf)\(get(PrintTotal)\(\)\)/g, (_, call, name) => `${call}(${name[0].toLowerCase()}${name.slice(1)})`]],
   // El save no llama a ensureInvariants().
   'ic-no-call': [['RepositoryImpl.java', GUARD_CALL, '']],
   // La guarda corre después de escribir, justo antes de devolver.

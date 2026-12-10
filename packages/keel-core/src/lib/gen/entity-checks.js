@@ -355,8 +355,10 @@ export function evaluateInvariants(plan, state, { sabotage = null } = {}) {
       if (!holds) return { violation: { code: INVARIANT_VIOLATED, entity: plan.entity, source: `bound:${guard.field}` }, state: next };
     }
   }
+  // `ic-derived-stored` (G120): los checks leen el derivado con el que se cargó la entidad, no el recalculado.
+  const checked = sabotage === 'ic-derived-stored' ? { ...next, ...Object.fromEntries(plan.computed.map(({ fieldName }) => [fieldName, state[fieldName] ?? null])) } : next;
   for (const check of plan.checks) {
-    if (checkHolds(check, next, sabotage)) continue;
+    if (checkHolds(check, checked, sabotage)) continue;
     const code = sabotage === 'ic-default-code' ? INVARIANT_VIOLATED : check.error;
     return { violation: { code, entity: plan.entity, source: `check:${check.index}` }, state: next };
   }
@@ -531,7 +533,8 @@ export const INVARIANT_CASES = Object.freeze([
   { id: 'IC-8', what: 'una cota de la entidad rota por un valor del servidor es INVARIANT_VIOLATED (422)' },
   { id: 'IC-9', what: 'el check de una hija se comprueba al guardar el agregado (D3)' },
   { id: 'IC-10', what: 'un save rechazado no escribe nada: la fila sigue como estaba' },
-  { id: 'IC-11', what: 'un check con error responde con su code, y su http es el que declara la operación' }
+  { id: 'IC-11', what: 'un check con error responde con su code, y su http es el que declara la operación' },
+  { id: 'IC-12', what: 'un check sobre un derivado lee el derivado recalculado desde las hijas, no el que se cargó (G120)' }
 ]);
 
 /** Los sabotajes de la guarda. `reference: true` los sabe aplicar evaluateInvariants, y el test de keel-core los falsa. */
@@ -542,6 +545,7 @@ export const INVARIANT_SABOTAGES = Object.freeze({
   'ic-no-bounds': { breaks: ['IC-8'], reference: true, what: 'la entidad no hace cumplir sus cotas' },
   'ic-children': { breaks: ['IC-9'], reference: true, what: 'la guarda no baja a las hijas' },
   'ic-default-code': { breaks: ['IC-11'], reference: true, what: 'ignora el error del check' },
+  'ic-derived-stored': { breaks: ['IC-12'], reference: true, what: 'el check lee el derivado guardado, no el recalculado (G120)' },
   'ic-no-call': {
     // Los casos con algún vector que se rompe: IC-5 e IC-7 solo tienen vectores que se cumplen, y sin la llamada siguen
     // cumpliéndose (medido en invariant-check de keel-spring). Y sin ella no se comprueba que el derivado quepa: la suma

@@ -35,6 +35,8 @@ const shared = {
   'ic-children': [ENTITIES, /\n {4}for \(const child of this\.#\w+\) \{\n {6}child\.ensureInvariants\(\);\n {4}\}/g, ''],
   // Ignora el error del check.
   'ic-default-code': [ENTITIES, /throw new (?!InvariantViolatedException|InvalidStateTransitionException)(\w+Error)\(/g, 'throw new InvariantViolatedException('],
+  // Un check sobre un derivado lee el campo guardado, no el getter que lo recalcula (G120).
+  'ic-derived-stored': [ENTITIES, /(this\.printTotal == null \|\| Decimal\.of\()this\.printTotal\)/g, (_, head) => `${head.replace('this.printTotal', 'this.#printTotal')}this.#printTotal)`],
   // El save no llama a ensureInvariants().
   'ic-no-call': [IMPL, GUARD_CALL, ''],
   // La guarda corre después de escribir, justo antes de devolver.

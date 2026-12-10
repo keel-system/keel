@@ -43,6 +43,8 @@ const shared = {
   'ic-children': [DOMAIN, /\n {8}foreach \(var child in \w+\)\n {8}\{\n {12}child\.EnsureInvariants\(\);\n {8}\}\n/g, '\n'],
   // Ignora el error del check.
   'ic-default-code': [DOMAIN, /throw new (?!InvariantViolatedException|InvalidStateTransitionException)(\w+Error)\(/g, 'throw new InvariantViolatedException('],
+  // `ic-derived-stored` (G120) no tiene forma aquí: la entidad no guarda el derivado (el constructor de rehidratación no
+  // lo copia del estado) y su propiedad siempre lo calcula, así que no hay valor viejo que un check pudiera leer.
   // El Save no llama a EnsureInvariants().
   'ic-no-call': [ADAPTER, GUARD_CALL, ''],
   // La guarda corre después de escribir, justo antes de devolver.

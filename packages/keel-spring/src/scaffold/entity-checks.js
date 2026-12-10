@@ -96,9 +96,17 @@ function raise(model, code, message, imports) {
 
 // ─── Las expresiones de una ruta ─────────────────────────────────────────────
 
-/** El miembro de la entidad que nombra la cabeza de una ruta: `{ expr, javaType, list }`. */
+/**
+ * El miembro de la entidad que nombra la cabeza de una ruta: `{ expr, javaType, list }`.
+ *
+ * Un DERIVADO estructurado (`computed: { sum | count }`) se lee por su getter, que lo calcula desde las hijas: el campo
+ * guarda el valor con el que se cargó la entidad y no cambia al añadir o quitar una hija (G120, tanda de purchase-orders
+ * del 2026-12-10: `total ≤ creditLimit` comparaba el total de antes de la línea nueva, y el agente lo rodeó). Es lo que
+ * hace la referencia (`evaluateInvariants`), que evalúa los checks con los derivados ya recalculados.
+ */
 function memberOf(model, entity, head) {
   const field = entity.fields.find((candidate) => candidate.name === head);
+  if (field?.computedSpec) return { expr: `get${capital(head)}()`, javaType: field.javaType, list: false, field };
   if (field) return { expr: head, javaType: field.javaType, list: Boolean(field.list), field };
   const relation = entity.relations.find((candidate) => candidate.name === head);
   const toMany = relation?.cardinality === 'one-to-many' || relation?.cardinality === 'many-to-many';

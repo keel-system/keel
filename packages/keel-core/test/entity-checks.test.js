@@ -229,7 +229,7 @@ test('el modelo lleva la guarda: los checks y las cotas de cada entidad, el plan
     const model = buildModel({ manifest, layers, stack, projection: PROBE });
     const product = model.entities.find((entity) => entity.name === 'Product');
     const image = model.entities.find((entity) => entity.name === 'ProductImage');
-    assert.equal(product.checks.length, 7, design.name);
+    assert.equal(product.checks.length, 8, design.name);
     assert.deepEqual(product.invariantPlan, invariantPlan(layers, 'Product'), design.name);
     assert.equal(product.guardsInvariants, true);
     assert.equal(image.invariantPlan, null);

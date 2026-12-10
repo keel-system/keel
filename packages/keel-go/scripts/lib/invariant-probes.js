@@ -63,6 +63,8 @@ const shared = {
   'ic-children': { files: DOMAIN, from: /\tfor _, child := range \w+\.\w+ \{\n\t\tif err := child\.EnsureInvariants\(\); err != nil \{\n\t\t\treturn err\n\t\t\}\n\t\}\n/g, to: '' },
   // Ignora el error del check.
   'ic-default-code': { files: DOMAIN, from: /return Errorf\((?!ErrInvariantViolated\b|ErrInvalidStateTransition\b)(Err\w+), "/g, to: 'return Errorf(ErrInvariantViolated, "' },
+  // `ic-derived-stored` (G120) no tiene forma aquí: el struct no tiene miembro para el derivado (Rehydrate ignora el del
+  // estado) y su accesor siempre lo calcula, así que no hay valor viejo que un check pudiera leer.
   // El Save no llama a EnsureInvariants().
   'ic-no-call': { files: ADAPTER, from: /\n\t\/\/ La guarda del agregado \(DSL 2\.31\)[^\n]*\n\tif err := \w+\.EnsureInvariants\(\); err != nil \{\n\t\treturn nil, err\n\t\}/g, to: '' },
   // La guarda corre después de escribir, justo antes de cerrar la transacción.
