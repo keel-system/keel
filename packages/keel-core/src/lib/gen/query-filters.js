@@ -228,6 +228,15 @@ export function finderNote(operation, { call }) {
       ...criteria.map((criterion) => criterionText(criterion) + (criterion.required ? '' : ' si viene')),
       ...fixed.map((entry) => `${entry.name} = ${entry.value}`)
     ];
+    // G114 (tanda de case-files, 2026-12-10): un listado acotado sin filter tiene finder solo por su alcance, y la
+    // enumeración salía vacía («solo esos: .»).
+    if (applied.length === 0) {
+      return (
+        `Las filas las busca ${call}, que build emite sin filtros del diseño: solo el alcance de la lectura, que va en el ` +
+        'ReadScope del mensaje. Una rule que restrinja algo más no la aplica el finder: si es contrato, es un designGap ' +
+        '(falta en filter o where).'
+      );
+    }
     return (
       `Las filas las busca ${call}, que build emite con los filtros del diseño y solo esos: ${applied.join('; ')}. ` +
       'Un filtro opcional sin valor no restringe' +

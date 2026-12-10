@@ -6,6 +6,7 @@
 // Lo que Go obliga a decidir: `Covers` recibe un `string`, sin el nulo de los otros tres. El vacío es el valor ausente de
 // Go, así que el claim no lo enumera nunca y un recurso sin valor queda fuera del alcance, como su null.
 
+import { scopingExemptClause, scopingListTail } from '@keel-system/keel-core/gen/read-scope';
 import { usesCallerScope } from '@keel-system/keel-core/gen/features';
 import { tokenContract } from '@keel-system/keel-core/gen/identity-providers';
 import { goString } from '../lib/go-source.js';
@@ -24,12 +25,12 @@ export const CALLER_SCOPE = { field: 'CallerScope', param: 'callerScope', port: 
 /** La nota del handler: la misma que keel-spring, keel-nest y keel-dotnet, con los nombres de Go. */
 export function callerScopeNote(model, operation) {
   if (!scopedOperation(model, operation)) return null;
-  const { over, error, exemptRoles, exemptClients = [] } = model.security.scoping;
-  const exempt = [...exemptRoles, ...exemptClients.map((client) => `cliente ${client}`)];
+  const { over, error } = model.security.scoping;
   return (
     `Alcance (security.authentication.scoping): h.${CALLER_SCOPE.param} ya está inyectado; comprueba ` +
     `h.${CALLER_SCOPE.param}.Covers(ctx, <${over} del recurso>) donde lo digan las reglas; fuera del alcance, ${error}. ` +
-    `Exentos: ${exempt.join(', ') || 'ninguno'}. En un listado, filtra por h.${CALLER_SCOPE.param}.ScopedValues(ctx) con un finder acotado que escribes tú`
+    scopingExemptClause(model.security.scoping) +
+    scopingListTail(operation, `h.${CALLER_SCOPE.param}.ScopedValues(ctx)`)
   );
 }
 

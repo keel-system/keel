@@ -15,6 +15,7 @@
 // idempotencia, el correo, los clientes salientes) llega con su incremento: el handler de hoy solo
 // inyecta lo que existe.
 
+import { scopingExemptClause, scopingListTail } from '@keel-system/keel-core/gen/read-scope';
 import { fixedReplyToNote, PARTIAL_DELIVERY_CLAUSE } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
@@ -660,8 +661,7 @@ function handlerNotes(model, operation) {
     notes.push(
       `Alcance (security.authentication.scoping): this.callerScope ya está inyectado; comprueba ` +
         `this.callerScope.covers(<${scoping.over} del recurso>) donde lo digan las reglas; fuera del alcance, ${scoping.error}. ` +
-        `Exentos: ${[...scoping.exemptRoles, ...(scoping.exemptClients ?? []).map((client) => `cliente ${client}`)].join(', ') || 'ninguno'}. En un listado, filtra por this.callerScope.scopedValues() con un ` +
-        'finder acotado que escribes tú'
+        scopingExemptClause(scoping) + scopingListTail(operation, 'this.callerScope.scopedValues()')
     );
   }
   for (const transition of operation.transitions ?? []) {

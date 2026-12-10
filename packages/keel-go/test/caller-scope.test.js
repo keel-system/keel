@@ -51,7 +51,8 @@ test('lo reciben todos los handlers, también el listado que filtra sin declarar
   const withScope = handlers.filter((file) => file.content.includes('callerScope CallerScope'));
   assert.equal(withScope.length, operations.length);
   const handler = content(files, 'internal/application/list_assets_query_handler.go');
-  assert.match(handler, /en un listado, IsExempt y ScopedValues con un finder acotado/);
+  // listAssets está en scoping.reads (DSL 2.27): lo acota el adaptador, y el comentario no manda filtrar a mano (G113).
+  assert.match(handler, /Esta lectura ya la acota el adaptador con el ReadScope del mensaje: no filtres con él/);
   assert.ok(files.some((file) => /\/server\.go$|\/main\.go$/.test(file.path) && /CallerScope:\s+security\.CallerScope\{\},/.test(file.content)));
 });
 
@@ -65,9 +66,10 @@ test('la nota del handler dice lo mismo que la de keel-dotnet, con los nombres d
   };
   const handler = content(planService({ ...withoutReads(), workspace: FIXTURES_DIR, stack: STACK }).files, 'internal/application/get_asset_query_handler.go').replace(/\n\t\/\/\s+/g, ' ');
   const dotnet = planDotnet({ ...withoutReads(), workspace: FIXTURES_DIR, stack: STACK }).files.find((file) => /GetAssetQueryHandler\.cs$/.test(file.path)).content.replace(/\n\s*\/\/\s+/g, ' ');
-  assert.match(dotnet, /comprueba callerScope\.Covers\(<Owner\.code del recurso>\) donde lo digan las reglas; fuera del alcance, ASSET_OUT_OF_SCOPE\. Exentos: vault-admin, cliente rendering-service\./);
-  assert.match(handler, /comprueba h\.callerScope\.Covers\(ctx, <Owner\.code del recurso>\) donde lo digan las reglas; fuera del alcance, ASSET_OUT_OF_SCOPE\. Exentos: vault-admin, cliente rendering-service\./);
-  assert.match(handler, /filtra por h\.callerScope\.ScopedValues\(ctx\) con un finder acotado que escribes tú/);
+  assert.match(dotnet, /comprueba callerScope\.Covers\(<Owner\.code del recurso>\) donde lo digan las reglas; fuera del alcance, ASSET_OUT_OF_SCOPE\. Exentos: vault-admin, cliente rendering-service \(covers ya los admite/);
+  assert.match(handler, /comprueba h\.callerScope\.Covers\(ctx, <Owner\.code del recurso>\) donde lo digan las reglas; fuera del alcance, ASSET_OUT_OF_SCOPE\. Exentos: vault-admin, cliente rendering-service \(covers ya los admite/);
+  // getAsset es una lectura por id, no un listado: la nota no habla de filtrar uno (G112).
+  assert.doesNotMatch(handler, /filtra por h\.callerScope\.ScopedValues\(ctx\)/);
 });
 
 test('el arnés da ScopedResource y TokenWithScope con el mismo usuario que los otros tres', () => {

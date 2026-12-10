@@ -13,6 +13,7 @@
 // lo que cuelga de capas que keel-dotnet todavía no genera (el almacén de idempotencia, el correo, los clientes
 // salientes) llega con su incremento: el handler de hoy solo inyecta lo que existe.
 
+import { scopingExemptClause, scopingListTail } from '@keel-system/keel-core/gen/read-scope';
 import { fixedReplyToNote, PARTIAL_DELIVERY_CLAUSE } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
@@ -598,11 +599,10 @@ function handlerNotes(model, operation) {
   }
   const scoping = model.security?.scoping;
   if (scopedOperation(model, operation)) {
-    const exempt = [...scoping.exemptRoles, ...(scoping.exemptClients ?? []).map((client) => `cliente ${client}`)];
     notes.push(
       `Alcance (security.authentication.scoping): callerScope ya está inyectado; comprueba ` +
         `callerScope.Covers(<${scoping.over} del recurso>) donde lo digan las reglas; fuera del alcance, ${scoping.error}. ` +
-        `Exentos: ${exempt.join(', ') || 'ninguno'}. En un listado, filtra por callerScope.ScopedValues() con un finder acotado que escribes tú`
+        scopingExemptClause(scoping) + scopingListTail(operation, 'callerScope.ScopedValues()')
     );
   }
   for (const transition of operation.transitions ?? []) {

@@ -480,7 +480,7 @@ function handlerNotes(model, operation) {
   // La búsqueda con finder (DSL 2.22) ya aplica sus filtros, plegado incluido: su nota sustituye a las de los filtros de texto.
   const finder = operation.finder;
   const entity = finder && model.entities.find((candidate) => candidate.name === finder.entity);
-  const finderText = finderNote(operation, { call: finder ? finderCall(finder, repositoryParam(entity)) : '' });
+  const finderText = finderNote(operation, { call: finder ? finderCall(finder, repositoryParam(entity), operation.messageKind === 'query' ? 'query' : 'cmd') : '' });
   if (finderText) notes.push(finderText);
   // La lectura acotada (DSL 2.27): el adaptador ya filtra; la nota neutral dice qué pasar y que no se filtre a mano.
   // El historial (DSL 2.29): la nota neutral, con la llamada al puerto de la raíz.
@@ -490,7 +490,7 @@ function handlerNotes(model, operation) {
     const historyRead = history.handlerNote(model, operation, repositoryParam({ name: operation.historyOf }));
     if (historyRead) notes.push(historyRead);
   }
-  const scopedRead = readScopeHandlerNote(model, operation, finder ? finderCall(finder, repositoryParam(entity)) : '');
+  const scopedRead = readScopeHandlerNote(model, operation, finder ? finderCall(finder, repositoryParam(entity), operation.messageKind === 'query' ? 'query' : 'cmd') : '');
   if (scopedRead) notes.push(scopedRead);
   if (!finder) for (const note of textFilterNotes(model, operation)) notes.push(note);
   notes.push(...idempotencyNotes(model, operation));

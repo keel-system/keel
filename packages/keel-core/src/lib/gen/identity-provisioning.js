@@ -23,6 +23,7 @@ import {
   NO_ROLE_USER,
   FOREIGN_RESOURCE_SERVER,
   scopedValue,
+  scopedResourceIsClient,
   usesTokens,
   testM2mClients,
   serviceClientSecret,
@@ -157,9 +158,15 @@ function credentialsEnv(model, platform) {
       `# Alcance por recurso: el claim '${security.scoping.claim}' de los usuarios NO exentos lleva`,
       '# este valor. Los escenarios que ejercitan el alcance crean el recurso con este código y',
       '# comprueban el rechazo sobre cualquier otro: se lee de aquí, no se escribe a mano.',
-      '# Hay además un cliente máquina con ESE MISMO nombre, para que el recurso acotado pueda',
-      '# originar tráfico por HTTP; sin él, el alcance solo sería ejercitable por vías indirectas.',
-      '# Su secreto es el compartido de la matriz de prueba (AUTH_CLIENT_SECRET).',
+      // G115 (tanda de case-files, 2026-12-10): el cliente con ese nombre solo existe si el diseño declara clientes
+      // máquina; sin ellos el recurso es el valor de reserva, y el comentario prometía un cliente que nadie crea.
+      ...(scopedResourceIsClient(model)
+        ? [
+            '# Hay además un cliente máquina con ESE MISMO nombre, para que el recurso acotado pueda',
+            '# originar tráfico por HTTP; sin él, el alcance solo sería ejercitable por vías indirectas.',
+            '# Su secreto es el compartido de la matriz de prueba (AUTH_CLIENT_SECRET).'
+          ]
+        : []),
       exempt.length > 0 ? `# Exentos (su token no lleva el claim): ${exempt.join(', ')}` : '# Ningún rol exento.',
       `AUTH_SCOPED_RESOURCE=${scopedValue(model)}`
     );

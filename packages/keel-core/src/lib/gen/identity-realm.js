@@ -41,6 +41,14 @@ const SCOPED_FALLBACK = 'keel-scoped-resource';
 export function scopedValue(model) {
   return model.security?.scoping?.testResource ?? SCOPED_FALLBACK;
 }
+
+/**
+ * ¿El recurso acotado de prueba es además un cliente máquina del diseño? Lo es cuando el diseño declara alguno (el
+ * recurso toma el nombre del primero, model.js); con el valor de reserva no hay ningún cliente que se llame así.
+ */
+export function scopedResourceIsClient(model) {
+  return scopedValue(model) !== SCOPED_FALLBACK;
+}
 /** El segundo usuario de un rol: `tokenFor(rol, 2)` en el arnés. */
 export function secondUserOf(role) {
   return `${role}-2`;

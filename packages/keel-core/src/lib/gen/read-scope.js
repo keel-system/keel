@@ -576,3 +576,21 @@ export const OPTIONAL_AUTH_SABOTAGES = [
   { id: 'oa-degrade', breaks: 'un token inválido se trata como anónimo', falls: ['OA-3'] },
   { id: 'oa-ignore-token', breaks: 'con optional nunca hay identidad', falls: ['OA-2'] }
 ];
+
+/**
+ * La cola de la nota del alcance (`scoping`) de una operación que lo comprueba en el handler: cómo filtrar un LISTADO
+ * que no está en `reads`. Solo en una query que devuelve una lista o una página; en un comando o una lectura por id no
+ * dice nada (G112, tanda de case-files, 2026-12-10: la frase salía en `openCase`, un comando, y en un diseño con
+ * `reads` contradice a DSL 2.27, donde el listado lo acota el adaptador). La misma en los cuatro generadores, con la
+ * llamada de su lenguaje.
+ */
+export function scopingListTail(operation, scopedValuesCall) {
+  const listing = (operation?.kind ?? 'command') === 'query' && Boolean(operation.returnsList || operation.paginated);
+  return listing ? `. En un listado, filtra por ${scopedValuesCall} con un finder acotado que escribes tú` : '';
+}
+
+/** Lo que la nota dice de los exentos: `covers` ya los admite, y comprobarlos aparte duplica la regla (tanda de case-files, go). */
+export function scopingExemptClause(scoping) {
+  const exempt = [...(scoping.exemptRoles ?? []), ...(scoping.exemptClients ?? []).map((client) => `cliente ${client}`)];
+  return exempt.length > 0 ? `Exentos: ${exempt.join(', ')} (covers ya los admite: no los compruebes aparte)` : 'Exentos: ninguno';
+}

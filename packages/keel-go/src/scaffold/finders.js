@@ -372,10 +372,12 @@ func likeLiteral(text string) string {
 }
 
 /** La llamada que nombra la nota del handler, en la grafía de Go. */
-export function finderCall(finder, repository) {
+// `variable` es el nombre del mensaje en el handler (query o cmd): la nota con `msg` no casaba con el código (tanda de
+// case-files, 2026-12-10).
+export function finderCall(finder, repository, variable = 'msg') {
   const args = ['ctx'];
-  if (hasFilter(finder)) args.push(`domain.${filterTypeName(finder)}{${finder.criteria.map((criterion) => `${goExported(criterion.name)}: msg.${goExported(criterion.name)}`).join(', ')}}`);
-  if (finder.result === 'page') args.push('msg.Pageable');
-  if (finder.scope) args.push(`msg.${READ_SCOPE_FIELD}`);
+  if (hasFilter(finder)) args.push(`domain.${filterTypeName(finder)}{${finder.criteria.map((criterion) => `${goExported(criterion.name)}: ${variable}.${goExported(criterion.name)}`).join(', ')}}`);
+  if (finder.result === 'page') args.push(`${variable}.Pageable`);
+  if (finder.scope) args.push(`${variable}.${READ_SCOPE_FIELD}`);
   return `h.${repository}.${finderMethod(finder)}(${args.join(', ')})`;
 }

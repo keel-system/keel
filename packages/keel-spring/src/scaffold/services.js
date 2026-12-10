@@ -5,6 +5,7 @@
 // donde el agente implementa la lógica. Los handlers dependen del PUERTO de
 // dominio (domain/repository) y del mapper de aplicación, nunca del JPA.
 
+import { scopingExemptClause, scopingListTail } from '@keel-system/keel-core/gen/read-scope';
 import { DEFAULT_IDEMPOTENCY_TTL_SECONDS } from '@keel-system/keel-core/gen/request-idempotency';
 import { constraintErrors } from '@keel-system/keel-core/gen/constraint-errors';
 import { fixedReplyToNote, PARTIAL_DELIVERY_CLAUSE } from '@keel-system/keel-core/gen/mail-message';
@@ -782,8 +783,8 @@ function renderHandler(model, service, operation) {
     notes.push(
       `Alcance (security.authentication.scoping): inyecta CallerScope (application.support), que build ya ` +
         `generó con su adaptador JWT, y comprueba callerScope.covers(<${scoping.over} del recurso>) donde lo ` +
-        `digan las reglas; fuera del alcance, ${scoping.error}. Exentos: ${[...scoping.exemptRoles, ...(scoping.exemptClients ?? []).map((client) => `cliente ${client}`)].join(', ') || 'ninguno'}. ` +
-        `En un listado, filtra por callerScope.scopedValues() con un finder acotado que escribes tú`
+        `digan las reglas; fuera del alcance, ${scoping.error}. ${scopingExemptClause(scoping)}` +
+        scopingListTail(operation, 'callerScope.scopedValues()')
     );
   }
   for (const eventName of operation.emits) {

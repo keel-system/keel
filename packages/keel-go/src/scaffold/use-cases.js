@@ -95,7 +95,11 @@ export function handlerDependencies(model, operation) {
     deps.push({
       name: CALLER_SCOPE.param,
       type: CALLER_SCOPE.port,
-      doc: `${CALLER_SCOPE.param} es el alcance por recurso del llamante (security.authentication.scoping). Si una regla acota esta operación: Covers para un recurso; en un listado, IsExempt y ScopedValues con un finder acotado que escribes tú.`,
+      // G113 (tanda de case-files, 2026-12-10): en una lectura acotada (DSL 2.27) el alcance lo aplica el adaptador con el
+      // ReadScope del mensaje, y la coletilla del listado contradecía su nota («no filtres a mano»).
+      doc: operation.readScope
+        ? `${CALLER_SCOPE.param} es el alcance por recurso del llamante (security.authentication.scoping). Esta lectura ya la acota el adaptador con el ReadScope del mensaje: no filtres con él.`
+        : `${CALLER_SCOPE.param} es el alcance por recurso del llamante (security.authentication.scoping). Si una regla acota esta operación: Covers para un recurso (ya admite a los exentos); en un listado, ScopedValues con un finder acotado que escribes tú.`,
       arg: `deps.${CALLER_SCOPE.field}`
     });
   }
