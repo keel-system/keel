@@ -325,15 +325,19 @@ test('docs/openapi.yaml: el value object compuesto lleva sus cotas (G104)', () =
 {
   const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
   for (const [generator, plan] of Object.entries(GENERATORS)) {
-    test(`${generator}: registerApplication nombra la constraint rival y manda comprobar antes (G107)`, () => {
+    test(`${generator}: registerApplication nombra la rival y solo la ganadora se comprueba antes (G107, G108)`, () => {
       const files = plan({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
       const handler = flat(String(files.find((file) => /register.?application.?command.?handler/i.test(file.path)).content));
-      for (const [code, rival] of [['APPLICATION_ALREADY_EXISTS', 'CREDENTIAL_ALREADY_ASSIGNED'], ['CREDENTIAL_ALREADY_ASSIGNED', 'APPLICATION_ALREADY_EXISTS']]) {
-        const note = handler.slice(handler.indexOf(`Error: ${code} (HTTP 409)`));
-        assert.ok(note.includes(`el mismo guardado puede violar también la de ${rival}`), `${code}: no nombra la rival`);
-        assert.ok(note.includes('Una regla de esta operación los ordena: comprueba ANTES de guardar'), `${code}: no manda comprobar antes`);
-        assert.ok(!note.split('Error:')[1].includes('No hace falta comprobarlo antes'), `${code}: sigue diciendo que no hace falta`);
-      }
+      const noteOf = (code) => `Error:${handler.slice(handler.indexOf(`Error: ${code} (HTTP 409)`)).split('Error:')[1]}`;
+      const winner = noteOf('APPLICATION_ALREADY_EXISTS');
+      const loser = noteOf('CREDENTIAL_ALREADY_ASSIGNED');
+      assert.ok(winner.includes('el mismo guardado puede violar también la de CREDENTIAL_ALREADY_ASSIGNED'), 'la ganadora no nombra la rival');
+      assert.ok(loser.includes('el mismo guardado puede violar también la de APPLICATION_ALREADY_EXISTS'), 'la perdedora no nombra la rival');
+      // G108: la regla cita solo a APPLICATION_ALREADY_EXISTS, así que esa gana y la otra no se comprueba antes.
+      assert.ok(winner.includes('da la precedencia a APPLICATION_ALREADY_EXISTS: compruébalo ANTES de guardar'), 'la ganadora no manda comprobar antes');
+      assert.ok(loser.includes('da la precedencia a APPLICATION_ALREADY_EXISTS, no a este'), 'la perdedora no dice que pierde');
+      assert.ok(loser.includes('este no hace falta comprobarlo antes'), 'la perdedora sigue pidiendo comprobarla');
+      assert.ok(!loser.includes('compruébalo ANTES de guardar'), 'la perdedora manda comprobarla antes');
     });
   }
 }

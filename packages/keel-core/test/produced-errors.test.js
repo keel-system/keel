@@ -24,3 +24,13 @@ test('con rivales y una regla que los ordena: comprobar antes', () => {
   assert.match(note, /Una regla de esta operación los ordena: comprueba ANTES de guardar/);
   assert.doesNotMatch(note, /No hace falta comprobarlo antes/);
 });
+
+// G108: si la regla cita a una sola, esa gana; la nota de la perdedora no pide comprobarla antes.
+test('con una ganadora citada por la regla: la ganadora se comprueba antes y la perdedora no', () => {
+  const produced = { ...base, competing: ['B_TAKEN'], ordered: true, winner: 'A_EXISTS' };
+  const winner = producedErrorNote({ code: 'A_EXISTS', http: 409, produced });
+  assert.match(winner, /da la precedencia a A_EXISTS: compruébalo ANTES de guardar/);
+  const loser = producedErrorNote({ code: 'B_TAKEN', http: 409, produced: { ...produced, competing: ['A_EXISTS'] } });
+  assert.match(loser, /da la precedencia a A_EXISTS, no a este: comprueba antes A_EXISTS, y este no hace falta comprobarlo antes/);
+  assert.doesNotMatch(loser, /compruébalo ANTES de guardar/);
+});

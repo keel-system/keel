@@ -69,21 +69,40 @@ export function producedErrors(model, operation) {
   const constraintCodes = [...produced].filter(([, entry]) => entry.source === 'constraint').map(([code]) => code);
   if (constraintCodes.length > 1) {
     const rules = (operation.rules ?? []).map(String).join('\n').toUpperCase();
-    const ordered = constraintCodes.some((code) => new RegExp(`(^|[^A-Z0-9_])${code}([^A-Z0-9_]|$)`).test(rules));
+    const cited = constraintCodes.filter((code) => new RegExp(`(^|[^A-Z0-9_])${code}([^A-Z0-9_]|$)`).test(rules));
+    // G108 (control de mailer-guard-mongo limpia, 2026-12-10): la nota era la misma para las dos, y la de la que
+    // PIERDE también mandaba comprobarla antes; los cuatro agentes comprobaban las dos (una consulta por credencial
+    // de más). Si la regla cita a UNA sola, esa gana y las demás no se comprueban; si cita a varias, el orden es prosa.
+    const winner = cited.length === 1 ? cited[0] : null;
     for (const code of constraintCodes) {
       produced.get(code).competing = constraintCodes.filter((other) => other !== code);
-      produced.get(code).ordered = ordered;
+      produced.get(code).ordered = cited.length > 0;
+      produced.get(code).winner = winner;
     }
   }
   return produced;
 }
 
 /** La cola de la nota de una constraint con rivales en el mismo guardado (G107). */
-function competingClause({ competing, ordered }) {
+function competingClause({ code, competing, ordered, winner }) {
   const others = competing.join(', ');
   const head =
     ` Ojo: el mismo guardado puede violar también la de ${others}, y cuál salta primero lo decide el motor, no el ` +
     'diseño (la traducción solo ve la que saltó).';
+  if (winner === code) {
+    return (
+      head +
+      ` Una regla de esta operación da la precedencia a ${code}: compruébalo ANTES de guardar, con la consulta del ` +
+      `puerto, para que gane aunque ${others} también se viole; la constraint sigue cubriendo la carrera.`
+    );
+  }
+  if (winner) {
+    return (
+      head +
+      ` Una regla de esta operación da la precedencia a ${winner}, no a este: comprueba antes ${winner}, y este no ` +
+      'hace falta comprobarlo antes (la constraint lo cubre).'
+    );
+  }
   return ordered
     ? head +
         ' Una regla de esta operación los ordena: comprueba ANTES de guardar, con la consulta del puerto, los que ' +
@@ -124,7 +143,7 @@ export function producedErrorNote({ code, http, produced }) {
     'persistencia generada lo traduce (también en la carrera).';
   const effect = ' Si el handler hace algo que la transacción no deshace antes de guardar, compruébalo con la consulta ' +
     'del puerto antes de ese efecto.';
-  if (produced.competing?.length) return base + competingClause(produced) + effect;
+  if (produced.competing?.length) return base + competingClause({ code, ...produced }) + effect;
   return (
     base + ' No hace falta comprobarlo antes; solo si el handler hace ' +
     'algo que la transacción no deshace antes de guardar, compruébalo con la consulta del puerto antes de ese efecto.'
