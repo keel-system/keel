@@ -52,10 +52,10 @@ export function conditionalWriteBlock(model, root, ctx, sample) {
 // muestra es suya.
 function deleteLoadedProbe(name, idName) {
   return `
-    const mine = await repository.loadExpecting(saved.${idName}, null);
+    const loadedToDelete = await repository.loadExpecting(saved.${idName}, null);
     await repository.save(await repository.findById(saved.${idName}));
     try {
-      await repository.deleteLoaded(mine);
+      await repository.deleteLoaded(loadedToDelete);
       check('${name} CW-13: borrar tras otra escritura es el 409 y no borra', false, 'borró');
     } catch (error) {
       const translated = designError(error);

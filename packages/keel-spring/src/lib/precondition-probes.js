@@ -63,6 +63,7 @@ export function adapterTestClass(model, { packages, document, datasource, collab
     'org.springframework.context.annotation.Import',
     'org.springframework.dao.OptimisticLockingFailureException',
     `${packages.errors}.PreconditionFailedException`,
+    `${packages.errors}.DomainException`,
     'static org.junit.jupiter.api.Assertions.assertEquals',
     'static org.junit.jupiter.api.Assertions.assertFalse',
     'static org.junit.jupiter.api.Assertions.assertThrows',
@@ -142,7 +143,7 @@ ${document
             ${port}.save(late);
         }), "CW-5: se guardó encima de otra escritura");`}
         assertFalse(thrown instanceof PreconditionFailedException, "CW-5: el conflicto de la ventana salió como 412");
-        assertTrue(thrown instanceof OptimisticLockingFailureException, "CW-5: no es el conflicto de concurrencia (409): " + thrown);
+        assertTrue(concurrencyConflict(thrown), "CW-5: no es el conflicto de concurrencia (409): " + thrown);
     }`);
     // CW-13 (G116): el borrado de una escritura condicional borra con la versión CARGADA. Otra escritura confirmada entre
     // la carga y el borrado es el 409 y el agregado sigue ahí; con la versión vigente, borra.
@@ -165,7 +166,7 @@ ${document
             ${port}.deleteLoaded(mine);
         }), "CW-13: borró encima de otra escritura");`}
         assertFalse(thrown instanceof PreconditionFailedException, "CW-13: el conflicto del borrado salió como 412");
-        assertTrue(thrown instanceof OptimisticLockingFailureException, "CW-13: no es el conflicto de concurrencia (409): " + thrown);
+        assertTrue(concurrencyConflict(thrown), "CW-13: no es el conflicto de concurrencia (409): " + thrown);
         assertTrue(${port}.findById(saved.${id}).isPresent(), "CW-13: el borrado perdedor se llevó la versión del otro");
         ${port}.deleteLoaded(${port}.loadExpecting(saved.${id}, null).orElseThrow());
         assertTrue(${port}.findById(saved.${id}).isEmpty(), "CW-13: con la versión vigente no borró");
@@ -230,6 +231,15 @@ class ${ADAPTER_CLASS} {
 
 ${fields.join('\n\n')}
 ${tests.join('\n')}
+
+    /**
+     * El conflicto de concurrencia (409): la excepción de Spring dentro de una transacción ajena, o ya traducida al error
+     * del diseño cuando el save o el borrado abren la suya (PersistenceErrors.asContractError, 2026-11-30).
+     */
+    private static boolean concurrencyConflict(RuntimeException thrown) {
+        return thrown instanceof OptimisticLockingFailureException
+                || (thrown instanceof DomainException error && Integer.valueOf(409).equals(error.getHttpStatus()));
+    }
 
     /** La versión de la raíz como número: un Long con 'all', un int con 'declared' (T5). */
     private static long version(Object aggregate) {
