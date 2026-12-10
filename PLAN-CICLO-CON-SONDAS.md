@@ -724,5 +724,14 @@ Huecos nuevos del generador:
 13. **Control de `policy-drafts`** (lote `policy-drafts-20261210-1315`, generadores en `1fdf688a`): **4×OK** en los 12 escenarios declarados, con unos 17 k tokens de salida por corrida y `audit` sin nada sin declarar. G116 se confirma en las cuatro corridas: el agente borra con `deleteLoaded` y el gate lo ve. Ningún hueco nuevo en el código emitido. Registro en `docs/corridas/2026-12-10-policy-drafts-<tech>-<motor>-control.md`.
    - **G117, candidato del arnés, PARA DECIDIR**: `score-scenarios.sh` acepta ids inventados con el sufijo de un id declarado (`FL-DRF-001-V`, que el agente de nest puso a sus casos de rechazo 400) y cuenta testcases en vez de ids distintos. Por eso nest da 29 donde el diseño declara 12. El veredicto no cambia, pero el número miente. La pertenencia está en `keel-core/gen/junit-scoring.js`, el recuento en el `integration-tests.js` de los cuatro, y la convención no dice con qué id van los casos de rechazo.
    **G117, HECHO (`1297b16c`, redes en `0b6a91c2`)**: el `RESULTADO` de `score-scenarios.sh` cuenta escenarios DECLARADOS, no pruebas. Lo hace `SCENARIO_COUNTS` (neutral, en `keel-core/gen/junit-scoring.js`), que usan los cuatro. Cada fila va al id declarado más largo que la contiene (`FL-DRF-002-B` no es de `FL-DRF-002`), y un escenario sale en FALLO si falla cualquiera de sus pruebas. Las prolongaciones siguen pudiendo tumbar su escenario; ya no suman. La pertenencia por prefijo se queda: es deliberada. La miden 4 casos de `keel-core/test/junit-scoring.test.js` que ejecutan el bash, falsados con «contar filas» (caen 2) y «el primer id que casa» (caen 3). El `harness-check` de keel-nest, keel-dotnet y keel-go afirma el recuento nuevo contra la `infra/` real, y sale en verde. La convención de pruebas no se tocó.
+14. **Sonda `title-search`** (búsqueda, DSL 2.32; keel-probes `768f5db`), desde cero. Un catálogo de títulos con una sola búsqueda paginada:
+   - búsqueda libre sin mayúsculas ni acentos sobre nombre, autor y resumen;
+   - `statuses` con `op: in`, repetido y con comas (la lista vacía es 400);
+   - `notSeries` con `op: ne`, donde un título sin colección sale;
+   - `maxPrice`;
+   - `sortable` por punto de código («Árboles» detrás de «Zalacaín»);
+   - la página fuera de rango;
+   - un `catalogCode` único con `compare: ignore-case`.
+   Son 15 escenarios. Queda 13/13, con el careo limpio en la primera pasada, y `check` sale sin avisos en los cuatro. `--setup-only` listo, con spring y dotnet en PostgreSQL y nest y go en MySQL. Hay 28 de 35 mecanismos con sonda (entran `search`, `finder-in-ne` y `folded-text`). Siguiente: lanzar su tanda.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
