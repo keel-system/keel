@@ -2,6 +2,7 @@
 // La nota del handler ya no dice «Error: lanzar/devolver <code>» para él, sino que no es del handler; y el TODO del
 // método semántico pide validar la regla del diseño que no sea una invariante. Lo mismo en los cuatro generadores.
 
+import fs from 'node:fs';
 import { AWAITING_SINCE_MARKERS } from '@keel-system/keel-core/gen/awaiting-since';
 import { SWEEP_RACE_MARKERS } from '@keel-system/keel-core/gen/race-notes';
 import test from 'node:test';
@@ -180,3 +181,26 @@ test('keel-spring: el inicio del plazo no lleva @CreatedDate', () => {
   const jpa = String(files.find((file) => /ReservationJpa\.java$/.test(file.path)).content);
   assert.doesNotMatch(jpa, /@CreatedDate\s+@Column\(name = "created_at"\)/);
 });
+
+// G92 (tercer control de stock-reservation): infra/check-deadlines.sh se emitía en los cuatro y solo el agente de calidad
+// de keel-spring lo ejecutaba; la fila clock de G89 no la corrió nadie en nest, dotnet ni go. Los cuatro lo nombran y
+// llevan su línea en el informe de cierre.
+for (const tech of ['spring', 'nest', 'dotnet', 'go']) {
+  test(`keel-${tech}: el agente de calidad ejecuta check-deadlines.sh y lo informa`, () => {
+    const quality = fs.readFileSync(new URL(`../../keel-${tech}/assets/agents/keel-${tech}-quality.md`, import.meta.url), 'utf8');
+    assert.match(quality, /bash infra\/check-deadlines\.sh/);
+    assert.match(quality, /^deadlines: OK \| KO \| N\/A/m);
+  });
+}
+
+// G91 (tercer control de stock-reservation, medido contra LocalStack 3.8): al parar la réplica, el arnés de los cuatro
+// espera a que caduquen sus sondeos largos de SQS (orphanPollDrainMs); sin ello, el siguiente mensaje se quedaba 30 s en
+// un sondeo huérfano. Solo con SNS/SQS.
+for (const [generator, plan] of Object.entries(GENERATORS)) {
+  test(`${generator}: el Stop de la réplica espera los sondeos huérfanos de SQS, y solo con SNS/SQS`, () => {
+    const harness = (broker) =>
+      plan({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker } }).files.map((file) => String(file.content ?? '')).join('\n');
+    assert.match(harness('snssqs'), /G91: los sondeos largos de SQS[\s\S]{0,260}11000/);
+    assert.doesNotMatch(harness('rabbitmq'), /G91: los sondeos largos/);
+  });
+}

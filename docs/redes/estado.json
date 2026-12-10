@@ -10,13 +10,13 @@
     "date": "2026-12-07"
   },
   "keel-nest:ts-check": {
-    "commit": "35999105cf6a09bbf1ecbfd44408e61d3e22557c",
+    "commit": "a9179f87c0c87eaac23b84c12529d492321f79fa",
     "dirty": true,
-    "date": "2026-12-09"
+    "date": "2026-12-10"
   },
   "keel-spring:compile-check --subjects": {
-    "commit": "35999105cf6a09bbf1ecbfd44408e61d3e22557c",
+    "commit": "a9179f87c0c87eaac23b84c12529d492321f79fa",
     "dirty": true,
-    "date": "2026-12-09"
+    "date": "2026-12-10"
   }
 }
