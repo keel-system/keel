@@ -17,23 +17,33 @@ import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { EMBEDDED_MONGO_VERSION } from '../../../packages/keel-spring/src/lib/assets.js';
 
-// La distribución que flapdoodle detecta en el sandbox (medido el 2026-12-10: debian11). Si cambia la imagen base del
-// sandbox y flapdoodle pide otra URL, la prueba volverá a salir por la descarga: el nombre del archivo pedido está en el
-// XML de MailerGuardMongoApplicationTests.
+// DOS distribuciones, medidas el 2026-12-10. El sandbox es Debian 13, que flapdoodle 4.33 no conoce: pide el binario de
+// Debian 11 (`SANDBOX_MONGO_DISTRO`, de ahí la ruta de su caché), y ese binario enlaza OpenSSL 1.1, que Debian 13 no
+// trae («libcrypto.so.1.1: cannot open shared object file»). El de Debian 12 enlaza OpenSSL 3 y arranca (contextLoads en
+// verde), así que se coloca ESE archivo en la ruta que pide flapdoodle (`SANDBOX_MONGO_BINARY_DISTRO`): flapdoodle no
+// comprueba el contenido del archivo de su caché. Si cambia la imagen del sandbox, la URL pedida está en el XML de
+// <App>Tests.
 export const SANDBOX_MONGO_DISTRO = 'debian11';
+export const SANDBOX_MONGO_BINARY_DISTRO = 'debian12';
 const SERVER = 'https://fastdl.mongodb.org';
 
 const md5 = (text) => crypto.createHash('md5').update(text).digest('hex');
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const slug = (text) => text.replace(/\//g, '').replace(/[^A-Za-z0-9]/g, '-');
 
-/** La URL del archivo y su ruta relativa dentro de ~/.embedmongo, como las calcula flapdoodle. */
-export function embeddedMongoArchive(version = EMBEDDED_MONGO_VERSION, distro = SANDBOX_MONGO_DISTRO) {
-  const urlPath = `/linux/mongodb-linux-x86_64-${distro}-${version}.tgz`;
+const urlPathOf = (version, distro) => `/linux/mongodb-linux-x86_64-${distro}-${version}.tgz`;
+
+/**
+ * El archivo que se descarga (`url`, del binario que arranca en el sandbox) y la ruta relativa dentro de ~/.embedmongo
+ * donde flapdoodle busca el que pide (`relativePath`, calculada como la calcula flapdoodle).
+ */
+export function embeddedMongoArchive(version = EMBEDDED_MONGO_VERSION, distro = SANDBOX_MONGO_DISTRO, binaryDistro = SANDBOX_MONGO_BINARY_DISTRO) {
+  const requested = urlPathOf(version, distro);
+  const binary = urlPathOf(version, binaryDistro);
   return {
-    url: `${SERVER}${urlPath}`,
-    fileName: path.posix.basename(urlPath),
-    relativePath: ['archives', slug(SERVER.replace('://', '-')), md5(SERVER), slug(urlPath), sha256(urlPath), 'archive.tgz'].join('/'),
+    url: `${SERVER}${binary}`,
+    fileName: path.posix.basename(binary),
+    relativePath: ['archives', slug(SERVER.replace('://', '-')), md5(SERVER), slug(requested), sha256(requested), 'archive.tgz'].join('/'),
   };
 }
 

@@ -193,7 +193,8 @@ git init -q && git add -A && git commit -qm "build: keel-$TECH sobre $SERVICE (s
 echo "proyecto: $PWD ($(git rev-parse --short HEAD))"
 if [ "$TECH" = nest ]; then npm install --no-audit --no-fund >/dev/null; fi
 
-# El mongod embebido del perfil `test` de keel-spring documental: el proxy del sandbox corta fastdl.mongodb.org, así que
+# El mongod embebido del perfil `test` de keel-spring documental: el proxy del sandbox corta fastdl.mongodb.org (y el
+# binario que pide flapdoodle no arranca en Debian 13: va el de Debian 12, ver lib/embedded-mongo.js), así que
 # cloud-runs.js lo sube y aquí se deja donde flapdoodle lo busca (lib/embedded-mongo.js). Sin él, contextLoads falla.
 if [ -f "$WORKSPACE/embedmongo-archive.tgz" ] && [ -f "$WORKSPACE/embedmongo.path" ]; then
   step "mongod embebido de flapdoodle (precargado)"
