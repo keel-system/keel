@@ -61,7 +61,36 @@ export function producedErrors(model, operation) {
     if (!code || !declared.has(code) || produced.has(code) || !roots.has(root)) continue;
     produced.set(code, { source: 'constraint', root, constraint: constraint.constraint });
   }
+  // G107 (control de mailer-guard-mongo, 2026-12-10): con dos constraints en el mismo guardado (la clave y las
+  // credenciales de registerApplication), cuál salta primero lo decide el motor (el orden de sus índices, la tabla de
+  // elementos detrás de la fila), no el diseño; y la traducción solo ve la que saltó. La nota decía «no hace falta
+  // comprobarlo antes» a las dos, y la regla de la operación ordena que gane APPLICATION_ALREADY_EXISTS: los agentes de
+  // spring y go añadieron la comprobación por su cuenta, y los otros dos no. Cada una nombra ahora a sus rivales.
+  const constraintCodes = [...produced].filter(([, entry]) => entry.source === 'constraint').map(([code]) => code);
+  if (constraintCodes.length > 1) {
+    const rules = (operation.rules ?? []).map(String).join('\n').toUpperCase();
+    const ordered = constraintCodes.some((code) => new RegExp(`(^|[^A-Z0-9_])${code}([^A-Z0-9_]|$)`).test(rules));
+    for (const code of constraintCodes) {
+      produced.get(code).competing = constraintCodes.filter((other) => other !== code);
+      produced.get(code).ordered = ordered;
+    }
+  }
   return produced;
+}
+
+/** La cola de la nota de una constraint con rivales en el mismo guardado (G107). */
+function competingClause({ competing, ordered }) {
+  const others = competing.join(', ');
+  const head =
+    ` Ojo: el mismo guardado puede violar también la de ${others}, y cuál salta primero lo decide el motor, no el ` +
+    'diseño (la traducción solo ve la que saltó).';
+  return ordered
+    ? head +
+        ' Una regla de esta operación los ordena: comprueba ANTES de guardar, con la consulta del puerto, los que ' +
+        'deben ganar, en ese orden; la constraint sigue cubriendo la carrera.'
+    : head +
+        ' Si el diseño los ordena (una regla o el «Orden de evaluación» de su escenario), comprueba antes de guardar, ' +
+        'con la consulta del puerto, los que deben ganar; si no, no hace falta comprobarlo antes.';
 }
 
 /** La línea de la nota para un error que produce build, la misma en los cuatro (sustituye a «Error: lanzar …»). */
@@ -91,9 +120,13 @@ export function producedErrorNote({ code, http, produced }) {
       'ventana de restauración. No compruebes la ventana a mano.'
     );
   }
+  const base = `Error: ${code} (HTTP ${http}) lo produce la constraint ${produced.constraint} de ${produced.root} al guardar, y la ` +
+    'persistencia generada lo traduce (también en la carrera).';
+  const effect = ' Si el handler hace algo que la transacción no deshace antes de guardar, compruébalo con la consulta ' +
+    'del puerto antes de ese efecto.';
+  if (produced.competing?.length) return base + competingClause(produced) + effect;
   return (
-    `Error: ${code} (HTTP ${http}) lo produce la constraint ${produced.constraint} de ${produced.root} al guardar, y la ` +
-    'persistencia generada lo traduce (también en la carrera). No hace falta comprobarlo antes; solo si el handler hace ' +
+    base + ' No hace falta comprobarlo antes; solo si el handler hace ' +
     'algo que la transacción no deshace antes de guardar, compruébalo con la consulta del puerto antes de ese efecto.'
   );
 }

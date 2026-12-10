@@ -318,3 +318,22 @@ test('docs/openapi.yaml: el value object compuesto lleva sus cotas (G104)', () =
   assert.match(block, /name:\n\s+type: string\n(\s+\S.*\n)*?\s+maxLength: 64/);
   assert.match(block, /description:\n\s+type: string\n\s+maxLength: 255/);
 });
+
+// G107 (control de mailer-guard-mongo, 2026-12-10): dos constraints en el mismo guardado (la clave y las credenciales de
+// registerApplication) y una regla que ordena sus errores. Cuál salta primero lo decide el motor, así que la nota ya no
+// dice «no hace falta comprobarlo antes»: nombra la rival y, porque la regla las ordena, manda comprobar antes.
+{
+  const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  for (const [generator, plan] of Object.entries(GENERATORS)) {
+    test(`${generator}: registerApplication nombra la constraint rival y manda comprobar antes (G107)`, () => {
+      const files = plan({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
+      const handler = flat(String(files.find((file) => /register.?application.?command.?handler/i.test(file.path)).content));
+      for (const [code, rival] of [['APPLICATION_ALREADY_EXISTS', 'CREDENTIAL_ALREADY_ASSIGNED'], ['CREDENTIAL_ALREADY_ASSIGNED', 'APPLICATION_ALREADY_EXISTS']]) {
+        const note = handler.slice(handler.indexOf(`Error: ${code} (HTTP 409)`));
+        assert.ok(note.includes(`el mismo guardado puede violar también la de ${rival}`), `${code}: no nombra la rival`);
+        assert.ok(note.includes('Una regla de esta operación los ordena: comprueba ANTES de guardar'), `${code}: no manda comprobar antes`);
+        assert.ok(!note.split('Error:')[1].includes('No hace falta comprobarlo antes'), `${code}: sigue diciendo que no hace falta`);
+      }
+    });
+  }
+}
