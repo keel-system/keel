@@ -1417,6 +1417,13 @@ export const CHECKS = {
     title: 'la matriz cita un flujo que ningún escenario define',
     closes: 'escribir el escenario, o corregir el id en la matriz'
   },
+  'CHK-SCEN-DANGLING-REF': {
+    layer: 'validation-scenarios',
+    severity: 'warning',
+    nature: 'incoherence',
+    title: 'la prosa de los escenarios cita un flujo que ningún escenario define',
+    closes: 'escribir el escenario, o quitar la referencia (suele quedar al recortar un documento)'
+  },
   'CHK-SCEN-MATRIX-EMPTY-ROW': {
     layer: 'validation-scenarios',
     severity: 'warning',

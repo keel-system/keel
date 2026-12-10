@@ -6,7 +6,7 @@
 > **v1.1.1 sin flujo nuevo, a sabiendas.** El parche decide que `quarantineAsset` **trunca** a 500
 > caracteres un `reason` más largo en vez de rechazar el hallazgo (regla de la operación). Ningún
 > flujo lo afirma todavía: el careo de la 1.1.x agotó sus tres pasadas y un flujo nuevo lo dejaría
-> sin salida. Llega con la próxima minor como `FL-QUA-001-D`: un `MalwareDetected` con un `reason`
+> sin salida. Llega con la próxima minor como un paso nuevo de `FL-QUA-001`: un `MalwareDetected` con un `reason`
 > de 600 caracteres ASCII deja el archivo en `quarantined` con `quarantineReason` = sus 500
 > primeros, y sale un `AssetQuarantined` con ese mismo motivo truncado; el mensaje no va a la DLQ.
 

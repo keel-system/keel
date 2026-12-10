@@ -1663,6 +1663,13 @@ export const MUTATIONS = [
     expect: ['CHK-SCEN-MATRIX-DANGLING-FL']
   },
   {
+    // Fuera de la matriz: la remisión que queda al recortar un escenario.
+    id: 'M-SCEN-DANGLING-REF',
+    title: 'la prosa remite a un flujo que no está escrito',
+    mutate: (d) => replaceIn(d, 'responde 422 con `REQUESTER_BLOCKED`.', 'responde 422 con `REQUESTER_BLOCKED` (ver FL-TCK-009).'),
+    expect: ['CHK-SCEN-DANGLING-REF']
+  },
+  {
     id: 'M-SCEN-ERROR-UNCOVERED',
     title: 'un code declarado que ningún escenario provoca',
     mutate: (d) => replaceIn(d, 'responde 422 con `REQUESTER_BLOCKED`.', 'responde 422.'),

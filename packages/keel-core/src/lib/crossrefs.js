@@ -6036,6 +6036,28 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
       }
     }
 
+    // Una referencia a un flujo que no existe, en la prosa (la matriz tiene su propio aviso).
+    // Nace de recortar un documento: al quitar un escenario, las líneas que remitían a él se
+    // quedan («ver FL-TPL-003»), y el agente que genera las lee, busca el bloque y no lo
+    // encuentra — lo reporta como hueco o lo ignora, y en los dos casos paga la búsqueda en
+    // cada corrida (sonda mailer-guard-mongo, 2026-12-10: cinco ids colgantes). Un aviso por
+    // id, con la primera línea que lo cita.
+    const matrixFlows = new Set(matrix.flatMap((row) => row.flows));
+    const danglingRefs = new Map();
+    scenarios.split(/\r?\n/).forEach((line, index) => {
+      for (const match of line.matchAll(/\bFL-[A-Za-z0-9]+-\d+(?:-[A-Za-z0-9]+)*/g)) {
+        const ref = match[0];
+        if (definedFlows.has(ref) || matrixFlows.has(ref) || danglingRefs.has(ref)) continue;
+        danglingRefs.set(ref, index + 1);
+      }
+    });
+    for (const [ref, lineNumber] of danglingRefs) {
+      warn(
+        'CHK-SCEN-DANGLING-REF',
+        `validation-scenarios.md:${lineNumber}: cita ${ref}, y ningún escenario tiene ese id — quien genera buscará un flujo que no existe; o se escribe el escenario, o se quita la referencia`
+      );
+    }
+
     // Un `code` declarado que ningún escenario provoca es un desenlace que nadie va a
     // ejercitar: el servidor puede no emitirlo nunca y la suite seguiría en verde.
     // Por CODE y no por operación: el mismo `code` lo declaran varias operaciones a
