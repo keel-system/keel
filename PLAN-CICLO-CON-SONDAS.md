@@ -732,6 +732,10 @@ Huecos nuevos del generador:
    - `sortable` por punto de código («Árboles» detrás de «Zalacaín»);
    - la página fuera de rango;
    - un `catalogCode` único con `compare: ignore-case`.
-   Son 15 escenarios. Queda 13/13, con el careo limpio en la primera pasada, y `check` sale sin avisos en los cuatro. `--setup-only` listo, con spring y dotnet en PostgreSQL y nest y go en MySQL. Hay 28 de 35 mecanismos con sonda (entran `search`, `finder-in-ne` y `folded-text`). Siguiente: lanzar su tanda.
+   Son 15 escenarios. Queda 13/13, con el careo limpio en la primera pasada, y `check` sale sin avisos en los cuatro. `--setup-only` listo, con spring y dotnet en PostgreSQL y nest y go en MySQL. Hay 28 de 35 mecanismos con sonda (entran `search`, `finder-in-ne` y `folded-text`).
+15. **Tanda de `title-search`** (lote `title-search-20261210-1438`, generadores en `59a80e1a`): **4×15/15 OK**, con 2-4 min por corrida y unos 15 k tokens de salida; `audit` sin nada sin declarar. La búsqueda la hace build en los cuatro y los handlers solo llaman al finder. El contrato se cumple en lo emitido, y las pruebas afirman el orden exacto. Registro en `docs/corridas/2026-12-10-title-search-<tech>-<motor>.md`.
+   - **G118, candidato (keel-nest)**: la nota del handler de un `op: in` propone `statuses: query.statuses`, que no compila (lista `readonly` contra el puerto mutable). El agente lo rodeó con una copia.
+   - **G119, candidato (keel-core y los cuatro, MySQL), PARA DECIDIR**: un filtro de texto exacto (`eq`/`ne`/`in` con `compare: exact`) sobre una columna ni única ni ordenable se queda con `utf8mb4_0900_ai_ci`, que pliega mayúsculas y acentos. `notSeries=naturaleza` excluiría «Naturaleza». `collectEntities` solo da la collation sensible a lo único y exacto. Hace falta un escenario o un caso FS que lo pida (hoy ninguno lo hace), y la misma decisión para la sombra de `compare: ignore-case`.
+   - Menor: keel-dotnet y keel-go no emiten la conversión de `Page` a `PagedResponse`.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
