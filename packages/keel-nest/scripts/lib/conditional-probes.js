@@ -61,7 +61,10 @@ function deleteLoadedProbe(name, idName) {
       const translated = designError(error);
       check('${name} CW-13: borrar tras otra escritura es el 409 y no borra', translated?.httpStatus === 409, translated?.code ?? error?.message);
     }
-    check('${name} CW-13: el borrado perdedor no se lleva la versión del otro', (await repository.findById(saved.${idName})) != null);
-    await repository.deleteLoaded(await repository.loadExpecting(saved.${idName}, null));
-    check('${name} CW-13: con la versión vigente, borra', (await repository.findById(saved.${idName})) == null);`;
+    const survivor = await repository.loadExpecting(saved.${idName}, null);
+    check('${name} CW-13: el borrado perdedor no se lleva la versión del otro', survivor != null);
+    if (survivor != null) {
+      await repository.deleteLoaded(survivor);
+      check('${name} CW-13: con la versión vigente, borra', (await repository.findById(saved.${idName})) == null);
+    }`;
 }

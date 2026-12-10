@@ -55,9 +55,9 @@ ${saved(513)}
 	if _, found, err := ${repo}.FindByID(ctx, state.${id}); err != nil || !found {
 		t.Errorf("CW-13: el borrado perdedor se llevó la versión del otro: found=%v err=%v", found, err)
 	}
-	current, _, err := ${repo}.LoadExpecting(ctx, state.${id}, nil)
-	if err != nil {
-		t.Fatal(err)
+	current, found, err := ${repo}.LoadExpecting(ctx, state.${id}, nil)
+	if err != nil || !found {
+		t.Fatalf("CW-13: el borrado perdedor se llevó la versión del otro: found=%v err=%v", found, err)
 	}
 	if err := ${repo}.DeleteLoaded(ctx, current); err != nil {
 		t.Fatalf("CW-13: DeleteLoaded con la versión vigente: %v", err)
