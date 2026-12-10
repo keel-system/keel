@@ -170,10 +170,12 @@ del cliente `orders-service-ci` y el cuerpo de la plantilla de prueba:
 2. El cuerpo es exactamente `{id: <t1>, key: "order-shipped", locale: "es", status: "draft",
    version: 1, subject: "Pedido {{orderNumber}} enviado", bodyHtml: <el enviado>,
    bodyText: <el enviado>, publishedAt: null, applicationId: <a1>, variables: [...]}`, con
-   `variables` de dos elementos, en cualquier orden: `{id: <uuid>, name: "orderNumber",
-   required: true, description: "Número visible del pedido."}` y `{id: <uuid>,
-   name: "customerName", required: true, description: null}` —los campos que declara
-   `TemplateVariable`, y ninguno más—. El asunto y los cuerpos vuelven **sin interpolar**.
+   `variables` de dos elementos, en cualquier orden: `{id: <uuid>, templateId: <t1>,
+   name: "orderNumber", required: true, description: "Número visible del pedido."}` y
+   `{id: <uuid>, templateId: <t1>, name: "customerName", required: true, description: null}`
+   —los campos que declara `TemplateVariable` más el id de su raíz, que el DTO de una entidad
+   hija lleva siempre (`use-cases.md`), y ninguno más—. El asunto y los cuerpos vuelven
+   **sin interpolar**.
 3. `getTemplate` — `GET /v1/templates/<t1>` con la misma credencial responde `200` con el
    mismo cuerpo.
 4. Un segundo `PUT /v1/templates/order-shipped/es` con el mismo cuerpo responde `201` con otro

@@ -36,15 +36,23 @@ flows:
 # Resello acotado (v2.1.1, 2026-11-01), escrito por el diseñador: la corrida de keel-go (12e) destapó que la pasada 1
 # había resuelto en el escenario un hallazgo al revés. FL-TPL-001 afirmaba templateId en cada variable, que no declara
 # TemplateVariable ni emite ningún generador. El escenario vuelve a afirmar solo lo que declara la entidad, y nada más.
+# Resello acotado (v2.1.2, 2026-12-10), escrito por el diseñador: el resello anterior se apoyaba en que ningún generador
+# emitía el id de la raíz en la hija, y G48 (2026-12-06) lo hizo cierto en los cuatro, como manda `use-cases.md`
+# («El DTO de una entidad hija lleva SIEMPRE el id de su raíz»). El control de mailer-guard-mongo (2026-12-10) lo
+# destapó: tres de cuatro corridas pararon en FL-TPL-001. Careo acotado de FL-TPL-001, FL-TPL-010 y FL-TPL-012, sin
+# gastar pasada (el presupuesto de la versión está agotado), por el agente de careo en contexto limpio sobre la fixture
+# notification-mailer y la sonda mailer-guard-mongo: sin hallazgos. El escenario vuelve a afirmar templateId.
 findings:
   - flow: FL-TPL-001
     step: "Then 2"
     kind: response-shape
     artifact: domain.TemplateVariable
     evidence: >-
-      El Then afirma `templateId: <t1>` en cada elemento de `variables` («una entidad hija lleva siempre el id de su
-      raíz»). TemplateVariable declara id, name, required y description, y ninguna capa proyecta a la respuesta el id
-      de la raíz de una hija: no se deduce del diseño, y los cuatro generadores (y el OpenAPI derivado) no lo emiten.
-    proposal: Quitar `templateId` de las variables del Then 2 y afirmar solo los campos que declara TemplateVariable.
+      El Then afirmaba en cada elemento de `variables` solo los campos que declara TemplateVariable (id, name, required
+      y description) «y ninguno más». `use-cases.md` dice que el DTO de una entidad hija lleva SIEMPRE el id de su raíz,
+      aunque la proyección no lo enumere: TemplateVariable es hija de Template, ninguna salida lo excluye, y la
+      respuesta lleva `templateId`. Los cuatro generadores y el OpenAPI derivado lo emiten desde G48.
+    proposal: >-
+      Afirmar `templateId: <t1>` en cada variable del Then 2, y que «ninguno más» cuente el id de la raíz.
     resolution: scenario
-    sealAfter: 991d30e9db05dea4c7a3a3b806b940d6ea8979d7b7b05c597eadf7d3390388d8
+    sealAfter: f5ffe7e15a6dd778eaa8e53c877da1713bc74a95e07df43500e8fdbbbce563b7
