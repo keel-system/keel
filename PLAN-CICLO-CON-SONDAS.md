@@ -652,8 +652,17 @@ De paso, `store-check` de keel-spring sobre `stock-reservation` estaba en rojo d
 
 Control: la sonda CORTA `mailer-guard-mongo` (keel-probes `c806bc3`, 15 escenarios de 23, 13/13), con la misma matriz.
 
+**Control** (lote `mailer-guard-mongo-20261209-2328`, generadores en `c16d7a07`, sonda corta de 15 escenarios): G93-G100 se sostienen en las cuatro. La matriz no sale limpia por el hueco del DISEÑO de `templateId` (spring 13/15, nest 14/15 y go 12/15 se detienen con `culprit: design`; dotnet 15/15 quitándolo, declarado). Registro en `docs/corridas/2026-12-10-mailer-guard-mongo-<tech>-<variante>-control.md`.
+
+Huecos nuevos del generador:
+- **G101** (spring): la nota `naturalKeyConflict` manda reportar como designGap la clave natural sin error declarado, contra la puerta y `PersistenceErrors`. Pendiente.
+- **G102** (los cuatro): el TTL de la idempotencia de petición acaba como literal en el handler; build da el scope y no el TTL. Pendiente.
+- **G103** (los cuatro, GRAVE): la clave de la caché de plantillas del renderizador se documenta como «clave y versión», sin la aplicación: fuga de plantillas entre inquilinos en go. Pendiente.
+- **G104** (los cuatro): `docs/openapi.yaml` pierde las cotas de un value object compuesto. Pendiente.
+
 **Para retomar:**
-1. El control de G93-G100 sobre `mailer-guard-mongo`.
+1. Decisión del usuario sobre `templateId` (lo coherente con G48: corregir FL-TPL-001/010 y recarear, en la sonda y en el par del MVP).
+2. Arreglar G103 primero, después G101, G102 y G104; control con la sonda corta.
 2. Decidir los candidatos que quedan arriba.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
