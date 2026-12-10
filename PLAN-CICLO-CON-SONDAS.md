@@ -696,6 +696,16 @@ Huecos nuevos del generador:
    Para arbitrar:
    - **Esperas que quedan:** `assertNoMailTo` duerme fijo 75 s (el cron más 15) en nest y go. FL-CLU-001 dice «durante 3 minutos» y «corre en todas las réplicas» (es una por tick). nest no usó `fireTimer`: los agentes de pruebas de los cuatro no lo nombran, solo la convención.
    - **Candidatos:** que la nota de una precondición cubierta por `transitionTo` lo diga (spring declaró un designGap falso); y la aplicación dada de baja por la vía de evento, que acaba en la cola de descarte (repetido en dotnet y go, inalcanzable hoy).
-7. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
+7. **G111 y las esperas, HECHOS y medidos.** G111 en `6c9e177e`; `assertNoMailTo` con adelanto de barridos y los agentes de pruebas con `fireTimer` en `aa856b2f`; FL-CLU-001 reescrito en `6618b94f`; redes de tipos en verde sobre `6618b94f`. El control (lote `mailer-guard-mongo-20261210-1013`) da **4×15/15 OK**, 0 huecos del generador, del diseño y de la puerta en las cuatro corridas. Registro en `docs/corridas/2026-12-10-mailer-guard-mongo-<tech>-<variante>-control-5.md`.
+   - **Duración de pared del agente:** spring 18 min, nest 22, dotnet 16 y go 14. En el primer control eran 43, 61, 47 y 44. El ciclo de esta sonda queda cerrado: el último G nuevo (G111) se confirmó y no salió ninguno más.
+   - **Candidatos, sin G (para arbitrar):**
+     - Que `awaitMailTo` adelante los barridos como `assertNoMailTo` (FL-NTF-001-B, 47 s en dotnet); falta además un ayudante de «exactamente N correos» (go lo reimplementa).
+     - Una puerta que exija una aserción por paso del «Orden de evaluación»: spring se saltó el paso 2 de FL-TPL-010 por una mala lectura, y la matriz salió al 100 %.
+     - Reformular el Then de FL-OBX-001 paso 3, que se repite en varias corridas.
+     - El aislamiento por aplicación de las lecturas, solo en prosa y sin puerta que lo vigile.
+     - La cota `maxLength`: runas en keel-go frente a UTF-16 en keel-spring.
+     - `MaxVersionBy`, escrita a mano en tres generadores.
+     - Lo que queda de las esperas: el ciclo del broker (LocalStack), los 17 s de `abandonOutboxEvent` con Kafka y los sleeps fijos de los agentes.
+8. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
