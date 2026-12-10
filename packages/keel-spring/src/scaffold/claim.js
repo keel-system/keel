@@ -42,6 +42,7 @@
 // destino la hace el dominio, que es quien fija los campos que ese estado exige. Moverla
 // aquí dejaba `failed` sin `failureReason` ni `failedAt` (corrida notifications, 2026-09-30).
 
+import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { jpqlLive } from './data-lifecycle.js';
 import { SWEEP_BATCH_DEFAULT } from '@keel-system/keel-core/gen';
 import { claimVersionColumn } from '@keel-system/keel-core/gen/scheduling';
@@ -590,8 +591,7 @@ function describeGuard(claim, entityName) {
      * queda en ${claim.to} —que es justo lo que busca el rescate del barrido— en vez de volver
      * a ${claim.from.join(' o ')} y repetirse.
      *
-     * <p>El vacío es la carrera perdida, y se traduce al error que el diseño declare para
-     * «ya no está disponible». No es un caso excepcional: es el caso normal cuando dos
+     * <p>El vacío es ${GUARD_RACE_LOST}. No es un caso excepcional: es el caso normal cuando dos
      * ejecuciones coinciden.`;
 }
 

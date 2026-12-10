@@ -11,9 +11,15 @@
 // transición aplica qué reclamo y las dos frases que lo dicen; los cuatro generadores solo las ponen en su sitio.
 import { screamingSnake } from './naming.js';
 
-/** Los reclamos de cola de una operación (los que MUEVEN el estado): todos menos el rescate. */
+/**
+ * Los reclamos de una operación que MUEVEN el estado: los de cola (todos menos el rescate) y el de GUARDA de un efecto
+ * irreversible (`operation.guardClaim`, el correo): ese pasa la fila al estado intermedio en su propia transacción antes
+ * de enviar. G93 (sonda notification-mailer-mongo, 2026-12-09): G68 solo miraba la cola, y build seguía pidiendo
+ * «método semántico QUEUED → SENDING» que nadie llama, con la nota del handler diciendo a la vez que lo aplica el reclamo.
+ */
 export function stateClaimsOf(operation) {
-  return (operation?.claim ?? []).filter((claim) => !claim.stalled);
+  const queue = (operation?.claim ?? []).filter((claim) => !claim.stalled);
+  return operation?.guardClaim ? [...queue, operation.guardClaim] : queue;
 }
 
 /**

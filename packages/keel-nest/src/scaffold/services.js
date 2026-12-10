@@ -15,6 +15,8 @@
 // idempotencia, el correo, los clientes salientes) llega con su incremento: el handler de hoy solo
 // inyecta lo que existe.
 
+import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
+import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
 import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
@@ -498,8 +500,7 @@ function handlerNotes(model, operation) {
         'no basta con que haya ocurrido: ' +
         (guard
           ? `empieza por ${guard.method}(...) del puerto ${guard.entity}Repository, que pasa el agregado a ${guard.to} en su PROPIA ` +
-            'transacción y devuelve null si otra ejecución llegó antes (esa es la carrera perdida: tradúcela al error que el diseño ' +
-            'declara para «ya no está disponible»). Hacer esa transición solo en memoria la deja sin existir para nadie hasta el ' +
+            `transacción y devuelve null si otra ejecución llegó antes (${GUARD_RACE_LOST}). Hacer esa transición solo en memoria la deja sin existir para nadie hasta el ` +
             `commit final, que llega DESPUÉS del envío: si el proceso cae en medio, el agregado vuelve a ${guard.from.join(' o ')} ` +
             'y el ciclo siguiente manda un SEGUNDO correo a una persona real'
           : `${operation.idempotency ? 'la clave de idempotencia' : 'la transición declarada'} tiene que estar persistida y ` +
@@ -507,6 +508,8 @@ function handlerNotes(model, operation) {
         '. Un MailDeliveryException con partial() es un correo que SALIÓ para alguien: no lo trates como «no salió». ' +
         'El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-nest-mail'
     );
+    const fixedReplyTo = fixedReplyToNote(model.mail);
+    if (fixedReplyTo) notes.push(fixedReplyTo);
   }
   for (const note of scheduleNotes(model, operation)) notes.push(note);
   for (const note of idempotencyNotes(model, operation)) notes.push(note);

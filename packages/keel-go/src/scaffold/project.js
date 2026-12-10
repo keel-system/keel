@@ -45,9 +45,13 @@ export function requiresFor(model = null) {
   return [...new Set(all)].sort();
 }
 
-/** Los transitivos fijados que el proyecto arrastra (kind 'pin' en go-stack.js): van como `// indirect`. */
+/**
+ * Los transitivos fijados que el proyecto arrastra (kind 'pin' en go-stack.js): van como `// indirect`. El de MongoDB no va
+ * con Kafka: franz-go ya pide una versión de klauspost/compress MAYOR que el fijado, así que `go mod tidy` lo subía y la
+ * huella contaba `go.mod` como sellado y reescrito (G99, sonda notification-mailer-mongo con Kafka, 2026-12-09).
+ */
 export function pinsFor(model = null) {
-  return [...(model && usesTemplating(model) && model.mail.templating.syntax !== 'markers' ? TEMPLATING_PINS : []), ...(model && usesDocument(model) ? DOCUMENT_PINS : [])].sort();
+  return [...(model && usesTemplating(model) && model.mail.templating.syntax !== 'markers' ? TEMPLATING_PINS : []), ...(model && usesDocument(model) && model.stack?.broker !== 'kafka' ? DOCUMENT_PINS : [])].sort();
 }
 
 /** Las herramientas (`go tool <nombre>`): todas, siempre. */

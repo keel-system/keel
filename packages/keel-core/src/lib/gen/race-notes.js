@@ -85,3 +85,12 @@ export const SWEEP_RACE_MARKERS = ['si el save pierde el bloqueo optimista', 'S�
 
 /** Lo que dice siempre esa línea: la prueba de paridad lo busca. */
 export const CLAIMED_CONFLICT_MARKERS = ['no es un fallo del handler', 'el mensaje ya está marcado', 'Vuelve a DESPACHAR en el acto'];
+
+/**
+ * La carrera perdida del reclamo de GUARDA de un efecto irreversible (el correo): otra ejecución reclamó la fila antes.
+ * G95 (sonda notification-mailer-mongo, 2026-12-09): keel-nest y keel-spring decían «tradúcela al error que el diseño
+ * declara para "ya no está disponible"» en el handler y en el puerto, mientras el diseño decía «quien pierde la carrera no
+ * envía nada y termina sin error» y la misma nota lo repetía más abajo. keel-dotnet y keel-go ya decían esto. La misma
+ * frase en los cuatro.
+ */
+export const GUARD_RACE_LOST = 'la carrera perdida: NO envíes, y termina como digan las reglas, sin efecto o con el error que el diseño declare';

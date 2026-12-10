@@ -16,6 +16,7 @@
 // Las claves de config/parameters/<perfil>/mail.yaml son de Nest, pero las VARIABLES de entorno son las de
 // keel-spring (MAIL_HOST, MAIL_PORT…): el mismo .env sirve para los dos servidores del diseño.
 
+import { fixedReplyToFieldClause } from '@keel-system/keel-core/gen/mail-message';
 import { MARKER_PATTERN } from '@keel-system/keel-core/gen/template-markers';
 import { DIRS, classPath, tsModule, tsString } from './render.js';
 import { TELEMETRY_TS, instrumentationFor } from './telemetry.js';
@@ -87,7 +88,7 @@ export interface MailAttachment {
 export interface MailMessageProps {
   /** Remitente${mail.sender.source === 'data' ? ' (sale de un dato del servicio; null para usar el de respaldo)' : ' (lo pone la configuración: el diseño lo fija)'}. */
   readonly from?: string | null;
-  /** Dirección de respuesta, o null para que se responda al remitente. */
+  /** Dirección de respuesta, o null para que se responda al remitente.${fixedReplyToFieldClause(model.mail)} */
   readonly replyTo?: string | null;
   readonly to: readonly string[];
   readonly cc?: readonly string[] | null;

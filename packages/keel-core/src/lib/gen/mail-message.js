@@ -61,3 +61,22 @@ export const MARKER_CASES = [
  * poder ponerlo). Con `--sabotage=message-id` el adaptador lo ignora.
  */
 export const MESSAGE_ID_LOCAL_CLASS = '[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*';
+
+/**
+ * La línea de la nota del handler que manda correo cuando el diseño declara el Reply-To FIJO (`mail.replyTo.source:
+ * fixed`): lo pone el adaptador desde la configuración y el del mensaje no se usa. G98 (sonda notification-mailer-mongo,
+ * 2026-12-09): el campo del mensaje decía «o nil/null para que se responda al remitente», la nota callaba, y el agente fijó
+ * una constante que el adaptador descartaba. La misma frase en los cuatro generadores. null si el Reply-To no es fijo.
+ */
+export function fixedReplyToNote(mail) {
+  if (mail?.replyTo?.source !== 'fixed') return null;
+  return (
+    `Reply-To: es fijo en el diseño (mail.replyTo.source: fixed${mail.replyTo.address ? `, ${mail.replyTo.address}` : ''}) y lo pone el ` +
+    'adaptador desde la configuración (mail.reply-to, MAIL_REPLY_TO): no lo pongas en el mensaje, que ese no sale.'
+  );
+}
+
+/** Lo que añade el comentario del campo Reply-To del mensaje cuando el diseño lo declara fijo (G98); '' si no. */
+export function fixedReplyToFieldClause(mail) {
+  return mail?.replyTo?.source === 'fixed' ? ' Con el Reply-To fijo del diseño no se usa: lo pone el adaptador desde la configuración.' : '';
+}

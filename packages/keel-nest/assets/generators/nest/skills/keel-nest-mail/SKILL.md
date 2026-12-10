@@ -77,8 +77,8 @@ Un correo que sale **no lo deshace ningún rollback**. Cuando quien envía es un
 es `internal` y la despacha el reloj por cada elemento de su tanda) y el diseño declara el estado EN VUELO
 —`queued → sending → sent|failed` en la misma operación—, el handler **empieza por** `claimFor<Operación>(id)`:
 pasa el agregado al estado en vuelo en una escritura condicional **con su propia transacción** y devuelve
-`null` si otra ejecución llegó antes (la carrera perdida: tradúcela al error que el diseño declara para «ya no
-está disponible»). Hacer esa transición en memoria no sirve: el handler corre dentro de la transacción del
+`null` si otra ejecución llegó antes (la carrera perdida: NO envíes, y termina como digan las reglas, sin efecto o
+con el error que el diseño declare). Hacer esa transición en memoria no sirve: el handler corre dentro de la transacción del
 mediator, la marca no existe para nadie hasta el commit final —que llega DESPUÉS del envío—, y si el proceso
 cae en medio el ciclo siguiente manda **un segundo correo a una persona real**.
 

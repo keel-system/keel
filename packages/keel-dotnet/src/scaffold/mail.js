@@ -18,6 +18,7 @@
 // Las claves de config/parameters/<perfil>/mail.yaml y sus VARIABLES de entorno son las de keel-spring y keel-nest
 // (MAIL_HOST, MAIL_PORT…): el mismo .env sirve para los tres servidores del diseño.
 
+import { fixedReplyToFieldClause } from '@keel-system/keel-core/gen/mail-message';
 import { envFor } from '@keel-system/keel-core/gen/runtime-env';
 import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
 import { MARKER_PATTERN } from '@keel-system/keel-core/gen/template-markers';
@@ -218,7 +219,7 @@ public sealed partial class MailMessage
     /// <param name="html">Cuerpo HTML${mail.hasHtml ? '' : ' (el diseño no lo declara: siempre null)'}.</param>
     /// <param name="text">Cuerpo en texto plano${mail.hasText ? '' : ' (el diseño no lo declara: siempre null)'}.</param>
     /// <param name="from">Remitente${mail.sender.source === 'data' ? ' (sale de un dato del servicio; null para usar el de respaldo)' : ' (lo pone la configuración: el diseño lo fija)'}.</param>
-    /// <param name="replyTo">Dirección de respuesta, o null para que se responda al remitente.</param>
+    /// <param name="replyTo">Dirección de respuesta, o null para que se responda al remitente.${fixedReplyToFieldClause(model.mail)}</param>
     /// <param name="cc">Copias.</param>
     /// <param name="headers">Cabeceras propias (p. ej. un X-… con el id del envío, que el proveedor devuelve con el rebote): se validan los nombres y se sanean los valores.</param>${
       mail.attachments ? '\n    /// <param name="attachments">Adjuntos.</param>' : ''

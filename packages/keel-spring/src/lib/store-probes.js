@@ -774,15 +774,19 @@ class ${CLASS_OUTBOX} {
     /**
      * Lo que el relay necesita del contexto y {@code @DataMongoTest} no trae.
      *
-     * <p>El dispatcher no se llega a usar: lo que se mide es {@code claimPending()}, que aquí es
-     * el reclamo ENTERO. Publicar es I/O de red y no cabe en una aserción, así que el doble
-     * revienta a propósito — si alguna vez se invocara, el caso tiene que caer.
+     * <p>El dispatcher no publica: publicar es I/O de red y no cabe en una aserción, así que el
+     * doble revienta a propósito. Antes de reventar ejecuta {@link #DURANTE_EL_ENVIO}, si un caso
+     * lo puso: es el otro escritor que toca el documento mientras el envío está en vuelo (G96).
      */
     @TestConfiguration
     static class Dobles {
         @Bean
         OutboxDispatcher dispatcher() {
             return (destination, routingKey, eventType, payload) -> {
+                Runnable otroEscritor = DURANTE_EL_ENVIO;
+                if (otroEscritor != null) {
+                    otroEscritor.run();
+                }
                 throw new UnsupportedOperationException("store-check mide el reclamo, no la publicación");
             };
         }
@@ -805,9 +809,42 @@ class ${CLASS_OUTBOX} {
     @Autowired
     private MeterRegistry metricas;
 
+    /** Lo que otro escritor hace mientras el envío está en vuelo; null en los casos que no lo usan. */
+    static volatile Runnable DURANTE_EL_ENVIO;
+
     @BeforeEach
     void limpia() {
+        DURANTE_EL_ENVIO = null;
         mongo.remove(new Query(), ${entityClass}.class);
+    }
+
+    @Test
+    void OR1_elDesenlaceNoPisaLosIntentosQueOtroEscribioDuranteElEnvio() {
+        // G96 (sonda notification-mailer-mongo, Kafka, FL-OBX-002): con el envío en vuelo, el arnés da el evento por
+        // abandonado (o otra réplica lo reclama y falla). Guardar la copia reclamada devolvía attempts a su valor de
+        // entonces, el gauge de rendidos se quedaba en 0 y el evento acababa publicándose.
+        UUID id = pendiente();
+        DURANTE_EL_ENVIO = () -> mongo.updateFirst(Query.query(Criteria.where("_id").is(id)),
+                new Update().set("attempts", 1000000), ${entityClass}.class);
+
+        relay.relay();
+
+        assertTrue(mongo.findById(id, ${entityClass}.class).getAttempts() >= 1000000,
+                "el desenlace del relay pisó los intentos que otro escribió durante el envío");
+    }
+
+    @Test
+    void OR2_elDesenlaceNoDespublicaLoQueOtraReplicaPublicoDuranteElEnvio() {
+        // La otra mitad en producción: el envío dura más que el reclamo, otra réplica lo reclama, lo publica y marca
+        // published_at; el fallo tardío de la primera no puede devolverlo a pendiente (se publicaría dos veces).
+        UUID id = pendiente();
+        DURANTE_EL_ENVIO = () -> mongo.updateFirst(Query.query(Criteria.where("_id").is(id)),
+                new Update().set("published_at", Instant.now()), ${entityClass}.class);
+
+        relay.relay();
+
+        assertNotNull(mongo.findById(id, ${entityClass}.class).getPublishedAt(),
+                "el desenlace del relay devolvió a pendiente un evento que otra réplica ya publicó");
     }
 
     /** Un documento del outbox con el desenlace que pide el caso. */
@@ -951,6 +988,7 @@ ${midiendoElContenedor(model)}
       'org.springframework.context.annotation.Bean',
       'org.springframework.context.annotation.Import',
       'org.springframework.data.mongodb.core.MongoTemplate',
+      'org.springframework.data.mongodb.core.query.Criteria',
       'org.springframework.data.mongodb.core.query.Query',
       'org.springframework.data.mongodb.core.query.Update',
       'static org.junit.jupiter.api.Assertions.assertEquals',
@@ -1569,8 +1607,7 @@ function relationalReconciliationClass(model, subjects, { datasource, packages, 
     ...conexionPerezosa(datasource),
     '"spring.jpa.hibernate.ddl-auto=create-drop"',
     '"spring.flyway.enabled=false"',
-    ...parametrosDelBarrido(claim),
-    ...timer.properties.map(javaString)
+    ...propiedadesDelBarrido(claim, timer.properties)
   ];
 
   const body = `${CABECERA}
@@ -1691,8 +1728,7 @@ function documentReconciliationClass(model, subjects, { datasource, packages }) 
   const properties = [
     `"spring.mongodb.uri=${datasource.uri}"`,
     '"spring.profiles.active="',
-    ...parametrosDelBarrido(claim),
-    ...timer.properties.map(javaString)
+    ...propiedadesDelBarrido(claim, timer.properties)
   ];
 
   const body = `${CABECERA}
@@ -1827,6 +1863,18 @@ const parametrosDelBarrido = (claim) => [
   `"reconciliation.${claim.configKey}.claim-timeout-ms=${CLAIM_TIMEOUT_MS}"`,
   `"reconciliation.${claim.configKey}.batch-size=${BATCH_SIZE}"`
 ];
+
+/**
+ * Las del barrido y las del cronómetro, con las del barrido GANANDO. El cronómetro arrastra todos los parámetros del servicio
+ * con su valor de despliegue, y con el umbral enlazado a uno (DSL 2.33) ese venía DETRÁS y pisaba el del caso: la sonda
+ * corría con 30 minutos en vez de 1 y cinco casos de la reconciliación salían rojos sin que el generador fallara.
+ */
+const propiedadesDelBarrido = (claim, timerProperties) => {
+  const barrido = parametrosDelBarrido(claim);
+  const clave = (literal) => literal.slice(1, literal.indexOf('='));
+  const propias = new Set(barrido.map(clave));
+  return [...timerProperties.map(javaString).filter((literal) => !propias.has(clave(literal))), ...barrido];
+};
 
 const constantesDelBarrido = (claim) => `    private static final String ACTIVACION = ${javaString(claim.activation)};
     // Una activación que NO existe en el diseño, y a propósito: lo que se mide es que la clave

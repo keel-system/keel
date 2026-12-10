@@ -5,6 +5,8 @@
 // donde el agente implementa la lógica. Los handlers dependen del PUERTO de
 // dominio (domain/repository) y del mapper de aplicación, nunca del JPA.
 
+import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
+import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
 import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
@@ -621,7 +623,7 @@ function renderHandler(model, service, operation) {
             // resistencia, que es hacer la transición en memoria y confiar en el save() final.
             `empieza por ${guard.method}(...) del puerto ${guard.entity}Repository, que pasa el agregado a ` +
             `${guard.to} en su PROPIA transacción y devuelve vacío si otra ejecución llegó antes ` +
-            `(esa es la carrera perdida: tradúcela al error que el diseño declara para «ya no está disponible»). ` +
+            `(${GUARD_RACE_LOST}). ` +
             `Hacer esa transición solo en memoria la deja sin existir para nadie hasta el commit final, que ` +
             `llega DESPUÉS del envío: si el proceso cae en medio, la transacción revierte, el agregado vuelve a ` +
             `${guard.from.join(' o ')} y el ciclo siguiente manda un SEGUNDO correo a una persona real. Y que esta operación NO corra en una ` +
@@ -631,6 +633,8 @@ function renderHandler(model, service, operation) {
             `persistida y confirmada antes de llamar a mailSender.send(...), no solo aplicada en memoria`) +
         `. El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-spring-mail`
     );
+    const fixedReplyTo = fixedReplyToNote(model.mail);
+    if (fixedReplyTo) notes.push(fixedReplyTo);
   }
   const dispatch = dispatchNote(model, operation, { call: 'commandDispatcher.{variant}(new {message}(...))' });
   if (dispatch) notes.push(dispatch);

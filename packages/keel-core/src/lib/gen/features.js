@@ -214,3 +214,13 @@ export function usesJwt(model) {
 export function usesCallerScope(model) {
   return Boolean(usesJwt(model) && model.security?.scoping);
 }
+
+/**
+ * La nota de la identidad del EMISOR de un mensaje resuelta contra VARIAS credenciales (`identity.resolvedBy`, DSL 2.17),
+ * con el finder de credencial en el lenguaje del generador (`finder`, que ya lleva el puerto). Era una copia por generador,
+ * y keel-go no la tenía: decía «se resuelve 1:1» y el valor leído es una credencial, no la clave natural (G97, sonda
+ * notification-mailer-mongo, 2026-12-09).
+ */
+export function publisherResolvedByNote({ entity, field, finder }) {
+  return ` El valor leído es UNA de las credenciales de ${entity} (resolvedBy: ${entity}.${field}), no su clave natural: búscalo con ${finder}(...), que build ya generó, y pasa la clave natural del ${entity} encontrado (lo mismo que hace la puerta HTTP). Buscar por la clave natural resuelve solo la credencial que coincide con ella.`;
+}

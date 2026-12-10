@@ -559,7 +559,6 @@ public class OutboxRelay implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
 
-    private final OutboxEventMongoRepository outboxRepository;
     private final MongoTemplate mongoTemplate;
     private final OutboxDispatcher dispatcher;
     private final MeterRegistry meterRegistry;
@@ -583,11 +582,9 @@ public class OutboxRelay implements SmartLifecycle {
 ${relayLoopFields()}
 
     public OutboxRelay(
-            OutboxEventMongoRepository outboxRepository,
             MongoTemplate mongoTemplate,
             OutboxDispatcher dispatcher,
             MeterRegistry meterRegistry) {
-        this.outboxRepository = outboxRepository;
         this.mongoTemplate = mongoTemplate;
         this.dispatcher = dispatcher;
         this.meterRegistry = meterRegistry;
@@ -623,19 +620,31 @@ ${relayLoopFields()}
         long retryAt = Long.MAX_VALUE;
         List<OutboxEventDocument> claimed = claimPending();
         for (OutboxEventDocument row : claimed) {
+            // El desenlace se escribe con actualizaciones ATÓMICAS por _id, nunca guardando la copia reclamada: el envío
+            // puede durar (Kafka espera hasta delivery.timeout.ms) y, mientras, otro escritor toca el documento —otra
+            // réplica que lo reclama al vencer el reclamo, o el arnés que lo da por abandonado—. Un save(row) le pisaba
+            // attempts o published_at con la copia rancia, y el evento abandonado acababa publicándose (G96, sonda
+            // notification-mailer-mongo con Kafka, FL-OBX-002). Es lo que ya hacen los otros tres generadores.
+            Query byId = Query.query(Criteria.where("_id").is(row.getId()));
             try {
                 dispatcher.dispatch(row.getDestination(), row.getRoutingKey(), row.getEventType(), row.getPayload());
-                row.markPublished(Instant.now());
-                row.releaseClaim();
+                mongoTemplate.updateFirst(byId, new Update().set("published_at", Instant.now()).unset("claimed_at"), OutboxEventDocument.class);
                 log.atDebug()
                         .addKeyValue("keel.outbox.id", row.getId())
                         .addKeyValue("keel.event_type", row.getEventType())
                         .addKeyValue("keel.outcome", "published")
                         .log("Outbox: {} publicado", row.getEventType());
             } catch (RuntimeException ex) {
-                row.markFailed(truncate(ex.getMessage()));
-                row.releaseClaim();
-                if (row.getAttempts() >= maxAttempts) {
+                // El intento se incrementa en la base y la rendición se decide con lo que devuelve, no con la copia.
+                OutboxEventDocument failed = mongoTemplate.findAndModify(
+                        byId,
+                        new Update().inc("attempts", 1).set("last_error", truncate(ex.getMessage())).unset("claimed_at"),
+                        FindAndModifyOptions.options().returnNew(true),
+                        OutboxEventDocument.class);
+                if (failed == null) {
+                    continue; // El documento desapareció entre el reclamo y el desenlace.
+                }
+                if (failed.getAttempts() >= maxAttempts) {
                     // Dead-letter: agotó los reintentos. Queda parada (fuera de futuros
                     // reclamos) para inspección manual; no se borra ni bloquea al resto.
                     log.error("Outbox: {} agotó {} reintentos y queda como dead-letter: {}",
@@ -643,14 +652,13 @@ ${relayLoopFields()}
                 } else {
                     // Backoff: aplaza el próximo intento crecientemente para no
                     // reintentar en bucle apretado si el broker está caído.
-                    Instant nextAttempt = Instant.now().plusMillis(backoffDelayMs(row.getAttempts()));
-                    row.scheduleNextAttempt(nextAttempt);
+                    Instant nextAttempt = Instant.now().plusMillis(backoffDelayMs(failed.getAttempts()));
+                    mongoTemplate.updateFirst(byId, new Update().set("next_attempt_at", nextAttempt), OutboxEventDocument.class);
                     // Hacia ARRIBA: truncado, la pasada llegaría microsegundos antes de que la fila sea elegible.
                     retryAt = Math.min(retryAt, nextAttempt.toEpochMilli() + 1);
-                    log.warn("Outbox: fallo entregando {} (intento {}): {}", row.getId(), row.getAttempts(), ex.getMessage());
+                    log.warn("Outbox: fallo entregando {} (intento {}): {}", row.getId(), failed.getAttempts(), ex.getMessage());
                 }
             }
-            outboxRepository.save(row);
         }
         return nextRun(claimed.size() >= batchSize, retryAt, passStart);
     }

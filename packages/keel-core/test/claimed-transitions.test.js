@@ -61,3 +61,20 @@ test('en las demás fixtures con reclamo de cola, cada transición reclamada sal
   }
   assert.ok(seen.length >= 5, seen.join(', '));
 });
+
+// G93: el reclamo de GUARDA del correo también aplica su transición (queued → sending), y no lleva método semántico.
+test('el reclamo de guarda de sendAcceptedNotification aplica queued → sending (G93)', () => {
+  for (const name of ['notification-mailer', 'notification-mailer-mongo']) {
+    const model = modelOf(name);
+    const send = operation(model, 'sendAcceptedNotification');
+    assert.ok(send.guardClaim, `${name}: sin reclamo de guarda`);
+    const lifecycle = entity(model, send.guardClaim.entity).lifecycle;
+    assert.deepEqual(lifecycle.claimedBy['QUEUED|SENDING'], [{ operation: 'sendAcceptedNotification', method: send.guardClaim.method }], name);
+    assert.ok(!(lifecycle.executedBy['QUEUED|SENDING'] ?? []).includes('sendAcceptedNotification'), name);
+    const guard = send.transitions.find((t) => t.to === 'sending');
+    assert.equal(claimedTransition(send, guard)?.method, send.guardClaim.method, name);
+    assert.match(claimedLifecycleLine(lifecycle, 'QUEUED', 'SENDING'), /No lleva método semántico/, name);
+    // Los desenlaces (sending → sent|failed) siguen siendo del dominio.
+    for (const outcome of send.transitions.filter((t) => t.from?.includes('sending'))) assert.equal(claimedTransition(send, outcome), null, `${name}: ${outcome.to}`);
+  }
+});

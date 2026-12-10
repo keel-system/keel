@@ -147,3 +147,13 @@ test('un transitivo fijado se emite como indirecto y la vista lo conserva solo c
   const product = planService({ ...loadService(path.join(FIXTURES_DIR, 'product-catalog')), workspace: FIXTURES_DIR }).files.find((file) => file.path === 'go.mod').content;
   assert.doesNotMatch(product, /logrus/, 'sin plantillas de correo no hay nada que fijar');
 });
+
+// G99 (sonda notification-mailer-mongo con Kafka, 2026-12-09): franz-go pide un klauspost/compress mayor que el pin del
+// driver de MongoDB, así que con Kafka el pin sobra: tidy lo subía y la huella contaba go.mod como sellado y reescrito.
+test('el pin de klauspost/compress va con MongoDB salvo con Kafka (G99)', async () => {
+  const { loadService } = await import('@keel-system/keel-core');
+  const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  const goModOf = (broker) => String(planService({ manifest, layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb', broker } }).files.find((file) => file.path === 'go.mod').content);
+  assert.doesNotMatch(goModOf('kafka'), /klauspost\/compress/);
+  for (const broker of ['rabbitmq', 'snssqs']) assert.match(goModOf(broker), /\n\tgithub\.com\/klauspost\/compress v\S+ \/\/ indirect\n/, broker);
+});

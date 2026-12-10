@@ -85,7 +85,14 @@ const keep = args.includes('--keep');
 const fixture = args.find((arg) => !arg.startsWith('--')) ?? 'notification-mailer';
 const database = args.find((arg) => arg.startsWith('--database='))?.split('=')[1] ?? 'postgresql';
 const sabotage = args.find((arg) => arg.startsWith('--sabotage='))?.split('=')[1] ?? null;
-const SABOTAGES = ['eager-fetch', 'timer-every-replica', 'timer-every-replica-schedule', ...Object.keys(RELAY_WAKE_SABOTAGES)];
+// `relay-save-row` (G96): el relay documental vuelve a guardar la copia reclamada tras el desenlace, como antes; verde
+// es que caigan exactamente OR1 y OR2 en un diseño documental con outbox (notification-mailer-mongo).
+const RELAY_SAVE_ROW = Object.freeze({
+  file: () => 'OutboxRelay.java',
+  find: 'ex.getMessage());\n                }\n            }\n        }\n        return nextRun(',
+  replace: 'ex.getMessage());\n                }\n            }\n            mongoTemplate.save(row); // sabotaje relay-save-row\n        }\n        return nextRun('
+});
+const SABOTAGES = ['eager-fetch', 'timer-every-replica', 'timer-every-replica-schedule', 'relay-save-row', ...Object.keys(RELAY_WAKE_SABOTAGES)];
 if (sabotage && !SABOTAGES.includes(sabotage)) {
   console.error(`store-check: sabotaje desconocido '${sabotage}' (conocidos: ${SABOTAGES.join(', ')})`);
   process.exit(2);
@@ -193,6 +200,13 @@ function prepare() {
       }
       fs.writeFileSync(target, original.replace(patch.find, patch.replace).replace(patch.field.find, patch.field.replace), 'utf8');
     }
+  }
+  if (sabotage === 'relay-save-row') {
+    if (!subjects.outbox || !document) throw new Error(`sabotaje ${sabotage}: '${fixture}' no tiene outbox documental`);
+    const target = findGenerated(projectDir, RELAY_SAVE_ROW.file());
+    const original = fs.readFileSync(target, 'utf8');
+    if (!original.includes(RELAY_SAVE_ROW.find)) throw new Error(`sabotaje ${sabotage}: OutboxRelay.java ya no tiene la forma que el sabotaje rompe`);
+    fs.writeFileSync(target, original.replace(RELAY_SAVE_ROW.find, RELAY_SAVE_ROW.replace), 'utf8');
   }
   if (RELAY_WAKE_SABOTAGES[sabotage]) {
     if (!subjects.outbox) throw new Error(`sabotaje ${sabotage}: '${fixture}' no tiene outbox`);

@@ -114,8 +114,8 @@ Cuando el diseño declara ese estado intermedio —`A → B` y, en la misma oper
 `build` genera el reclamo y **empieza por ahí**: `claimFor<Operación>(id)` en el puerto de la
 raíz, que hace la transición en una escritura condicional con transacción propia
 (`REQUIRES_NEW`) y devuelve el agregado ya reclamado, o vacío si otra ejecución llegó antes
-—esa es la carrera perdida, y se traduce al error que el diseño declara para «ya no está
-disponible»—. La nota del stub lo nombra, y el gate `mailDelivery` de
+—esa es la carrera perdida: NO envíes, y termina como digan las reglas, sin efecto o con
+el error que el diseño declare—. La nota del stub lo nombra, y el gate `mailDelivery` de
 `infra/check-idempotency.sh` comprueba que lo llames: ningún escenario `FL-*` puede ver
 fallar esto, porque ninguno mata la aplicación entre el envío y el commit.
 

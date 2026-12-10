@@ -416,6 +416,8 @@ function queriesPortBody(model, entity) {
 // la implementa el adaptador en ${storeDir(model)}/${goFileName(name)}_queries.go, y el puerto la incrusta, así que el
 // compilador exige las dos mitades. Solo lecturas: escribir es Save. Lo que el diseño ya declara (finders DSL 2.22, claves
 // naturales) está en el puerto generado: no lo repitas aquí.${claim ? `\n//\n${claim}` : ''}
+//
+// TODO (agente): declara aquí las consultas que necesite una regla del diseño; si no hace falta ninguna, déjala vacía.
 type ${queriesName(entity)} interface{}
 `;
 }
@@ -433,6 +435,8 @@ function queriesAdapterBody(model, entity) {
 // agente. Se unen a la transacción del caso de uso como los métodos generados, y reutilizan sus ayudantes:
 ${helpers}
 // No filtres en memoria lo que la base puede filtrar.
+//
+// TODO (agente): implementa aquí las consultas de domain.${queriesName(entity)}; si no declara ninguna, este archivo se queda así.
 `;
 }
 

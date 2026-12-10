@@ -29,7 +29,7 @@ import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
 import { commitsBeforeOutbound } from '@keel-system/keel-core/gen/outbound-boundary';
 import { missingTargetRetryDestinations, subscriptionDestination, subscriptionGroupId, deadLetterDestination } from '@keel-system/keel-core/gen';
 import { OUTBOX_LAST_ERROR_LENGTH, OUTBOX_RELAY, outboxBackoffMs } from '@keel-system/keel-core/gen/messaging-stores';
-import { usesMessaging, usesBridge, usesProcessedEvents, usesPersistence } from '@keel-system/keel-core/gen/features';
+import { publisherResolvedByNote, resolvedByOf, usesMessaging, usesBridge, usesProcessedEvents, usesPersistence } from '@keel-system/keel-core/gen/features';
 import { consumerUnits, consumesFromQueue, messagingYaml, routingKeyName, subscriptionKey } from '@keel-system/keel-core/gen/messaging-plan';
 import { acknowledgeNote } from '@keel-system/keel-core/gen/rejection-notes';
 import { storedInNote } from '@keel-system/keel-core/gen/natural-key-guard';
@@ -1159,7 +1159,7 @@ function contractDoc(model, sub) {
   if (sub.identity) {
     lines.push(
       `Identidad del emisor: resuelve ${sub.identity.field} desde ${sub.identity.from.location === 'header' ? `el header '${sub.identity.from.name}'` : `el campo '${sub.identity.from.name}' del mensaje`}, y pásala YA RESUELTA a la operación. No la leas del payload.` +
-        (publisherResolutionNote(sub.identity, `Admits${messageStruct(sub)}Publisher(source)`) ?? ' Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.')
+        (publisherResolutionNote(sub.identity, `Admits${messageStruct(sub)}Publisher(source)`) ?? (sub.identity.resolvedBy ? goResolvedByNote(model, sub.identity.resolvedBy) : ' Se resuelve 1:1: el valor leído ES la clave natural del recurso que identifica.'))
     );
     lines.push(
       sub.identity.onUnresolved === 'deadLetter'
@@ -1369,3 +1369,10 @@ ${backoff}`;
 
 
 export { MESSAGING_IMPORT };
+
+/** La nota de `identity.resolvedBy` con el finder de credencial de keel-go (G97). */
+function goResolvedByNote(model, raw) {
+  const { entity, field } = resolvedByOf(raw);
+  // El nombre de `credentialFinders` (repositories.js, que importa este módulo: importarlo aquí cerraría un ciclo).
+  return publisherResolvedByNote({ entity, field, finder: `${entity}Repository.FindBy${goExported(field)}Containing` });
+}

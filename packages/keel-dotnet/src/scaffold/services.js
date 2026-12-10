@@ -13,6 +13,8 @@
 // lo que cuelga de capas que keel-dotnet todavía no genera (el almacén de idempotencia, el correo, los clientes
 // salientes) llega con su incremento: el handler de hoy solo inyecta lo que existe.
 
+import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
+import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
 import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
@@ -618,8 +620,7 @@ function handlerNotes(model, operation) {
         'no basta con que haya ocurrido: ' +
         (guard
           ? `empieza por ${csMember(guard.method)}(...) del puerto I${guard.entity}Repository, que pasa el agregado a ${guard.to} en su PROPIA ` +
-            'transacción y devuelve null si otra ejecución llegó antes (la carrera perdida: NO envíes, y termina como digan las reglas, sin efecto o con el error ' +
-            'que el diseño declare). Hacer esa transición solo en memoria la deja sin existir para nadie hasta el ' +
+            `transacción y devuelve null si otra ejecución llegó antes (${GUARD_RACE_LOST}). Hacer esa transición solo en memoria la deja sin existir para nadie hasta el ` +
             `commit final, que llega DESPUÉS del envío: si el proceso cae en medio, el agregado vuelve a ${guard.from.join(' o ')} ` +
             'y el ciclo siguiente manda un SEGUNDO correo a una persona real'
           : `${operation.idempotency ? 'la clave de idempotencia' : 'la transición declarada'} tiene que estar persistida y ` +
@@ -627,6 +628,8 @@ function handlerNotes(model, operation) {
         '. Un MailDeliveryException con Partial() es un correo que SALIÓ para alguien: no lo trates como «no salió». ' +
         'El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-dotnet-mail'
     );
+    const fixedReplyTo = fixedReplyToNote(model.mail);
+    if (fixedReplyTo) notes.push(fixedReplyTo);
   }
   const caching = cacheNote(model, operation, { call: cacheCall(operation) });
   if (caching) notes.push(caching);

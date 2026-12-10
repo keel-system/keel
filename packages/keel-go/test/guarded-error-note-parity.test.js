@@ -4,7 +4,8 @@
 
 import fs from 'node:fs';
 import { AWAITING_SINCE_MARKERS } from '@keel-system/keel-core/gen/awaiting-since';
-import { SWEEP_RACE_MARKERS } from '@keel-system/keel-core/gen/race-notes';
+import { GUARD_RACE_LOST, SWEEP_RACE_MARKERS } from '@keel-system/keel-core/gen/race-notes';
+import { fixedReplyToFieldClause, fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -203,4 +204,50 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
     assert.match(harness('snssqs'), /G91: los sondeos largos de SQS[\s\S]{0,260}11000/);
     assert.doesNotMatch(harness('rabbitmq'), /G91: los sondeos largos/);
   });
+}
+
+// G93 y G94 (sonda notification-mailer-mongo, 2026-12-09): la transición que aplica el reclamo de guarda del correo no
+// pide método semántico, y los desenlaces de la idempotencia de petición y del bloqueo optimista no se mandan lanzar.
+{
+  const mailer = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+  for (const [generator, plan] of Object.entries(GENERATORS)) {
+    const files = plan({ manifest: mailer.manifest, layers: mailer.layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
+    const text = (pattern) => flat(String(files.find((file) => pattern.test(file.path))?.content ?? ''));
+
+    test(`${generator}: QUEUED → SENDING la aplica el reclamo de guarda, sin método semántico (G93)`, () => {
+      const all = files.map((file) => flat(String(file.content ?? ''))).join('\n');
+      assert.doesNotMatch(all, /método semántico QUEUED → SENDING/);
+      assert.match(all, /QUEUED → SENDING: la aplica el reclamo \w+ \(sendAcceptedNotification\)/i);
+      assert.doesNotMatch(text(/send.?accepted.?notification.?command.?handler/i), /queued → sending\. La aplica el método semántico/i);
+    });
+
+    test(`${generator}: la identidad del emisor con resolvedBy se busca por la credencial, no 1:1 (G97)`, () => {
+      const all = files.map((file) => flat(String(file.content ?? ''))).join('\n');
+      assert.match(all, /Identidad del emisor: [^\n]*resolvedBy: Application\.credentialKeys/);
+      assert.doesNotMatch(all, /Identidad del emisor: [^\n]*Se resuelve 1:1/);
+    });
+
+    test(`${generator}: con el Reply-To fijo, la nota y el mensaje dicen que lo pone el adaptador (G98)`, () => {
+      const all = files.map((file) => flat(String(file.content ?? ''))).join('\n');
+      assert.ok(text(/send.?accepted.?notification.?command.?handler/i).includes(fixedReplyToNote(mailer.layers.mail ? { replyTo: mailer.layers.mail.replyTo } : null)));
+      assert.ok(all.includes(fixedReplyToFieldClause({ replyTo: { source: 'fixed' } }).trim()));
+    });
+
+    test(`${generator}: la carrera perdida del reclamo de guarda termina como digan las reglas (G95)`, () => {
+      const all = files.map((file) => flat(String(file.content ?? ''))).join('\n');
+      assert.ok(text(/send.?accepted.?notification.?command.?handler/i).includes(GUARD_RACE_LOST));
+      assert.doesNotMatch(all, /carrera perdida[^.]*(tradúce|se traduce al error)/);
+    });
+
+    test(`${generator}: la idempotencia y el bloqueo optimista no se mandan lanzar (G94)`, () => {
+      const request = text(/request.?notification.?command.?handler/i);
+      const publish = text(/publish.?template.?command.?handler/i);
+      for (const code of ['IDEMPOTENCY_KEY_IN_PROGRESS', 'IDEMPOTENCY_KEY_REUSED']) {
+        assert.doesNotMatch(request, new RegExp(`Error: (lanzar|devolver) [^()]*(\\([^)]*\\))? \\(${code}`), code);
+        assert.ok(request.includes(`Error: ${code} (HTTP 409)`), code);
+      }
+      assert.doesNotMatch(publish, /Error: (lanzar|devolver) [^()]*(\([^)]*\))? \(CONCURRENT_MODIFICATION/);
+      assert.match(publish, /Error: CONCURRENT_MODIFICATION \(HTTP 409\) no es del handler: lo produce la persistencia/);
+    });
+  }
 }

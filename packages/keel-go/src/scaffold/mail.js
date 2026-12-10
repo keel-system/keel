@@ -14,6 +14,9 @@
 //   · la guarda contra el doble envío `ClaimFor<Op>` (el `guardClaim` de keel-core) en el puerto y en los dos adaptadores,
 //     con transacción PROPIA: un correo que sale no lo deshace ningún rollback.
 
+import { fixedReplyToFieldClause } from '@keel-system/keel-core/gen/mail-message';
+import { fixedReplyToNote } from '@keel-system/keel-core/gen/mail-message';
+import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { observedMailFile } from './telemetry.js';
 import { MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS, MAIL_HEADER_NAME_CLASS, HTML_ESCAPES, COMPILED_TEMPLATES_LIMIT, MARKER_CASES, MARKER_VARIABLES } from '@keel-system/keel-core/gen/mail-message';
 import { MARKER_PATTERN, TM_CASES, TM_VARIABLES } from '@keel-system/keel-core/gen/template-markers';
@@ -255,7 +258,7 @@ type MailParts struct {
 	Text *string
 	// From es el remitente${mail.sender.source === 'data' ? ' (sale de un dato del servicio; nil para el de respaldo)' : ' (lo pone la configuración: el diseño lo fija)'}.
 	From *string
-	// ReplyTo es la dirección de respuesta, o nil para que se responda al remitente.
+	// ReplyTo es la dirección de respuesta, o nil para que se responda al remitente.${fixedReplyToFieldClause(model.mail)}
 	ReplyTo *string
 	// Headers son cabeceras propias (un X-… con el id del envío, que el proveedor devuelve con el rebote).
 	Headers map[string]string
@@ -1078,10 +1081,11 @@ export function mailNote(model, operation) {
     ' y llama a h.mailSender.Send(ctx, ...). Un correo que sale NO lo deshace ningún rollback, así que la guarda tiene que estar ' +
     'CONFIRMADA antes del envío —no basta con que haya ocurrido—: ' +
     (guard
-      ? `empieza por h.${guard.entity[0].toLowerCase()}${guard.entity.slice(1)}Repository.${guardMethod(guard)}(ctx, id), que pasa el agregado a ${guard.to} en su PROPIA transacción y devuelve found=false si otra ejecución llegó antes (la carrera perdida: NO envíes, y termina como digan las reglas). Hacer esa transición solo en memoria la deja sin existir para nadie hasta el commit final, que llega DESPUÉS del envío: si el proceso cae en medio, el agregado vuelve a ${guard.from.join(' o ')} y el ciclo siguiente manda un SEGUNDO correo a una persona real`
+      ? `empieza por h.${guard.entity[0].toLowerCase()}${guard.entity.slice(1)}Repository.${guardMethod(guard)}(ctx, id), que pasa el agregado a ${guard.to} en su PROPIA transacción y devuelve found=false si otra ejecución llegó antes (${GUARD_RACE_LOST}). Hacer esa transición solo en memoria la deja sin existir para nadie hasta el commit final, que llega DESPUÉS del envío: si el proceso cae en medio, el agregado vuelve a ${guard.from.join(' o ')} y el ciclo siguiente manda un SEGUNDO correo a una persona real`
       : 'la transición declarada tiene que estar persistida y confirmada antes de llamar a Send, no solo aplicada en memoria') +
     '. Un *domain.MailDeliveryError con Partial() es un correo que SALIÓ para alguien: no lo trates como «no salió». ' +
-    'El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-go-mail'
+    'El adaptador y el renderizador ya están escritos: no los toques — ver la skill keel-go-mail' +
+    (fixedReplyToNote(model.mail) ? ` ${fixedReplyToNote(model.mail)}` : '')
   );
 }
 

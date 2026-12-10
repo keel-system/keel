@@ -638,18 +638,22 @@ Huecos del generador:
 - **G93** (los cuatro, dotnet/go/nest/spring): la transición que aplica el reclamo de GUARDA del correo (`queued → sending`) seguía pidiendo método semántico; G68 solo miraba el reclamo de cola. `stateClaimsOf` incluye `guardClaim` y `attachClaimedTransitions` corre después de `classifyGuardClaims`. HECHO.
 - **G94** (los cuatro): la nota mandaba lanzar `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_KEY_IN_PROGRESS` y `CONCURRENT_MODIFICATION`, que produce el mecanismo. `producedErrors` gana las fuentes `idempotency-race`, `idempotency-reuse` y `concurrency`. HECHO.
 - **G95** (nest y spring, y sus skills de correo): la carrera perdida del reclamo de guarda «se traduce al error que el diseño declara», contra «termina sin error». `GUARD_RACE_LOST` en `race-notes.js`, la misma frase en los cuatro. HECHO.
-- **G96** (spring, rama documental): el relay del outbox guarda el documento entero (`save(row)`) tras el envío; un envío en vuelo largo (Kafka) deja pisar `attempts` o `published_at` escritos por otro. El agente lo reescribió con `updateFirst`/`findAndModify`. Pendiente, con sonda en `store-check` y sabotaje.
-- **G97** (go): la nota de identidad del listener dice «se resuelve 1:1» ignorando `resolvedBy`. Pendiente.
-- **G98** (go, probablemente dotnet): Reply-To fijo; el dominio dice que el mensaje lo lleva y el adaptador lo ignora. Pendiente.
-- **G99** (go): `klauspost/compress` fijado con documental aunque Kafka pide otra versión; tidy lo mueve y la huella lo cuenta. Pendiente.
-- **G100** (go o auditoría): `interface{}` en una línea no se puede ampliar sin «reformar». Pendiente.
+- **G96** (spring, rama documental): el relay del outbox guarda el documento entero (`save(row)`) tras el envío; un envío en vuelo largo (Kafka) deja pisar `attempts` o `published_at` escritos por otro. El desenlace va ahora con `updateFirst`/`findAndModify` por `_id`, como en los otros tres; OR1 y OR2 en `store-check` documental, y `--sabotage=relay-save-row` cae en OR1, OR2 y RW-3 (la copia rancia pisa también el backoff programado). HECHO.
+- **G97** (go): la nota de identidad del listener dice «se resuelve 1:1» ignorando `resolvedBy`. La frase pasa a keel-core (`publisherResolvedByNote`) con el finder de credencial de go. HECHO.
+- **G98** (los cuatro): Reply-To fijo; el campo del mensaje decía «o null para responder al remitente» y el adaptador lo ignora. La nota del handler y el comentario del campo lo dicen (`fixedReplyToNote`, `fixedReplyToFieldClause` en `mail-message.js`). HECHO.
+- **G99** (go): `klauspost/compress` fijado con documental aunque Kafka pide otra versión; tidy lo mueve y la huella lo cuenta. Sin el pin con Kafka (`pinsFor`). HECHO.
+- **G100** (go): los `<raíz>_queries.go` son del agente pero no llevaban `TODO (agente)`, así que la auditoría los juzgaba como ampliables y un relleno de la interfaz vacía salía «reformado». Llevan el marcador. HECHO.
 
 Decisiones pendientes del usuario:
 - **`templateId` en FL-TPL-001** (fixtures `notification-mailer{,-mongo}` y la sonda): el escenario dice «ninguno más» y la doctrina de G48 pone el id de la raíz en toda hija. Lo coherente es corregir el escenario y recarear; el `@JsonIgnore` del agente de spring es el parche equivocado.
 - Candidatos sin G: la nota `naturalKeyConflict` de keel-spring («repórtalo como designGap») cuando el diseño ya decidió; la interna sin `dispatches` cableada a mano (¿aviso para una interna huérfana?); las pruebas que esperan con `sleep` en vez de `fireTimer` para afirmar una ausencia; el envío parcial que cuenta como `sent`.
 
+De paso, `store-check` de keel-spring sobre `stock-reservation` estaba en rojo desde la DSL 2.33: las propiedades del cronómetro (los parámetros del servicio con su valor de despliegue) pisaban el umbral del barrido enlazado a un parámetro (`propiedadesDelBarrido`). Redes del lote `20261209-2306` en verde: los cinco `test`, las cuatro de tipos y `store-check` entero.
+
+Control: la sonda CORTA `mailer-guard-mongo` (keel-probes `c806bc3`, 15 escenarios de 23, 13/13), con la misma matriz.
+
 **Para retomar:**
-1. Arreglar G96-G100, uno a uno, con su red; después el control con una sonda CORTA (6-12 escenarios) del correo y el relay documental, no la fixture entera.
+1. El control de G93-G100 sobre `mailer-guard-mongo`.
 2. Decidir los candidatos que quedan arriba.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).

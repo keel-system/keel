@@ -17,6 +17,7 @@
 // Qué reclama cada barrido, en qué orden y de qué claves salen el lote y el plazo lo decide keel-core
 // (`operation.claim[]`, `claimOrderField`, `sweepConfig`): las mismas decisiones que en keel-spring.
 
+import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
 import { claimOrderField, claimsForEntity, screamingSnake, sweepClaims, sweepConfig } from '@keel-system/keel-core/gen';
 import { DELETED_AT, isLogicallyDeleted } from '@keel-system/keel-core/gen/relational';
 import { DIRS, classPath, tsModule, tsString } from './render.js';
@@ -280,7 +281,7 @@ y no una anotación en memoria: ${claim.operation} produce un efecto externo que
 tiene que existir para todo el mundo ANTES de producirlo. Si el proceso cae después del efecto y antes del
 commit final, la fila se queda en ${claim.to} —lo que busca el rescate— en vez de volver a ${claim.from.join(' o ')} y repetirse.
 
-El null es la carrera perdida: tradúcelo al error que el diseño declare para «ya no está disponible». No es
+El null es ${GUARD_RACE_LOST}. No es
 un caso excepcional: es el caso normal cuando dos ejecuciones coinciden.`;
 }
 

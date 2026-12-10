@@ -23,6 +23,7 @@
 // externo, así que el motor no puede evaluar expresiones arbitrarias (ver la nota
 // de gradle.js). Eso tampoco se delega.
 
+import { fixedReplyToFieldClause } from '@keel-system/keel-core/gen/mail-message';
 import { javaFile, javaPath } from './render.js';
 import { COMPILED_TEMPLATES_LIMIT, HTML_ESCAPES, MAIL_HEADER_NAME_CLASS, MESSAGE_ID_LOCAL_CLASS, RESERVED_MAIL_HEADERS } from '@keel-system/keel-core/gen/mail-message';
 import { MARKER_PATTERN } from '@keel-system/keel-core/gen/template-markers';
@@ -85,7 +86,7 @@ function renderMailMessage(model) {
  * adaptador de hoy.
  *
  * @param from    remitente${mail.sender.source === 'data' ? ' (sale de un dato del servicio)' : ' declarado en el diseño'}
- * @param replyTo dirección de respuesta, o null para que se responda al remitente
+ * @param replyTo dirección de respuesta, o null para que se responda al remitente.${fixedReplyToFieldClause(model.mail)}
  * @param to      destinatarios
  * @param subject asunto ya interpolado
  * @param html    cuerpo HTML${mail.hasHtml ? '' : ' (el diseño no lo declara: siempre null)'}

@@ -165,8 +165,9 @@ function interpret({ manifest, layers, stack = null }) {
     : null;
   classifyClaims(services, entities, layers, warnings, service);
   // Lo que un reclamo de cola ya transiciona no lo ejecuta ningún método semántico (G68).
-  attachClaimedTransitions(entities, services);
   classifyGuardClaims(services, entities, layers);
+  // Después de la guarda: su reclamo también aplica una transición (G93).
+  attachClaimedTransitions(entities, services);
   const subscriptions = collectSubscriptions(layers, services, domainTypes, inlineEnumName, warnings, stack, service);
   const pagination = layers.api?.pagination ?? null;
 
