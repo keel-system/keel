@@ -35,6 +35,7 @@ import {
 } from './lib/sandbox.js';
 import { parse as parseYaml } from 'yaml';
 import { triageRun, renderTriage } from './lib/triage.js';
+import { embeddedMongoArchive, ensureEmbeddedMongoArchive, needsEmbeddedMongo } from './lib/embedded-mongo.js';
 
 export { TECHS, SANDBOX_SIZES, parseArgs, parseKeyValues, parseToolchainVersions, templateName };
 
@@ -223,6 +224,16 @@ async function launch(options) {
   fs.copyFileSync(path.join(SCRIPT_DIR, PROVISION_SCRIPT), path.join(batchDir, PROVISION_SCRIPT));
   for (const run of runs) fs.copyFileSync(run.stackFile, path.join(batchDir, `stack-${run.key}.json`));
 
+  // keel-spring con un diseño documental: el mongod embebido de su perfil `test`, que el proxy del sandbox no deja
+  // descargar. Se baja una vez al caché del host y se sube a cada sandbox que lo necesite (lib/embedded-mongo.js).
+  let embeddedMongo = null;
+  if (runs.some((run) => needsEmbeddedMongo(designDir, service, run.tech))) {
+    const archive = embeddedMongoArchive();
+    embeddedMongo = await ensureEmbeddedMongoArchive(archive);
+    fs.writeFileSync(path.join(batchDir, 'embedmongo.path'), `${archive.relativePath}\n`);
+    console.log(`mongod embebido de flapdoodle precargado desde ${embeddedMongo}`);
+  }
+
   // Con plantilla, el sandbox nace con la toolchain instalada; sin ella, la instala provision-sandbox.sh.
   const useTemplates = (options.template ?? 'auto') !== 'none';
   const availableTemplates = useTemplates ? await listTemplates() : new Set();
@@ -240,6 +251,7 @@ async function launch(options) {
     setupOnly: Boolean(options['setup-only']),
     // Las corridas comparten la cuota de la suscripción: 4 a la vez por defecto (decisión del usuario, 2026-12-08).
     maxParallel: Number(options['max-parallel'] ?? 4),
+    embeddedMongo,
     sandboxes: {},
   };
   for (const run of runs) {
@@ -251,6 +263,7 @@ async function launch(options) {
       name: sandboxName(service, run.key, stamp),
       size: size.name,
       template: availableTemplates.has(template) ? template : null,
+      embeddedMongo: Boolean(embeddedMongo) && needsEmbeddedMongo(designDir, service, run.tech),
       state: STATE.queued,
     };
   }
@@ -281,6 +294,10 @@ async function launchRun(batchDir, batch, key, options = {}) {
       [PROVISION_SCRIPT, PROVISION_SCRIPT],
       [`stack-${key}.json`, 'keel-stack.json'],
     ]);
+    if (sandbox.embeddedMongo) {
+      await uploadFiles(sandbox.name, batchDir, [['embedmongo.path', 'embedmongo.path']]);
+      await uploadFiles(sandbox.name, path.dirname(batch.embeddedMongo), [[path.basename(batch.embeddedMongo), 'embedmongo-archive.tgz']]);
+    }
     const flags = [`--model ${batch.model ?? DEFAULT_MODEL}`, batch.setupOnly ? '--setup-only' : ''].join(' ');
     console.log(`${prefix}preparando (toolchain, generadores, diseño, build)…`);
     await execInSandbox(sandbox.name, `cd ${REMOTE_WORKSPACE} && bash ${PROVISION_SCRIPT} ${tech} ${batch.service} ${flags}`,

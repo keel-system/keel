@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { NETS } from '../../../packages/keel-core/scripts/lib/net-status.js';
 import { sandboxName, resolveSize, AUTO_SIZE, liveRunBatches } from '../cloud-runs.js';
@@ -274,4 +275,30 @@ test('scenarioVerdict ignora el RESULTADO de check-footprint.sh', async () => {
 test('el agente se lanza esperando a sus subagentes en segundo plano', () => {
   const provision = fs.readFileSync(new URL('../provision-sandbox.sh', import.meta.url), 'utf8');
   assert.match(provision, /CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p/);
+});
+
+// El mongod embebido de flapdoodle se precarga donde flapdoodle lo busca. La ruta es la que pidió la prueba que falló en
+// el control de mailer-guard-mongo (2026-12-10), copiada de su XML: si cambia la regla, el sandbox vuelve a descargar.
+test('el archivo del mongod embebido va a la ruta de la caché de flapdoodle', async () => {
+  const { embeddedMongoArchive, needsEmbeddedMongo } = await import('../lib/embedded-mongo.js');
+  const archive = embeddedMongoArchive('7.0.4', 'debian11');
+  assert.equal(archive.url, 'https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-debian11-7.0.4.tgz');
+  assert.equal(
+    archive.relativePath,
+    'archives/https-fastdl-mongodb-org/56cb3d10404e5b9df5358ac4ee83efcb/linuxmongodb-linux-x86-64-debian11-7-0-4-tgz/' +
+      '445c0ff71d20688a56a2ae4047a0466b63e6763afd748920a51bb2e1a4d1f4f8/archive.tgz'
+  );
+  // Solo keel-spring y solo con un diseño documental.
+  const design = fs.mkdtempSync(path.join(os.tmpdir(), 'keel-embedmongo-'));
+  try {
+    fs.mkdirSync(path.join(design, 'specs', 'doc'), { recursive: true });
+    fs.writeFileSync(path.join(design, 'specs', 'doc', 'persistence.keel.yaml'), ['default:', '  model: document', ''].join('\n'));
+    fs.mkdirSync(path.join(design, 'specs', 'rel'), { recursive: true });
+    fs.writeFileSync(path.join(design, 'specs', 'rel', 'persistence.keel.yaml'), ['default:', '  model: relational', ''].join('\n'));
+    assert.equal(needsEmbeddedMongo(design, 'doc', 'spring'), true);
+    assert.equal(needsEmbeddedMongo(design, 'doc', 'go'), false);
+    assert.equal(needsEmbeddedMongo(design, 'rel', 'spring'), false);
+  } finally {
+    fs.rmSync(design, { recursive: true, force: true });
+  }
 });
