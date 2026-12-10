@@ -935,6 +935,14 @@ function collectEntities(domain, persistence, domainTypes, inlineEnumName, hasPe
       }
     }
   }
+  // G106 (control de mailer-guard-mongo, 2026-12-10): una entidad interna no tiene plan propio, pero la guarda de su raíz
+  // la recorre (ensureInvariants() de la hija, llamado desde el de la raíz en el save). Sin heredarla, la nota de su
+  // factory caía en «que aplique los invariantes» e invitaba a copiar las cotas que ya se comprueban (G78 en las hijas).
+  const byName = new Map(entities.map((entry) => [entry.name, entry]));
+  for (const entry of entities) {
+    const owner = internalOf.get(entry.name);
+    if (owner) entry.guardsInvariants = Boolean(byName.get(owner.root)?.guardsInvariants);
+  }
 
   addImplicitAggregateRelations(entities, aggregates, warnings);
   warnMappingCycles(entities, warnings);

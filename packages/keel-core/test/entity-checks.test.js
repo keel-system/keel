@@ -233,7 +233,8 @@ test('el modelo lleva la guarda: los checks y las cotas de cada entidad, el plan
     assert.deepEqual(product.invariantPlan, invariantPlan(layers, 'Product'), design.name);
     assert.equal(product.guardsInvariants, true);
     assert.equal(image.invariantPlan, null);
-    assert.equal(image.guardsInvariants, false);
+    // G106: la hija no tiene plan propio, pero la guarda de su raíz la recorre en el save.
+    assert.equal(image.guardsInvariants, true);
     assert.deepEqual(image.checks.map((check) => check.op), ['gte']);
     assert.equal(product.fields.find((field) => field.name === 'printTotal').computedSpec.kind, 'sum');
     assert.equal(product.fields.find((field) => field.name === 'name').computedSpec, null);

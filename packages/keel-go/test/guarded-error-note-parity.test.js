@@ -238,6 +238,16 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
       assert.ok(all.includes(fixedReplyToFieldClause({ replyTo: { source: 'fixed' } }).trim()));
     });
 
+    test(`${generator}: la factory de una entidad HIJA con la guarda de su raíz no pide repetirla (G106)`, () => {
+      const child = files
+        .filter((file) => /template.?variable/i.test(file.path))
+        .map((file) => flat(String(file.content ?? '')))
+        .find((content) => /TODO \(agente\): (factory|constructor)/.test(content));
+      assert.ok(child, 'sin el TODO de la factory de TemplateVariable');
+      assert.ok(child.includes(factoryDutiesClause({ guardsInvariants: true })), 'falta la cláusula de la factory con guarda');
+      assert.ok(!child.includes('que aplique los invariantes'), 'sigue pidiendo aplicar los invariantes');
+    });
+
     test(`${generator}: la carrera perdida del reclamo de guarda termina como digan las reglas (G95)`, () => {
       const all = files.map((file) => flat(String(file.content ?? ''))).join('\n');
       assert.ok(text(/send.?accepted.?notification.?command.?handler/i).includes(GUARD_RACE_LOST));
