@@ -63,8 +63,8 @@ export function childPageBlock(model, ctx, { sampleEntity, adapterOf }) {
       const direction = first?.direction ?? 'asc';
       const sort = js([{ property, direction }]);
       const lists = childPageLists(page);
-      const textsA = ['cl-d', 'cl-b', 'cl-e', 'cl-a', 'cl-c'];
-      const textsB = ['cl-z', 'cl-y'];
+      const textsA = ['cl_d', 'cl_b', 'cl_e', 'cl_a', 'cl_c'];
+      const textsB = ['cl_z', 'cl_y'];
       const expectedA = [...textsA].sort();
       if (direction === 'desc') expectedA.reverse();
       const childOf = (text, tag) => `new ${child.name}({ ...stateOf(${sampleEntity(model, child, ctx, tag)}), ${child.idField?.name ?? 'id'}: randomUUID(), ${property}: ${js(text)} })`;

@@ -39,9 +39,10 @@ test('el modelo deriva la sombra del filtro, no la del campo', () => {
 test('relacional: los dos generadores emiten y estampan name_normalized, sin unicidad sobre ella', () => {
   const s = spring(RELATIONAL);
   const n = nest(RELATIONAL);
-  assert.match(s.read('/ProductJpa.java'), /@Column\(name = "name_normalized", nullable = false\)\n\s+private String nameNormalized;/);
+  // La sombra plegada lleva la collation binaria del motor (G119): compara byte a byte lo ya plegado.
+  assert.match(s.read('/ProductJpa.java'), /@Column\(name = "name_normalized", nullable = false, columnDefinition = "varchar\(255\) collate \\"C\\""\)\n\s+private String nameNormalized;/);
   assert.ok(s.read('/ProductRepositoryImpl.java').includes('jpa.setNameNormalized(TextFold.foldCaseAndAccents(domain.getName()));'));
-  assert.match(n.read('product-orm.ts'), /@Column\(\{ name: 'name_normalized', type: 'varchar', length: 255, nullable: false \}\)/);
+  assert.match(n.read('product-orm.ts'), /@Column\(\{ name: 'name_normalized', type: 'varchar', length: 255, collation: 'C', nullable: false \}\)/);
   assert.ok(n.read('product-repository-impl.ts').includes('orm.nameNormalized = TextFold.foldCaseAndAccents(entity.name);'));
   // La unicidad sigue en la clave natural, y nada se pone sobre la sombra.
   assert.ok(s.read('/ProductJpa.java').includes('@UniqueConstraint(name = "uk_products_natural", columnNames = { "sku" })'));

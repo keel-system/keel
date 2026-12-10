@@ -99,7 +99,8 @@ test('compare en un campo único: sombra plegada, constraint sobre ella y el ada
   const { find } = scaffold('catalog-extended');
   const jpa = find('/infrastructure/persistence/entities/CategoryJpa.java');
   assert.match(jpa, /uk_categories_natural", columnNames = \{ "slug_normalized" \}/);
-  assert.match(jpa, /@Column\(name = "slug_normalized", nullable = false\)\n\s+private String slugNormalized;/);
+  // La sombra plegada lleva la collation binaria del motor (G119): su unicidad compara byte a byte lo ya plegado.
+  assert.match(jpa, /@Column\(name = "slug_normalized", nullable = false, columnDefinition = "varchar\(255\) collate \\"C\\""\)\n\s+private String slugNormalized;/);
   const adapter = find('/infrastructure/persistence/repositories/CategoryRepositoryImpl.java');
   assert.match(adapter, /jpa\.setSlugNormalized\(TextFold\.foldCase\(domain\.getSlug\(\)\)\);/);
   const fold = find('/infrastructure/persistence/support/TextFold.java');

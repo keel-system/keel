@@ -68,8 +68,8 @@ export function childPageProbeBlock(model, ctx, { sampleState }) {
   const direction = first?.direction ?? 'asc';
   const lists = childPageLists(page);
   const sortExpr = `new SortOrder[] { new SortOrder(${csString(property)}, ${namespaceOf(model, 'repositories')}.SortDirection.${direction === 'desc' ? 'Desc' : 'Asc'}) }`;
-  const textsA = ['cl-d', 'cl-b', 'cl-e', 'cl-a', 'cl-c'];
-  const textsB = ['cl-z', 'cl-y'];
+  const textsA = ['cl_d', 'cl_b', 'cl_e', 'cl_a', 'cl_c'];
+  const textsB = ['cl_z', 'cl_y'];
   const expectedA = [...textsA].sort();
   if (direction === 'desc') expectedA.reverse();
 

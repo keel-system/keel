@@ -556,7 +556,14 @@ async function checkEngine(engine) {
 
     // ─── El esquema que creó EF, contra lo emitido ─────────────────────────────────────────────────
     const check = engine === 'mysql' ? mysqlSchemaCheck : postgresqlSchemaCheck;
-    for (const subject of subjects) step(`${subject.name}: el catálogo de ${label} es el esquema emitido`, ...check(database, subject));
+    // Con un sabotaje de la collation (U7, G119), la comparación del catálogo contra el diseño tiene que VER la que quitó:
+    // es la otra red que la mira, además de sus casos FS. Solo en MySQL, que es donde compara la collation.
+    const collationSabotage = engine === 'mysql' && (sabotage === 'order-collation' || sabotage === 'filter-collation');
+    for (const subject of subjects) {
+      const [ok, detail] = check(database, subject);
+      if (collationSabotage) step(`${subject.name}: el catálogo de ${label} ve la collation que quitó el sabotaje`, !ok, detail);
+      else step(`${subject.name}: el catálogo de ${label} es el esquema emitido`, ok, detail);
+    }
     return 0;
   } catch (error) {
     if (!(error instanceof Abort)) throw error;
@@ -739,7 +746,8 @@ function mysqlSchemaCheck(database, { model, files }) {
 
 /**
  * Las columnas a las que el diseño pone collation: las únicas de texto en un motor que pliega mayúsculas, y las de texto
- * por las que se ordena (DSL 2.32, U7: `orderedTextColumns` con la collation binaria del motor).
+ * por las que se ordena, que compara un filtro exacto o que son la sombra plegada de un campo (DSL 2.32 U7 y G119:
+ * `binaryTextColumns` con la collation binaria del motor).
  */
 function designCollations(model) {
   const columns = [];

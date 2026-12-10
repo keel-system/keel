@@ -492,6 +492,10 @@ export function trackedProbeMember(model, root) {
         !member.field.unique &&
         member.field.required &&
         member.field.csType === 'string' &&
+        // Uno que el muestreador sepa variar: con un patrón como el de «no en blanco» (`^[\s\S]*\S[\s\S]*$`), sampleFor da la
+        // misma muestra para las dos variantes y la sonda no distinguiría los dos valores.
+        !member.field.text?.pattern &&
+        !member.field.inheritedPattern &&
         !excluded.has(member.name)
     ) ?? null
   );

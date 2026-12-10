@@ -91,8 +91,8 @@ export function childPageProbeFile(model) {
   const idGetter = goExported(child.idField?.name ?? 'id');
   const textOf = member?.optional ? `*item.${field}()` : `item.${field}()`;
   const sortLiteral = `[]domain.SortOrder{{Property: ${goString(property)}, Direction: domain.${direction === 'desc' ? 'SortDesc' : 'SortAsc'}}}`;
-  const textsA = ['cl-d', 'cl-b', 'cl-e', 'cl-a', 'cl-c'];
-  const textsB = ['cl-z', 'cl-y'];
+  const textsA = ['cl_d', 'cl_b', 'cl_e', 'cl_a', 'cl_c'];
+  const textsB = ['cl_z', 'cl_y'];
   const expectedA = [...textsA].sort();
   if (direction === 'desc') expectedA.reverse();
   const repo = `New${root.name}Repository(${repositoryArgs(model, root, 'probeTx', 'nil', { sweeps: 'probeSweeps', parameters: 'probeParameters', reconciliation: PROBE_RECONCILIATION })})`;

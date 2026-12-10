@@ -316,7 +316,7 @@ try {
       const detail = ok ? (skipped.length > 0 ? `se saltan ${skipped.join(', ')}` : '') : failed.join(', ') || tested.output.slice(-3000);
       step(`${name}: los adaptadores guardan, leen y traducen contra ${label} (${passed.length} sondas)`, ok, detail);
       if (!ok && failed.length > 0) console.error(failureLines(tested.output));
-      if (search) step(`${name}: las columnas que se ordenan llevan la collation binaria del motor (U7)`, collation.length === 0, collation.join(' | '));
+      if (search) step(`${name}: las columnas que se ordenan o compara un filtro llevan la collation binaria del motor (U7, G119)`, collation.length === 0, collation.join(' | '));
       return;
     }
     if (isSearchSabotage(sabotage)) {
@@ -324,13 +324,14 @@ try {
       // Y ninguna otra sonda: el sabotaje rompe la búsqueda, no el resto del adaptador.
       const stray = failed.filter((test) => !/_(FS|SO)\d+_/.test(test));
       // La collation la ve además la comparación del esquema contra el diseño, en los dos motores; nada más la ve.
-      const schemaOk = sabotage === 'order-collation' ? collation.length > 0 : collation.length === 0;
+      const collationSabotage = sabotage === 'order-collation' || sabotage === 'filter-collation';
+      const schemaOk = collationSabotage ? collation.length > 0 : collation.length === 0;
       step(
         `falsado: ${sabotage} en ${name} cae en exactamente sus casos`,
         ran > 0 && verdict.exact && stray.length === 0 && schemaOk,
-        `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]${stray.length > 0 ? `; además ${stray.join(', ')}` : ''}${sabotage === 'order-collation' ? `; esquema: ${collation.join(' | ') || 'no lo vio'}` : ''}`
+        `esperaba [${verdict.want.join(', ')}], cayeron [${verdict.failed.join(', ')}]${stray.length > 0 ? `; además ${stray.join(', ')}` : ''}${collationSabotage ? `; esquema: ${collation.join(' | ') || 'no lo vio'}` : ''}`
       );
-      if (verdict.exact && (verdict.want.length > 0 || (sabotage === 'order-collation' && collation.length > 0))) results.at(-1).caught = true;
+      if (verdict.exact && (verdict.want.length > 0 || (collationSabotage && collation.length > 0))) results.at(-1).caught = true;
       return;
     }
     if (isChildPageSabotage(sabotage)) {

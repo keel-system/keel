@@ -477,8 +477,8 @@ export function childPageTestClass(model, { packages, document, datasource }) {
         const at = seed++;
         return `new ${child.name}(${constructorArgs(model, child, at, { ...listed(at), [property]: java(text) }, use).join(', ')})`;
       };
-      const textsA = ['cl-d', 'cl-b', 'cl-e', 'cl-a', 'cl-c'];
-      const textsB = ['cl-z', 'cl-y'];
+      const textsA = ['cl_d', 'cl_b', 'cl_e', 'cl_a', 'cl_c'];
+      const textsB = ['cl_z', 'cl_y'];
       const expectedA = [...textsA].sort();
       if (direction === 'desc') expectedA.reverse();
       const rootWith = (texts) => `new ${root.name}(${constructorArgs(model, root, seed++, { [page.owner.relation.name]: `List.of(${texts.map(childOf).join(', ')})` }, use).join(', ')})`;
