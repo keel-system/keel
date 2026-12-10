@@ -8,7 +8,7 @@
 // `Support/Mail.cs` no usa nada del resto del arnés —solo HttpClient y System.Text.Json—, así que `mail-check` lo
 // compila SOLO y lo ejecuta contra un Mailpit real. Los flujos llegan a los helpers por FlowTest, de la que es una parte.
 
-import { mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
+import { MAIL_ARRIVAL_ADVANCE_SECONDS, mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
 import {
   HOST_BASE,
   HTTP_PORT,
@@ -82,10 +82,16 @@ public abstract partial class FlowTest
     /// mandan (${senders}) responden aceptando el encargo, no habiéndolo cumplido: la entrega ocurre DESPUÉS de la
     /// respuesta. Una lectura seca justo tras el 2xx es una carrera, y el escenario fallaría unas veces sí y otras no.
     /// </remarks>
-    protected static Task<IReadOnlyList<string>> AwaitMailTo(string address, int count) => MailHarness.AwaitMailToAsync(address, count);
+    protected static Task<IReadOnlyList<string>> AwaitMailTo(string address, int count) => MailHarness.AwaitMailToAsync(address, count${absence.rounds > 0 ? ', AdvanceSweeps' : ''});
 
     /// <summary>El correo más reciente para esa dirección, ya resuelto a su detalle completo.</summary>
-    protected static Task<JsonElement> LastMailTo(string address) => MailHarness.LastMailToAsync(address);
+    protected static Task<JsonElement> LastMailTo(string address) => MailHarness.LastMailToAsync(address${absence.rounds > 0 ? ', AdvanceSweeps' : ''});${absence.rounds > 0 ? `
+
+    /// <summary>Adelanta los barridos del servicio (lo mismo que si su cron tocara ahora): lo usa la espera de un correo.</summary>
+    private static void AdvanceSweeps()
+    {
+${absence.kinds.map((kind) => `        FireTimer(${JSON.stringify(kind)});`).join('\n')}
+    }` : ''}
 
     /// <summary>Cuántos correos hay AHORA para esa dirección, sin esperar.</summary>
     /// <remarks>
@@ -166,12 +172,19 @@ ${waitDoc}
     public static string Api =>
         Environment.GetEnvironmentVariable("MAIL_API") is { Length: > 0 } configured ? configured : ${csString(HOST_BASE)};
 
-    public static async Task<IReadOnlyList<string>> AwaitMailToAsync(string address, int count)
+    public static async Task<IReadOnlyList<string>> AwaitMailToAsync(string address, int count, Action? advance = null)
     {
         IReadOnlyList<string> ids = [];
         var deadline = DateTime.UtcNow.AddSeconds(AwaitSeconds);
+        // Con advance, adelanta los barridos cada ${MAIL_ARRIVAL_ADVANCE_SECONDS} s mientras espera: el correo no aguarda al cron.
+        var nextAdvance = DateTime.UtcNow;
         while (DateTime.UtcNow < deadline)
         {
+            if (advance is not null && DateTime.UtcNow >= nextAdvance)
+            {
+                advance();
+                nextAdvance = DateTime.UtcNow.AddSeconds(${MAIL_ARRIVAL_ADVANCE_SECONDS});
+            }
             ids = await IdsToAsync(address);
             if (ids.Count >= count)
             {
@@ -183,9 +196,9 @@ ${waitDoc}
             $"Se esperaban {count} correo(s) para {address} y llegaron {ids.Count} en {AwaitSeconds} s. El buzón se mira en http://localhost:${HTTP_PORT}");
     }
 
-    public static async Task<JsonElement> LastMailToAsync(string address)
+    public static async Task<JsonElement> LastMailToAsync(string address, Action? advance = null)
     {
-        var ids = await AwaitMailToAsync(address, 1);
+        var ids = await AwaitMailToAsync(address, 1, advance);
         return await MessageAsync(ids[0]);
     }
 

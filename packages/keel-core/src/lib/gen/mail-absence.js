@@ -14,6 +14,13 @@ import { timerSchedules } from './timer-plan.js';
  * salir, sale en ese tick (en dos rondas, por si son dos barridos encadenados). Medido en el control de mailer-guard-mongo (2026-12-10): con el techo, cada `assertNoMailTo`
  * dormía 75 s, también tras un 409 que no crea ningún envío.
  */
+/**
+ * Cada cuántos segundos adelanta los barridos `awaitMailTo` mientras espera la LLEGADA de un correo (los mismos `kinds`
+ * que `mailAbsence`). Sin adelantarlos, esperaba al cron: FL-NTF-001-B tardaba 47 s en keel-dotnet frente a 10-13 en los
+ * demás (control de mailer-guard-mongo, 2026-12-10). El techo de la espera no cambia: si el correo no llega, se ve igual.
+ */
+export const MAIL_ARRIVAL_ADVANCE_SECONDS = 5;
+
 export function mailAbsence(model, { firesTimer = false } = {}) {
   const wait = mailAwaitSeconds(model);
   const kinds = wait.period != null && firesTimer ? timerSchedules(model).map((schedule) => schedule.kind) : [];

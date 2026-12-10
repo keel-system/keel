@@ -8,7 +8,7 @@
 // `tests/integration/mail_test.go` no usa nada del resto del arnés salvo el Scenario —net/http y encoding/json—, así que
 // `mail-check` lo ejecuta contra un Mailpit real.
 
-import { mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
+import { MAIL_ARRIVAL_ADVANCE_SECONDS, mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
 import { HOST_BASE, HTTP_PORT, ROUTES, SEARCH_PREFIX, SEARCH_LIMIT, SEARCH_LIMIT_PARAM, searchSuffix, CHAOS_REJECT_RECIPIENTS, CHAOS_OFF, REJECTED_DOMAIN, MAIL_AWAIT, mailAwaitSeconds } from '@keel-system/keel-core/gen/mail-probes';
 import { goString } from '../lib/go-source.js';
 import { usesGoMail } from './mail.js';
@@ -82,8 +82,14 @@ func (m MailboxMessage) text(field string) string {
 // AwaitMailTo espera a que haya count correos para address y devuelve sus ids, más reciente primero.
 func (s *Scenario) AwaitMailTo(address string, count int) []string {
 	s.Helper()
-	var ids []string
-	for deadline := time.Now().Add(mailAwait); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+	var ids []string${absence.rounds > 0 ? `
+	// Adelanta los barridos del servicio cada ${MAIL_ARRIVAL_ADVANCE_SECONDS} s mientras espera: el correo no aguarda al cron.
+	nextAdvance := time.Now()` : ''}
+	for deadline := time.Now().Add(mailAwait); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {${absence.rounds > 0 ? `
+		if !time.Now().Before(nextAdvance) {
+${absence.kinds.map((kind) => `			s.FireTimer(${JSON.stringify(kind)})`).join('\n')}
+			nextAdvance = time.Now().Add(${MAIL_ARRIVAL_ADVANCE_SECONDS} * time.Second)
+		}` : ''}
 		ids = s.mailIDsTo(address)
 		if len(ids) >= count {
 			return ids

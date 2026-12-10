@@ -32,3 +32,24 @@ for (const [generator, { plan, file, fire }] of Object.entries(HARNESS)) {
     });
   }
 }
+
+// Y la espera de la LLEGADA (awaitMailTo) adelanta los mismos barridos mientras espera, en vez de aguardar al cron:
+// FL-NTF-001-B tardaba 47 s en keel-dotnet (control de mailer-guard-mongo, 2026-12-10). En keel-nest lo hace mail.ts por el
+// gancho que flow.ts registra; en keel-dotnet, los envoltorios de FlowTest pasan AdvanceSweeps.
+const ARRIVAL = {
+  'keel-go': { file: /tests\/integration\/mail_test\.go$/, start: 'func (s *Scenario) AwaitMailTo', fire: 's.FireTimer("schedule:queueAcceptedNotifications")' },
+  'keel-dotnet': { file: /Support\/Mail\.cs$/, start: 'private static void AdvanceSweeps()', fire: 'FireTimer("schedule:queueAcceptedNotifications");' },
+  'keel-nest': { file: /support\/flow\.ts$/, start: 'advanceSweepsWith(async () => {', fire: "await fireTimer('schedule:queueAcceptedNotifications');" },
+  'keel-spring': { file: /AbstractFlowIT\.java$/, start: 'protected static List<String> awaitMailTo(', fire: 'fireTimer("schedule:queueAcceptedNotifications");' }
+};
+for (const [generator, { file, start, fire }] of Object.entries(ARRIVAL)) {
+  test(`${generator}: awaitMailTo adelanta el barrido mientras espera el correo`, () => {
+    const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'notification-mailer-mongo'));
+    const files = HARNESS[generator].plan({ manifest, layers, workspace: FIXTURES_DIR, stack: { database: 'mongodb' } }).files;
+    const source = String(files.find((entry) => file.test(entry.path))?.content ?? '');
+    const at = source.indexOf(start);
+    assert.ok(at >= 0, `sin ${start}`);
+    assert.ok(source.slice(at, at + 900).includes(fire), `no adelanta el barrido:
+${source.slice(at, at + 900)}`);
+  });
+}

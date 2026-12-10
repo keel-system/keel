@@ -15,7 +15,7 @@
 // validate-infra.sh, la purga de reset-db.sh y el runner de conformidad. Escritos a
 // mano en cada sitio, el gate en vivo comprobaría algo distinto de lo que se genera.
 
-import { mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
+import { MAIL_ARRIVAL_ADVANCE_SECONDS, mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
 import {
   HOST_BASE,
   ROUTES,
@@ -112,8 +112,14 @@ export function mailSection(model, { firesTimer = false } = {}) {
      */
     protected static List<String> awaitMailTo(String address, int count) {
         List<String> ids = new ArrayList<>();
-        Instant deadline = Instant.now().plusSeconds(MAIL_AWAIT_SECONDS);
-        while (Instant.now().isBefore(deadline)) {
+        Instant deadline = Instant.now().plusSeconds(MAIL_AWAIT_SECONDS);${absence.rounds > 0 ? `
+        // Adelanta los barridos del servicio cada ${MAIL_ARRIVAL_ADVANCE_SECONDS} s mientras espera: el correo no aguarda al cron.
+        Instant nextAdvance = Instant.now();` : ''}
+        while (Instant.now().isBefore(deadline)) {${absence.rounds > 0 ? `
+            if (!Instant.now().isBefore(nextAdvance)) {
+${absence.kinds.map((kind) => `                fireTimer(${JSON.stringify(kind)});`).join('\n')}
+                nextAdvance = Instant.now().plusSeconds(${MAIL_ARRIVAL_ADVANCE_SECONDS});
+            }` : ''}
             ids = mailIdsTo(address);
             if (ids.size() >= count) {
                 return ids;

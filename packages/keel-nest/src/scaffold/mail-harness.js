@@ -23,6 +23,7 @@ import {
   REJECTED_DOMAIN
 } from '@keel-system/keel-core/gen/mail-probes';
 import { MAIL_AWAIT, mailAwaitSeconds } from '@keel-system/keel-core/gen/mail-probes';
+import { MAIL_ARRIVAL_ADVANCE_SECONDS } from '@keel-system/keel-core/gen/mail-absence';
 import { tsString } from './render.js';
 import { usesMail } from './mail.js';
 
@@ -105,10 +106,26 @@ export type MailMessageView = Readonly<Record<string, unknown>>;
  * lo mandan (${senders}) responden aceptando el encargo, no habiéndolo cumplido: la entrega ocurre DESPUÉS de
  * la respuesta. Una lectura seca justo tras el 2xx es una carrera, y el escenario fallaría unas veces sí y otras no.
  */
+let advanceSweeps: (() => Promise<void>) | null = null;
+
+/**
+ * Con qué adelantar los barridos del servicio mientras se espera un correo: lo registra flow.ts al cargar, cuando el
+ * arnés trae el cronómetro (este archivo no puede importar flow.ts, que lo reexporta).
+ */
+export function advanceSweepsWith(advance: () => Promise<void>): void {
+  advanceSweeps = advance;
+}
+
 export async function awaitMailTo(address: string, count: number): Promise<string[]> {
   let ids: string[] = [];
   const deadline = Date.now() + MAIL_AWAIT_SECONDS * 1000;
+  // Con el gancho puesto, adelanta los barridos cada ${MAIL_ARRIVAL_ADVANCE_SECONDS} s mientras espera: el correo no aguarda al cron.
+  let nextAdvance = Date.now();
   while (Date.now() < deadline) {
+    if (advanceSweeps && Date.now() >= nextAdvance) {
+      await advanceSweeps();
+      nextAdvance = Date.now() + ${MAIL_ARRIVAL_ADVANCE_SECONDS * 1000};
+    }
     ids = await mailIdsTo(address);
     if (ids.length >= count) return ids;
     await sleep(200);

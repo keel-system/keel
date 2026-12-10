@@ -198,7 +198,7 @@ export { ${paymentHarness.paymentHarnessExports(model).join(', ')} } from './pay
 
 // El buzón de prueba (Mailpit de infra/): los flujos afirman sobre el correo con estos helpers, importados de aquí.
 export { ${mailHarness.MAIL_HARNESS_EXPORTS.filter((name) => name !== 'MailMessageView' && !(absenceInFlow && name === 'assertNoMailTo')).join(', ')} } from './mail.js';${absenceInFlow ? `
-import { assertNoMailNow } from './mail.js';` : ''}
+import { advanceSweepsWith, assertNoMailNow } from './mail.js';` : ''}
 export type { MailMessageView } from './mail.js';` : ''}
 ${api ? `
 /** Prefijo de todas las rutas del servicio (basePath del diseño + versión). */
@@ -591,6 +591,11 @@ ${rescueSection(model)}${httpStubHarness.reconciliationAgingSection(model, { idL
  * mismo que si su cron tocara ahora) en ${absence.rounds} rondas, y con eso basta la ventana corta: si el correo tuviera que salir,
  * sale en ese tick.
  */
+// La espera de un correo (awaitMailTo de mail.ts) adelanta los mismos barridos mientras espera.
+advanceSweepsWith(async () => {
+${absence.kinds.map((kind) => `  await fireTimer(${tsString(kind)});`).join('\n')}
+});
+
 export async function assertNoMailTo(address: string): Promise<void> {
   for (let round = 0; round < ${absence.rounds}; round++) {
 ${absence.kinds.map((kind) => `    await fireTimer(${tsString(kind)});`).join('\n')}
