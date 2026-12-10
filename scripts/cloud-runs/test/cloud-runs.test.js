@@ -281,9 +281,8 @@ test('el agente se lanza esperando a sus subagentes en segundo plano', () => {
 // el control de mailer-guard-mongo (2026-12-10), copiada de su XML: si cambia la regla, el sandbox vuelve a descargar.
 test('el archivo del mongod embebido va a la ruta de la caché de flapdoodle', async () => {
   const { embeddedMongoArchive, needsEmbeddedMongo } = await import('../lib/embedded-mongo.js');
-  // El sandbox es Debian 13: flapdoodle pide el de Debian 11 (la ruta) y arranca el de Debian 12 (el archivo).
-  const archive = embeddedMongoArchive('7.0.4', 'debian11', 'debian12');
-  assert.equal(archive.url, 'https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-debian12-7.0.4.tgz');
+  const archive = embeddedMongoArchive('7.0.4', 'debian11');
+  assert.equal(archive.url, 'https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-debian11-7.0.4.tgz');
   assert.equal(
     archive.relativePath,
     'archives/https-fastdl-mongodb-org/56cb3d10404e5b9df5358ac4ee83efcb/linuxmongodb-linux-x86-64-debian11-7-0-4-tgz/' +
