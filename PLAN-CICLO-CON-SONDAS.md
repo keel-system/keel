@@ -621,6 +621,13 @@ Fixture de keel-system en keel-probes (`probes/stock-reservation/`): 13/13; `che
 - Candidatos sin G: el log «consumidor de X en Y» de keel-dotnet sale tras el primer sondeo (10 s tarde) y alimentó el diagnóstico falso; spring conserva `@EnableJpaAuditing` sin campos auditados; el Then 3 de FL-OBX-001 de la sonda sigue con el texto viejo de la guía.
 - Registrado en `docs/corridas/2026-12-09-stock-reservation-<tech>-<variante>-control-3.md`.
 
+**Cuarto control** (lote `stock-reservation-20261209-2018`, generadores en `def821a3`): **el ciclo de stock-reservation se cierra.**
+- Las cuatro corridas 23/23, sin `generator-gaps.yaml` ni `design-gaps.yaml`, y 0 huecos del generador según los cuatro `corrida-classifier`.
+- G91: dotnet no toca su arnés y, tras los FL-CLU-*, las entregas llegan en 6-11 s (antes, 30 s). G92: los agentes de calidad de los cuatro ejecutan `check-deadlines.sh`.
+- **Medida del ciclo, huecos del generador por corrida:** 2 en la primera tanda (G82-G84), 1-2 en el primer control (G85, G87), 1 en el segundo (G89, G90), 0-1 en el tercero (G91, G92) y 0 en el cuarto.
+- Candidatos sin G que dejó el ciclo: un helper de build para el redespacho ante el conflicto de versión (los agentes de los cuatro escriben el mismo bucle de 3 intentos, ya anotado); el `INFORME-GENERACION.md` no repite la línea `deadlines:` del agente de calidad; el Then 3 de FL-OBX-001 de la sonda conserva el texto viejo de la guía; spring conserva `@EnableJpaAuditing` sin campos auditados.
+- Registrado en `docs/corridas/2026-12-09-stock-reservation-<tech>-<variante>-control-4.md`.
+
 **Para retomar:**
 1. Decidir los candidatos que quedan arriba.
 2. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`.
