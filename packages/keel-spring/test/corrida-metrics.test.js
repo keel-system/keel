@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
 import { scaffoldService } from '../src/scaffold/index.js';
-import { audit, extendsAtMemberLevel, footprint, footprintOf, keepsEveryLine, loadDigestViews, byDirectory, parseCorrida, series, verdict } from '../src/lib/corrida-metrics.js';
+import { audit, extendsAtMemberLevel, footprint, footprintOf, keepsBuildOutsideHoles, keepsEveryLine, loadDigestViews, byDirectory, parseCorrida, series, verdict } from '../src/lib/corrida-metrics.js';
 import { AGENT_HOLE, GENERATOR_GAPS_FILE } from '@keel-system/keel-core/gen/footprint-gate';
 import { scaffoldService as scaffoldGo } from '../../keel-go/src/scaffold/index.js';
 import { tmpDir } from './helpers/tmp.js';
@@ -287,4 +287,57 @@ test('ampliar es añadir MIEMBROS: una línea dentro de un método de build lo r
   assert.equal(extendsAtMemberLevel(ts, ts.replace('    this.id = props.id;\n', '    this.id = props.id;\n    this.roomId = props.id;\n')), false);
   // Lo que no es código (el README) no tiene bloques: todo lo añadido es ampliar.
   assert.equal(extendsAtMemberLevel('# Servicio\n\nTexto.\n', '# Servicio\n\nTexto.\n\n## Más\n'), true);
+});
+
+test('en un archivo con hueco, el agente rellena el hueco y cablea el constructor, pero no cambia otro método de build (G121)', () => {
+  // La tanda de purchase-orders: el arreglo de G120 dentro de ensureInvariants() pasó por «con hueco», porque el archivo
+  // llevaba un TODO en otro método.
+  const java = [
+    'public class PurchaseOrder {',
+    '    private BigDecimal total;',
+    '',
+    '    public PurchaseOrder(UUID id) {',
+    '        this.id = id;',
+    '    }',
+    '',
+    '    public void ensureInvariants() {',
+    '        if (decimalOf(total).compareTo(limit) > 0) {',
+    '            throw new OrderOverCreditLimitError();',
+    '        }',
+    '    }',
+    '',
+    '    public void addLine(OrderLine line) {',
+    '        // TODO (agente): la regla de negocio.',
+    '        throw new UnsupportedOperationException();',
+    '    }',
+    '}',
+    ''
+  ].join('\n');
+  const filled = java.replace('        // TODO (agente): la regla de negocio.\n        throw new UnsupportedOperationException();', '        lines.add(line);');
+  assert.equal(keepsBuildOutsideHoles(java, filled), true, 'rellenar el hueco');
+  const wired = filled.replace('    public PurchaseOrder(UUID id) {\n        this.id = id;', '    public PurchaseOrder(UUID id, Clock clock) {\n        this.id = id;\n        this.clock = clock;');
+  assert.equal(keepsBuildOutsideHoles(java, wired), true, 'cablear el constructor');
+  const member = filled.replace('\n}\n', '\n\n    public int size() {\n        return lines.size();\n    }\n}\n');
+  assert.equal(keepsBuildOutsideHoles(java, member), true, 'añadir un miembro');
+  assert.equal(keepsBuildOutsideHoles(java, filled.replace('decimalOf(total)', 'computeTotal()')), false, 'cambiar una línea de otro método');
+  assert.equal(
+    keepsBuildOutsideHoles(java, filled.replace('    public void ensureInvariants() {\n', '    public void ensureInvariants() {\n        recompute();\n')),
+    false,
+    'añadir una línea dentro de otro método'
+  );
+  // La nota a nivel de tipo es del miembro que la sigue (con sus anotaciones), no de los demás.
+  const typeLevel = 'public class Handler {\n    // TODO (agente): implementar.\n    @Override\n    public Dto handle(Query q) {\n        throw new UnsupportedOperationException();\n    }\n\n    private Dto map(Row r) {\n        return new Dto(r.id());\n    }\n}\n';
+  assert.equal(keepsBuildOutsideHoles(typeLevel, typeLevel.replace('        throw new UnsupportedOperationException();', '        return map(load(q));')), true);
+  assert.equal(keepsBuildOutsideHoles(typeLevel, typeLevel.replace('new Dto(r.id())', 'new Dto(r.key())')), false);
+  // TypeScript: constructor( es cableado; Go: func New… es cableado y un método con el hueco dentro es del agente.
+  const ts = 'export class AddLineHandler {\n  constructor(private readonly orders: OrderRepository) {}\n\n  async handle(c: AddLine) {\n    // TODO (agente): implementar.\n    throw new Error();\n  }\n\n  private limit(o: Order) {\n    return o.creditLimit;\n  }\n}\n';
+  assert.equal(keepsBuildOutsideHoles(ts, ts.replace('constructor(private readonly orders: OrderRepository) {}', 'constructor(\n    private readonly orders: OrderRepository,\n    private readonly clock: Clock\n  ) {}')), true);
+  assert.equal(keepsBuildOutsideHoles(ts, ts.replace('return o.creditLimit;', 'return o.creditLimit ?? 0;')), false);
+  const go = 'package usecases\n\nfunc NewAddLine(r OrderRepository) *AddLine {\n\treturn &AddLine{r: r}\n}\n\nfunc (h *AddLine) Handle(c AddLineCommand) error {\n\t// TODO (agente): implementar.\n\treturn ErrTodo\n}\n\nfunc (h *AddLine) limit(o *Order) Decimal {\n\treturn o.CreditLimit()\n}\n';
+  assert.equal(keepsBuildOutsideHoles(go, go.replace('\treturn &AddLine{r: r}', '\treturn &AddLine{r: r, clock: clock}').replace('\t// TODO (agente): implementar.\n\treturn ErrTodo', '\treturn h.r.Save(c.Order())')), true);
+  assert.equal(keepsBuildOutsideHoles(go, go.replace('\treturn o.CreditLimit()', '\treturn o.Total()')), false);
+  // C#: el constructor por el nombre del tipo, con la llave sola en su línea.
+  const cs = 'public sealed class AddLineHandler\n{\n    public AddLineHandler(IOrderRepository orders)\n    {\n        _orders = orders;\n    }\n\n    public Task Handle(AddLine c)\n    {\n        // TODO (agente): implementar.\n        throw new NotImplementedException();\n    }\n\n    private decimal Limit(Order o)\n    {\n        return o.CreditLimit;\n    }\n}\n';
+  assert.equal(keepsBuildOutsideHoles(cs, cs.replace('        _orders = orders;', '        _orders = orders;\n        _clock = clock;')), true);
+  assert.equal(keepsBuildOutsideHoles(cs, cs.replace('        return o.CreditLimit;', '        return o.Total;')), false);
 });

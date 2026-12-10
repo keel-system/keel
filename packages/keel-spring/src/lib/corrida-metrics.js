@@ -114,7 +114,9 @@ export const AUDIT_GROUPS = ['sealed', 'reshaped', 'extended', 'withHoles', 'unj
  *   · `extended`  — ampliable y solo con líneas añadidas (los imports no cuentan), y a nivel de MIEMBRO: un método nuevo en
  *                   el puerto o en el adaptador, no una línea dentro de un método de build (G54, corrida
  *                   room-bookings-dotnet: un arreglo dentro del `Save` pasaba por ampliado). Lo que mandan las convenciones;
- *   · `withHoles` — build le dejó `TODO (agente)`: su trabajo, que se revisa handler a handler;
+ *   · `withHoles` — build le dejó `TODO (agente)`: su trabajo, que se revisa handler a handler. Pero solo los cuerpos con
+ *                   el hueco: si el agente cambió OTRO método de build del mismo archivo, es `reshaped` (G121, tanda de
+ *                   purchase-orders: el arreglo de G120 dentro de `ensureInvariants()` pasó por «con hueco» y nadie lo vio);
  *   · `unjudged`  — la regeneración de hoy no da la huella del manifiesto (el generador cambió desde la corrida):
  *                   sin la versión de build no se juzga; `holesToday` dice si hoy la llevaría.
  *
@@ -153,7 +155,13 @@ export async function audit(projectDir, { generator = null, views = undefined, w
     const holes = text != null && text.includes(AGENT_HOLE);
     const faithful = entry != null && digestOf(entry, viewOf(resolvedViews, relative)) === recorded[relative];
     if (!faithful) return { group: 'unjudged', item: { path: relative, holesToday: entry == null ? null : holes } };
-    if (holes) return { group: 'withHoles', item: relative };
+    if (holes) {
+      const current = path.join(projectDir, relative);
+      const after = fs.existsSync(current) ? fs.readFileSync(current, 'utf8') : null;
+      // Lo que build escribió FUERA de los huecos sigue igual (G121); si no, el agente reformó un método de build.
+      if (after == null || keepsBuildOutsideHoles(text, after)) return { group: 'withHoles', item: relative };
+      return { group: 'reshaped', item: { path: relative, declared: declared.has(relative) } };
+    }
     if (!extensibleRule(relative, extensible)) return { group: 'sealed', item: { path: relative, declared: declared.has(relative) } };
     const current = path.join(projectDir, relative);
     const after = text != null && fs.existsSync(current) ? fs.readFileSync(current, 'utf8') : null;
@@ -246,6 +254,72 @@ export function extendsAtMemberLevel(before, after) {
     if (innermost !== undefined && !TYPE_BLOCK.test(innermost)) return false;
   }
   return true;
+}
+
+// Una línea de código: ni en blanco ni solo comentario. Lo que se compara de un cuerpo de build.
+const isCode = (line) => {
+  const trimmed = line.trim();
+  return trimmed !== '' && !/^(\/\/|\/\*|\*|#)/.test(trimmed);
+};
+// Un CONSTRUCTOR es cableado, no lógica de build: el agente le inyecta lo que su handler necesita (un repositorio más).
+// Java y C# por el nombre del tipo que lo encierra, TypeScript por `constructor(` y Go por la fábrica `func New…(`.
+function isConstructor(opener, typeOpener) {
+  if (/\bconstructor\s*\(/.test(opener) || /^\s*func\s+New\w*\s*\(/.test(opener)) return true;
+  const type = /\b(?:class|record|struct)\s+(\w+)/.exec(typeOpener ?? '')?.[1];
+  return Boolean(type) && new RegExp(`^\\s*(?:(?:public|protected|private|internal)\\s+)?${type}\\s*\\(`).test(opener);
+}
+// Lo que puede ir entre la nota de un hueco a nivel de miembro y el método que rellena: comentarios y anotaciones.
+const isPreamble = (line) => !isCode(line) || /^\s*(@\w|\[\w)/.test(line);
+
+/**
+ * Si `after` conserva, literalmente, cada cuerpo de método o función que build escribió SIN hueco (G121). En un archivo
+ * con `TODO (agente)` el agente rellena los huecos —el cuerpo que contiene la nota, o el miembro que va justo detrás de
+ * una nota a nivel de tipo—, puede añadir miembros y cablear el constructor (inyectar otro puerto, medido en 13 de 116
+ * corridas); lo que no puede es cambiar otro método de build, que es lo que hizo
+ * el arreglo de G120 dentro de `ensureInvariants()`. Se comparan las líneas de código, sin comentarios ni líneas en
+ * blanco, y sin los imports. Un «método» es un bloque cuya línea de apertura no declara un tipo, abierto a nivel de
+ * miembro (dentro de un tipo o en la raíz del archivo); sus bloques anidados son suyos.
+ */
+export function keepsBuildOutsideHoles(before, after) {
+  const lines = extensionLines(before);
+  const members = [];
+  const stack = [];
+  let pendingHole = false;
+  lines.forEach((line, index) => {
+    const atMember = stack.length === 0 || TYPE_BLOCK.test(stack.at(-1).opener);
+    if (line.includes(AGENT_HOLE)) {
+      if (atMember) pendingHole = true;
+      else stack.find((block) => block.member)?.member.holes.push(index);
+    } else if (atMember && pendingHole && isCode(line) && !isPreamble(line) && !braces(line).includes('{')) {
+      // Una línea de código a nivel de miembro que no abre nada (un campo): la nota no era de un método.
+      pendingHole = false;
+    }
+    const opener = line.trim() === '{' ? (lines.slice(0, index).reverse().find((previous) => previous.trim() !== '') ?? '') : line;
+    for (const brace of braces(line)) {
+      if (brace === '{') {
+        const inMember = stack.find((block) => block.member);
+        const startsMember = !inMember && !TYPE_BLOCK.test(opener) && (stack.length === 0 || TYPE_BLOCK.test(stack.at(-1).opener));
+        const wiring = startsMember && isConstructor(opener, stack.at(-1)?.opener);
+        const member = startsMember ? { start: line.trim() === '{' ? index - 1 : index, end: null, holes: pendingHole || wiring ? [index] : [] } : null;
+        if (member) {
+          members.push(member);
+          pendingHole = false;
+        }
+        stack.push({ opener, member });
+      } else {
+        const closed = stack.pop();
+        if (closed?.member) closed.member.end = index;
+      }
+    }
+  });
+  const code = (text) => text.filter(isCode).map((line) => line.trimEnd()).join('\n');
+  const kept = `\n${code(extensionLines(after))}\n`;
+  return members
+    .filter((member) => member.end != null && member.holes.length === 0)
+    .every((member) => {
+      const body = code(lines.slice(member.start, member.end + 1));
+      return body === '' || kept.includes(`\n${body}\n`);
+    });
 }
 
 /** Los reescritos agrupados por directorio, para leerlos de un vistazo: dónde decidió el agente. */
