@@ -141,6 +141,11 @@ export async function mailCount(address: string): Promise<number> {
  */
 export async function assertNoMailTo(address: string): Promise<void> {
   await sleep(MAIL_AWAIT_SECONDS * 1000);
+  await assertNoMailNow(address);
+}
+
+/** Que no hay ningún correo para esa dirección AHORA, sin esperar: lo usa el assertNoMailTo que adelanta los barridos. */
+export async function assertNoMailNow(address: string): Promise<void> {
   const count = await mailCount(address);
   if (count > 0) throw new Error(\`No debía salir ningún correo para \${address} y salieron \${count}\`);
 }

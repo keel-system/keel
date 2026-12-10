@@ -30,6 +30,7 @@ import { closingCredential, identitySection, usesIdentityHarness } from './ident
 import { messagingHarnessImports, messagingHarnessSection, usesMessagingHarness } from './messaging-harness.js';
 import * as httpStubHarness from './http-stub-harness.js';
 import * as mailHarness from './mail-harness.js';
+import { mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
 import * as paymentHarness from './payment-harness.js';
 import { documentHarnessSection, documentProbe } from './document-harness.js';
 import { usesClusterScenarios } from '@keel-system/keel-core/gen/cluster-scenarios';
@@ -138,6 +139,13 @@ function flowSupportTs(model) {
   const reset = hasResetScript(model);
   const probe = dbProbe(model);
   const messaging = usesMessagingHarness(model);
+  // assertNoMailTo adelanta los barridos con fireTimer cuando flow.ts lo trae (keel-core/gen/mail-absence.js): entonces lo
+  // define flow.ts y no lo reexporta de mail.ts, que no puede importar flow.ts sin cerrar un ciclo.
+  const firesInFlow =
+    Boolean(probe && timerFireSection(model, { relational: true })) ||
+    Boolean(documentProbe(model) && timerFireSection(model, { document: true, fireTimerScript }));
+  const absence = mailHarness.generate(model).length > 0 ? mailAbsence(model, { firesTimer: firesInFlow }) : null;
+  const absenceInFlow = (absence?.rounds ?? 0) > 0;
   const stub = httpStubHarness.usesHttpStub(model);
   const replica = usesReplica(model);
   const multipart = usesMultipart(model);
@@ -189,7 +197,8 @@ export type { StubRequest } from './http-stub.js';` : ''}${paymentHarness.usesPa
 export { ${paymentHarness.paymentHarnessExports(model).join(', ')} } from './payment-gateway.js';` : ''}${mailHarness.generate(model).length > 0 ? `
 
 // El buzón de prueba (Mailpit de infra/): los flujos afirman sobre el correo con estos helpers, importados de aquí.
-export { ${mailHarness.MAIL_HARNESS_EXPORTS.filter((name) => name !== 'MailMessageView').join(', ')} } from './mail.js';
+export { ${mailHarness.MAIL_HARNESS_EXPORTS.filter((name) => name !== 'MailMessageView' && !(absenceInFlow && name === 'assertNoMailTo')).join(', ')} } from './mail.js';${absenceInFlow ? `
+import { assertNoMailNow } from './mail.js';` : ''}
 export type { MailMessageView } from './mail.js';` : ''}
 ${api ? `
 /** Prefijo de todas las rutas del servicio (basePath del diseño + versión). */
@@ -576,7 +585,20 @@ const DB_QUERY_ARGV: readonly string[] = ${JSON.stringify(probe.argv)};
 export function db(sql: string): Promise<string> {
   return runAsync(containerRuntime(), ['exec', DB_CONTAINER, ...DB_QUERY_ARGV, sql], '¿Está la base arriba (bash infra/up.sh)?');
 }
-${rescueSection(model)}${httpStubHarness.reconciliationAgingSection(model, { idLiteralDeclared: rescueSection(model) !== '' })}${deadlineAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${deletionAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${idempotencyExpirySection(model, { relational: true })}${timerFireSection(model, { relational: true })}` : ''}${statementCountSection(model)}${documentHarnessSection(model)}${documentProbe(model) ? deadlineAgingSection(model, { document: true, ageDeadlineScript }) + deletionAgingSection(model, { document: true }) + idempotencyExpirySection(model, { document: true }) + timerFireSection(model, { document: true, fireTimerScript }) : ''}${identitySection(model)}${messagingHarnessSection(model)}${cacheHarnessSection(model)}${storageHarnessSection(model)}${infraLeverSection(model, { relationalProbe: probe, documentProbe: documentProbe(model) })}
+${rescueSection(model)}${httpStubHarness.reconciliationAgingSection(model, { idLiteralDeclared: rescueSection(model) !== '' })}${deadlineAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${deletionAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${idempotencyExpirySection(model, { relational: true })}${timerFireSection(model, { relational: true })}` : ''}${statementCountSection(model)}${documentHarnessSection(model)}${documentProbe(model) ? deadlineAgingSection(model, { document: true, ageDeadlineScript }) + deletionAgingSection(model, { document: true }) + idempotencyExpirySection(model, { document: true }) + timerFireSection(model, { document: true, fireTimerScript }) : ''}${identitySection(model)}${messagingHarnessSection(model)}${cacheHarnessSection(model)}${storageHarnessSection(model)}${infraLeverSection(model, { relationalProbe: probe, documentProbe: documentProbe(model) })}${absenceInFlow ? `
+/**
+ * Que NO salió ningún correo para esa dirección: el Then de los rechazos. Adelanta antes los barridos del servicio (lo
+ * mismo que si su cron tocara ahora) en ${absence.rounds} rondas, y con eso basta la ventana corta: si el correo tuviera que salir,
+ * sale en ese tick.
+ */
+export async function assertNoMailTo(address: string): Promise<void> {
+  for (let round = 0; round < ${absence.rounds}; round++) {
+${absence.kinds.map((kind) => `    await fireTimer(${tsString(kind)});`).join('\n')}
+    await new Promise((resolve) => setTimeout(resolve, ${absence.seconds * 1000} / ${absence.rounds}));
+  }
+  await assertNoMailNow(address);
+}
+` : ''}
 
 /** Espera hasta que \`condition\` se cumpla o se agote \`timeoutMs\`; lanza con \`message\` si no llega. */
 export async function eventually(condition: () => boolean | Promise<boolean>, timeoutMs = 10_000, message = 'la condición no se cumplió a tiempo'): Promise<void> {

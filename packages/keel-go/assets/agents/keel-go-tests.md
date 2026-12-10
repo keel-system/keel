@@ -59,6 +59,7 @@ independencia no cambia: sigues sin leer `internal/`.
    del proveedor del stack); con capa `http-clients`, también `http_stub_test.go` (`StubFor`, `StubSequence`,
    `StubRequests`, `AgeForReconciliation`…: § El proveedor de prueba de la convención, y la skill
    `keel-go-httpclient`); y con escenarios de clúster, `StartReplica`/`StopReplica`/`OnReplica` (§ Dos réplicas).
+   Un escenario cuyo efecto sale de un barrido (una operación con `schedule`), con cronómetro, no espera a su cron (de un minuto, de una hora): lo adelanta con `s.FireTimer("schedule:<operación>")` y después afirma con `s.Eventually`. Y no hace falta adelantarlo para afirmar que NO salió un correo: `s.AssertNoMailTo` ya lo hace. Medido en el control final de mailer-guard-mongo (2026-12-10): el agente que esperó al cron tardó el triple.
    **Úsalo, no lo reimplementes**, y en esta fase es de **solo lectura**
    (lleva la cabecera de código generado): si le falta una pieza transversal, va a `blockers` con la firma que
    propones.

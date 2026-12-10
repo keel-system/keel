@@ -15,6 +15,7 @@
 // validate-infra.sh, la purga de reset-db.sh y el runner de conformidad. Escritos a
 // mano en cada sitio, el gate en vivo comprobaría algo distinto de lo que se genera.
 
+import { mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
 import {
   HOST_BASE,
   ROUTES,
@@ -50,8 +51,9 @@ export function hasMail(model) {
  */
 export const MAIL_IMPORTS = ['java.net.URLEncoder', 'java.nio.charset.StandardCharsets'];
 
-export function mailSection(model) {
+export function mailSection(model, { firesTimer = false } = {}) {
   if (!hasMail(model)) return '';
+  const absence = mailAbsence(model, { firesTimer });
   const senders = model.mail.sentBy.map((op) => `{@code ${op}}`).join(', ');
   const parts = model.mail.multipart
     ? 'las dos partes del cuerpo (HTML y texto)'
@@ -160,7 +162,14 @@ export function mailSection(model) {
      }
      */
     protected static void assertNoMailTo(String address) {
-        sleepQuietly(MAIL_AWAIT_SECONDS * 1000L);
+${absence.rounds > 0
+    ? `        // Adelanta los barridos del servicio (lo mismo que si su cron tocara ahora) en ${absence.rounds} rondas, y con eso
+        // basta la ventana corta: si el correo tuviera que salir, sale en ese tick (keel-core/gen/mail-absence.js).
+        for (int round = 0; round < ${absence.rounds}; round++) {
+${absence.kinds.map((kind) => `            fireTimer(${JSON.stringify(kind)});`).join('\n')}
+            sleepQuietly(${absence.seconds} * 1000L / ${absence.rounds});
+        }`
+    : '        sleepQuietly(MAIL_AWAIT_SECONDS * 1000L);'}
         int count = mailCount(address);
         if (count > 0) {
             throw new AssertionError("No debía salir ningún correo para " + address + " y salieron " + count);

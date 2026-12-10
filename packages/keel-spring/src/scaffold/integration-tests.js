@@ -2117,7 +2117,7 @@ ${hasIdempotency(model) ? `
     }
 
     // ── Estado e infraestructura ─────────────────────────────────────────────
-${resetSection(model)}${inMemoryResetSection(model)}${bashExecutableSection(model)}${httpStubSection(model)}${paymentHarnessSection(model)}${mailSection(model)}${usesMailRelayControl(model) ? mailRelayControlSection(model, mailContainer(model.service.name)) : ''}${devtoolsSection(model)}${brokerControlSection(model)}${storageControlSection(model)}${databaseControlSection(model)}${replicaSection(model)}${kafkaGroupsSection(model)}${dbSection(model)}${timerFireSection(model)}${deadlineAgingSection(model)}${deletionAgingSection(model)}${idempotencyExpirySection(model)}${containerExecSection(model)}${securitySection(model)}}`;
+${resetSection(model)}${inMemoryResetSection(model)}${bashExecutableSection(model)}${httpStubSection(model)}${paymentHarnessSection(model)}${mailSection(model, { firesTimer: firesTimer(model) })}${usesMailRelayControl(model) ? mailRelayControlSection(model, mailContainer(model.service.name)) : ''}${devtoolsSection(model)}${brokerControlSection(model)}${storageControlSection(model)}${databaseControlSection(model)}${replicaSection(model)}${kafkaGroupsSection(model)}${dbSection(model)}${timerFireSection(model)}${deadlineAgingSection(model)}${deletionAgingSection(model)}${idempotencyExpirySection(model)}${containerExecSection(model)}${securitySection(model)}}`;
 }
 
 // Proveedor de prueba de las integraciones salientes. Es infraestructura, no un

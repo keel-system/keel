@@ -8,6 +8,7 @@
 // `Support/Mail.cs` no usa nada del resto del arnés —solo HttpClient y System.Text.Json—, así que `mail-check` lo
 // compila SOLO y lo ejecuta contra un Mailpit real. Los flujos llegan a los helpers por FlowTest, de la que es una parte.
 
+import { mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
 import {
   HOST_BASE,
   HTTP_PORT,
@@ -31,9 +32,9 @@ export function mailHarnessPath(model) {
 }
 
 /** El archivo del arnés, o null sin capa mail. */
-export function mailHarnessFile(model, namespace) {
+export function mailHarnessFile(model, namespace, { firesTimer = false } = {}) {
   if (!usesMail(model)) return null;
-  return { path: mailHarnessPath(model), content: csFile({ namespace, usings: ['System.Text', 'System.Text.Json'], body: body(model) }) };
+  return { path: mailHarnessPath(model), content: csFile({ namespace, usings: ['System.Text', 'System.Text.Json'], body: body(model, mailAbsence(model, { firesTimer })) }) };
 }
 
 /** SMOKE-7, el mismo de keel-spring y keel-nest: el buzón responde y el reset lo deja vacío. */
@@ -47,7 +48,7 @@ export function mailSmokeCase(model) {
     }`;
 }
 
-function body(model) {
+function body(model, absence) {
   const senders = model.mail.sentBy.join(', ');
   const parts = model.mail.multipart ? 'las dos partes del cuerpo (HTML y texto)' : model.mail.hasHtml ? 'solo el cuerpo HTML' : 'solo el cuerpo en texto';
   const wait = mailAwaitSeconds(model);
@@ -97,7 +98,21 @@ public abstract partial class FlowTest
     /// Que NO salió ningún correo para esa dirección: el Then de los rechazos. Espera un margen a propósito —el MISMO techo
     /// que AwaitMailTo—: sin él, «no ha llegado» y «todavía no ha llegado» son indistinguibles.
     /// </summary>
-    protected static Task AssertNoMailTo(string address) => MailHarness.AssertNoMailToAsync(address);
+${absence.rounds > 0
+    ? `    /// <remarks>
+    /// Adelanta antes los barridos del servicio (lo mismo que si su cron tocara ahora) en ${absence.rounds} rondas, y con eso basta la
+    /// ventana corta: si el correo tuviera que salir, sale en ese tick.
+    /// </remarks>
+    protected static async Task AssertNoMailTo(string address)
+    {
+        for (var round = 0; round < ${absence.rounds}; round++)
+        {
+${absence.kinds.map((kind) => `            FireTimer(${JSON.stringify(kind)});`).join('\n')}
+            await Task.Delay(TimeSpan.FromSeconds(${absence.seconds}.0 / ${absence.rounds}));
+        }
+        await MailHarness.AssertNoMailNowAsync(address);
+    }`
+    : '    protected static Task AssertNoMailTo(string address) => MailHarness.AssertNoMailToAsync(address);'}
 
     /// <summary>
     /// A partir de aquí el relay de prueba RECHAZA todo destinatario con un ${CHAOS_REJECT_CODE} (rechazo permanente), hasta
@@ -179,6 +194,11 @@ ${waitDoc}
     public static async Task AssertNoMailToAsync(string address)
     {
         await Task.Delay(TimeSpan.FromSeconds(AwaitSeconds));
+        await AssertNoMailNowAsync(address);
+    }
+
+    public static async Task AssertNoMailNowAsync(string address)
+    {
         var count = await MailCountAsync(address);
         if (count > 0)
         {

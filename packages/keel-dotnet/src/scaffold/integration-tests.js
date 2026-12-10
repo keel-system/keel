@@ -77,7 +77,8 @@ export function generate(model) {
     ...[messagingHarnessCs(model, supportNamespace(model))].filter(Boolean).map((content) => ({ path: `${project.dir}/Support/Messaging.cs`, content })),
     // Con clientes salientes, el proveedor de prueba (http-stub-harness.js).
     ...[httpStubFile(model, supportNamespace(model))].filter(Boolean),
-    ...[mailHarnessFile(model, supportNamespace(model))].filter(Boolean),
+    // AssertNoMailTo adelanta los barridos con FireTimer cuando el arnés lo trae: la misma condición que fireTimerMembers.
+    ...[mailHarnessFile(model, supportNamespace(model), { firesTimer: Boolean(dbProbe(model) || documentProbe(model)) && firesTimer(model) })].filter(Boolean),
     // Con pagos, la pasarela de prueba (payment-harness.js).
     ...[paymentHarnessFile(model, supportNamespace(model))].filter(Boolean),
     { path: `${project.dir}/${HARNESS_SMOKE_CLASS}.cs`, content: harnessSmokeCs(model) },

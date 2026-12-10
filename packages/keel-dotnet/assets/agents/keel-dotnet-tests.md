@@ -56,6 +56,7 @@ independencia no cambia: sigues sin leer `src/`.
    `[Scenario]`, los verbos HTTP, `Json()`, `AssertJson`, `Db()`, `ResetState()`, `Eventually()`, `GivenAsync()`).
    **Úsalo, no lo reimplementes**, y en esta fase es de **solo lectura**: si le falta una pieza transversal, va a
    `blockers` con la firma que propones.
+   - **Un escenario cuyo efecto sale de un barrido** (una operación con `schedule`), con cronómetro, no espera a su cron (de un minuto, de una hora): lo adelanta con `FireTimer("schedule:<operación>")` y después afirma con `Eventually()`. Y no hace falta adelantarlo para afirmar que NO salió un correo: `AssertNoMailTo` ya lo hace. Medido en el control final de mailer-guard-mongo (2026-12-10): el agente que esperó al cron tardó el triple.
 3. Escribe **una clase por flujo** en `tests/<Raíz>.IntegrationTests/<Flujo>Flow.cs`, que hereda de `FlowTest`, con
    un `[Scenario("FL-…: …")]` por escenario **en el orden del documento** y el id exacto delante de los dos puntos.
    El reset es por flujo (lo hace la base), nunca entre escenarios: el estado encadenado vive en campos

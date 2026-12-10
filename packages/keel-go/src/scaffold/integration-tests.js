@@ -43,7 +43,7 @@ import { layout, packageFile } from './render.js';
 import { CREDENTIALS_FILE, CREDENTIALS_IMPORTS, closingCredentialExpression, credentialsBody, smokeCredentialsCase } from './identity-harness.js';
 import { MESSAGING_HARNESS_FILE, messagingHarnessBody, messagingHarnessImports, messagingSmokeCase, usesMessagingHarness } from './messaging-harness.js';
 import { PAYMENT_HARNESS_FILE, PAYMENT_HARNESS_IMPORTS, paymentHarnessBody } from './payment-harness.js';
-import { fireScheduleCall, fireScheduleMember, fireTimerMember, relationalDeadlineAgingMembers } from './timer.js';
+import { fireScheduleCall, fireScheduleMember, fireTimerMember, firesTimer, relationalDeadlineAgingMembers } from './timer.js';
 import { relationalDeletionAgingMembers } from './data-lifecycle.js';
 import { fireTimerScript } from '@keel-system/keel-core/gen/mongo-probes';
 import { HTTP_STUB_HARNESS_FILE, HTTP_STUB_HARNESS_IMPORTS, httpStubHarnessBody, httpStubSmokeCase, reconciliationAgingMembers, usesHttpStub } from './http-stub-harness.js';
@@ -76,7 +76,8 @@ export function generate(model) {
     ...(messaging ? [{ path: `${dir}/${MESSAGING_HARNESS_FILE}`, content: integrationFile(model, { imports: messagingHarnessImports(model), body: messaging }) }] : []),
     ...(stub ? [{ path: `${dir}/${HTTP_STUB_HARNESS_FILE}`, content: integrationFile(model, { imports: HTTP_STUB_HARNESS_IMPORTS, body: stub }) }] : []),
     ...(payments ? [{ path: `${dir}/${PAYMENT_HARNESS_FILE}`, content: integrationFile(model, { imports: PAYMENT_HARNESS_IMPORTS, body: payments }) }] : []),
-    ...(mailHarnessBody(model) ? [{ path: `${dir}/${MAIL_HARNESS_FILE}`, content: integrationFile(model, { imports: MAIL_HARNESS_IMPORTS, body: mailHarnessBody(model) }) }] : []),
+    // assertNoMailTo adelanta los barridos con FireTimer cuando el arnés lo trae: la misma condición que fireTimerMember.
+    ...(mailHarnessBody(model) ? [{ path: `${dir}/${MAIL_HARNESS_FILE}`, content: integrationFile(model, { imports: MAIL_HARNESS_IMPORTS, body: mailHarnessBody(model, { firesTimer: Boolean(usesRelational(model) ? dbProbe(model) : documentProbe(model)) && firesTimer(model) }) }) }] : []),
     ...(cacheHarnessBody(model) ? [{ path: `${dir}/${CACHE_HARNESS_FILE}`, content: integrationFile(model, { imports: [], body: cacheHarnessBody(model) }) }] : []),
     ...(storageHarnessBody(model)
       ? [

@@ -8,6 +8,7 @@
 // `tests/integration/mail_test.go` no usa nada del resto del arnés salvo el Scenario —net/http y encoding/json—, así que
 // `mail-check` lo ejecuta contra un Mailpit real.
 
+import { mailAbsence } from '@keel-system/keel-core/gen/mail-absence';
 import { HOST_BASE, HTTP_PORT, ROUTES, SEARCH_PREFIX, SEARCH_LIMIT, SEARCH_LIMIT_PARAM, searchSuffix, CHAOS_REJECT_RECIPIENTS, CHAOS_OFF, REJECTED_DOMAIN, MAIL_AWAIT, mailAwaitSeconds } from '@keel-system/keel-core/gen/mail-probes';
 import { goString } from '../lib/go-source.js';
 import { usesGoMail } from './mail.js';
@@ -27,8 +28,9 @@ export function mailSmokeCase(model) {
 }
 
 /** El cuerpo de tests/integration/mail_test.go, o null sin capa mail. */
-export function mailHarnessBody(model) {
+export function mailHarnessBody(model, { firesTimer = false } = {}) {
   if (!usesGoMail(model)) return null;
+  const absence = mailAbsence(model, { firesTimer });
   const wait = mailAwaitSeconds(model);
   const waitDoc =
     wait.period == null
@@ -106,10 +108,19 @@ func (s *Scenario) MailCount(address string) int {
 	return len(s.mailIDsTo(address))
 }
 
-// AssertNoMailTo espera el techo entero y falla si salió algún correo para address.
+${absence.rounds > 0
+    ? `// AssertNoMailTo adelanta los barridos del servicio (lo mismo que si su cron tocara ahora) en ${absence.rounds} rondas, espera
+// la ventana corta y falla si salió algún correo para address: si tuviera que salir, sale en ese tick.
 func (s *Scenario) AssertNoMailTo(address string) {
 	s.Helper()
-	time.Sleep(mailAwait)
+	for range ${absence.rounds} {
+${absence.kinds.map((kind) => `		s.FireTimer(${JSON.stringify(kind)})`).join('\n')}
+		time.Sleep(${absence.seconds} * time.Second / ${absence.rounds})
+	}`
+    : `// AssertNoMailTo espera el techo entero y falla si salió algún correo para address.
+func (s *Scenario) AssertNoMailTo(address string) {
+	s.Helper()
+	time.Sleep(mailAwait)`}
 	if count := s.MailCount(address); count > 0 {
 		s.Fatalf("no debía salir ningún correo para %s y salieron %d", address, count)
 	}
