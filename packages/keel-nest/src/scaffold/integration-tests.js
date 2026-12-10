@@ -15,6 +15,7 @@
 //
 // Aquí NO se genera ninguna prueba de flujo: eso es derivado del diseño y lo escribe el agente.
 
+import { orphanPollDrainMs } from '@keel-system/keel-core/gen/messaging-plan';
 import path from 'node:path';
 import { DATABASES, selectedInfra } from '@keel-system/keel-core/gen/infra-catalog';
 import { JUNIT_MATRIX_AWK, JUNIT_NON_SCENARIO_AWK, SCENARIO_DOCUMENT_SCORING, FOREIGN_ROWS_PRINT, specsSealCheck } from '@keel-system/keel-core/gen/junit-scoring';
@@ -1163,7 +1164,9 @@ export async function stopReplica(): Promise<void> {
   const running = replica;
   replica = null;
   replicaUrl = '';
-  await running?.close();
+  await running?.close();${orphanPollDrainMs(model) > 0 ? `
+  // G91: los sondeos largos de SQS que la réplica dejó abiertos se quedarían el siguiente mensaje 30 s.
+  if (running) await new Promise((resolve) => setTimeout(resolve, ${orphanPollDrainMs(model)}));` : ''}
 }
 ${onReplica}
 `;

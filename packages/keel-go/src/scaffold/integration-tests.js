@@ -24,6 +24,7 @@
 //
 // Aquí NO se genera ninguna prueba de flujo: eso es derivado del diseño y lo escribe el agente.
 
+import { orphanPollDrainMs } from '@keel-system/keel-core/gen/messaging-plan';
 import { lastKnownNeeds } from '@keel-system/keel-core/gen/last-known';
 import { DATABASES, selectedInfra } from '@keel-system/keel-core/gen/infra-catalog';
 import { JUNIT_MATRIX_AWK, JUNIT_NON_SCENARIO_AWK, SCENARIO_DOCUMENT_SCORING, FOREIGN_ROWS_PRINT, specsSealCheck } from '@keel-system/keel-core/gen/junit-scoring';
@@ -265,8 +266,13 @@ func (s *Scenario) StartReplica() string {
 }
 
 // StopReplica para la segunda instancia. Idempotente.
-func (s *Scenario) StopReplica() {
-	replica.stop()
+func (s *Scenario) StopReplica() {${orphanPollDrainMs(model) > 0 ? `
+	running := replica.url() != ""` : ''}
+	replica.stop()${orphanPollDrainMs(model) > 0 ? `
+	// G91: los sondeos largos de SQS que la réplica dejó abiertos se quedarían el siguiente mensaje 30 s.
+	if running {
+		time.Sleep(${orphanPollDrainMs(model)} * time.Millisecond)
+	}` : ''}
 }`
   ];
   if (usesApi(model)) {

@@ -254,6 +254,17 @@ export function kafkaYaml(profile) {
 export const SNSSQS_RECONNECT_INTERVAL_MS = 5000;
 /** El sondeo largo de SQS: hasta 10 s esperando mensajes (el `poll-timeout` de la skill de keel-spring). */
 export const SQS_POLL_WAIT_SECONDS = 10;
+
+/**
+ * G91 (tercer control de la sonda stock-reservation, medido contra LocalStack 3.8): un proceso que muere con un sondeo
+ * largo de SQS abierto deja ese ReceiveMessage aparcado en el broker, y SQS le entrega el siguiente mensaje: queda en vuelo
+ * hasta que vence el VisibilityTimeout (30 s por defecto) y no lo ve ningún consumidor vivo. Medido: 33 s de entrega frente
+ * a 6 s, y 6 s otra vez esperando poll-timeout + 1 s antes de seguir. Lo que espera el arnés tras parar una réplica: 0
+ * salvo con SNS/SQS.
+ */
+export function orphanPollDrainMs(model) {
+  return model?.stack?.broker === 'snssqs' ? (SQS_POLL_WAIT_SECONDS + 1) * 1000 : 0;
+}
 /** Mensajes por sondeo: el máximo de SQS. */
 export const SQS_MAX_MESSAGES = 10;
 /**

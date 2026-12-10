@@ -20,6 +20,7 @@
 //
 // Aquí NO se genera ninguna prueba de flujo: eso es derivado del diseño y lo escribe el agente.
 
+import { orphanPollDrainMs } from '@keel-system/keel-core/gen/messaging-plan';
 import { DATABASES, selectedInfra } from '@keel-system/keel-core/gen/infra-catalog';
 import { missingClockCountSql, rescueProbes, stallSql } from '@keel-system/keel-core/gen';
 import { JUNIT_MATRIX_AWK, JUNIT_NON_SCENARIO_AWK, SCENARIO_DOCUMENT_SCORING, FOREIGN_ROWS_PRINT, specsSealCheck } from '@keel-system/keel-core/gen/junit-scoring';
@@ -597,7 +598,7 @@ public sealed class FlowServerShutdown : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 }
-${replica ? REPLICA_SERVER : ''}`
+${replica ? replicaServer(model) : ''}`
   });
 }
 
@@ -611,7 +612,7 @@ export function usesReplica(model) {
   return usesClusterScenarios(model);
 }
 
-const REPLICA_SERVER = String.raw`
+const replicaServer = (model) => String.raw`
 /// <summary>
 /// La SEGUNDA instancia del servicio, si un escenario de clúster la arrancó: el mismo ejecutable que FlowServer, en otro
 /// puerto libre y contra la misma infraestructura, como el proceso aparte de keel-spring. Con dos instancias vivas hay dos
@@ -664,6 +665,7 @@ internal static class ReplicaServer
     /// <summary>Para la réplica (y lo que haya lanzado). Idempotente.</summary>
     public static void Stop()
     {
+        var wasRunning = process is { HasExited: false };
         try
         {
             if (process is { HasExited: false }) process.Kill(entireProcessTree: true);
@@ -671,7 +673,9 @@ internal static class ReplicaServer
         catch (InvalidOperationException)
         {
             // Ya había terminado.
-        }
+        }${orphanPollDrainMs(model) > 0 ? `
+        // G91: los sondeos largos de SQS que la réplica dejó abiertos se quedarían el siguiente mensaje 30 s.
+        if (wasRunning) Thread.Sleep(${orphanPollDrainMs(model)});` : ''}
         process = null;
         BaseUrl = "";
         lock (LogLock)

@@ -11,6 +11,7 @@
 // compileClasspath de este source set, así que nada de lo que se genera aquí
 // puede importar una clase del servicio.
 
+import { orphanPollDrainMs } from '@keel-system/keel-core/gen/messaging-plan';
 import { PERSONA_SUB_MAX, PERSONA_SUB_TOO_LONG } from '@keel-system/keel-core/gen/identity-realm';
 import { credentialClientId, identityProvider, tokenContract } from '@keel-system/keel-core/gen/identity-providers';
 import { usesConditionalWrites } from '@keel-system/keel-core/gen/conditional-writes';
@@ -3124,7 +3125,13 @@ ${hasMultipart(model) ? `
         killTree(raiz, arbol);
         awaitReplicaDead(arbol);
         REPLICA = null;
-        deleteReplicaPid();${kafkaGroupsAfter(model, 1)}
+        deleteReplicaPid();${kafkaGroupsAfter(model, 1)}${orphanPollDrainMs(model) > 0 ? `
+        // G91: los sondeos largos de SQS que la réplica dejó abiertos se quedarían el siguiente mensaje 30 s.
+        try {
+            Thread.sleep(${orphanPollDrainMs(model)});
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }` : ''}
     }
 
     /** El sello de la línea de comandos de la réplica (ver {@link #startReplica()}). */
