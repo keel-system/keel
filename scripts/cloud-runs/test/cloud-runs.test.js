@@ -17,6 +17,16 @@ test('el nombre de un sandbox es válido y lleva la hora del lote', () => {
   assert.equal(sandboxName('notifications', 'go', '20261208-1530'), 'keel-notifications-go-1530');
   assert.equal(safeName('Keel_Net:compile check--'), 'keel-net-compile-check');
   assert.ok(netSandboxName('x'.repeat(80), '20261208-1530').length <= 63);
+  // Dos redes que solo difieren al final no comparten sandbox aunque se recorten (lo destapó el doc-check de keel-nest).
+  const green = netSandboxName('nest-doc-check-subject-catalog-conditional-mongo', '20261210-1302');
+  const sabotage = netSandboxName('nest-doc-check-subject-catalog-conditional-mongo-sabotage-cw-delete-unversioned', '20261210-1302');
+  assert.notEqual(green, sabotage);
+  for (const name of [green, sabotage]) {
+    assert.ok(name.length <= 63, name);
+    assert.match(name, /-1302$/);
+  }
+  // Un nombre que cabe sigue igual.
+  assert.equal(netSandboxName('keel-go:go-check', '20261210-1302'), 'keel-net-keel-go-go-check-1302');
 });
 
 test('la plantilla full lleva las cuatro toolchains y la de un generador solo la suya', () => {

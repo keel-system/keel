@@ -63,11 +63,19 @@ export function safeName(raw) {
 /**
  * Un nombre de sandbox que conserva la hora del lote aunque se trunque: `<prefijo>-<cuerpo>-<HHMM>`, recortando el
  * cuerpo. Truncar el nombre entero se comía la hora, y dos lotes del mismo cuerpo chocaban.
+ *
+ * Y cuando hay que recortar, lleva un resumen corto del nombre ENTERO delante de la hora: dos redes del mismo lote que
+ * solo difieren al final (`…-catalog-conditional-mongo` y la misma con `-sabotage-…`) quedaban con el mismo nombre. La
+ * segunda no se creaba («already exists») y, al limpiarla, se borraba por nombre el sandbox de la primera, que quedaba
+ * inalcanzable (medido el 2026-12-10 con el doc-check de keel-nest, dos lotes seguidos). Un nombre que cabe no cambia.
  */
 export function stampedName(prefix, body, stamp) {
   const tail = `-${stamp.slice(-4)}`;
-  const head = safeName(`${prefix}-${body}`).slice(0, 63 - tail.length).replace(/-+$/, '');
-  return `${head}${tail}`;
+  const full = safeName(`${prefix}-${body}`);
+  if (full.length + tail.length <= 63) return `${full}${tail}`;
+  const digest = `-${crypto.createHash('sha256').update(full).digest('hex').slice(0, 6)}`;
+  const head = full.slice(0, 63 - tail.length - digest.length).replace(/-+$/, '');
+  return `${head}${digest}${tail}`;
 }
 
 /** Crea la carpeta de un lote nueva: si ya existe la de ese minuto, `-2`, `-3`… (dos lotes en el mismo minuto se pisaban). */
