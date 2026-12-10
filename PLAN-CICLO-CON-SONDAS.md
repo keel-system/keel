@@ -675,6 +675,13 @@ Huecos nuevos del generador:
    - El truncado del asunto en puntos de código frente a la prosa UTF-16.
    - FL-OBX-001 paso 3 («el canal no recibió nada» con el broker parado).
    - El designGap indebido de nest: leyó `gaps.yaml` con `head` (¿la skill debería decir que se busca por `unit`?).
-5. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
+5. **Control de G105-G107** (lote `mailer-guard-mongo-20261210-0619`, generadores en `08f0a124`): **4×15/15 OK**, `audit` sin nada sin declarar, 0 huecos del generador en lo reescrito. G105, G106 y G107 se sostienen, y ningún agente busca los escenarios recortados. Registro en `docs/corridas/2026-12-10-mailer-guard-mongo-<tech>-<variante>-control-3.md`. Candidatos nuevos, todos de notas o del entorno:
+   - **G108** (los cuatro, en lo neutral): la nota de G107 es simétrica; la constraint que pierde también dice «comprueba ANTES», y los cuatro comprueban las dos (N+1).
+   - **G109** (keel-go, keel-dotnet y keel-nest; revisar keel-spring): la nota de idempotencia por cabecera dice «reclama primero» y, en la frase siguiente, «con Save al final», el orden antiguo.
+   - **Entorno de spring documental**: `contextLoads` descarga el mongod embebido y el proxy del sandbox lo corta; el javadoc del test emitido dice «sin red».
+   - **NU1903** en keel-dotnet: `Microsoft.Bcl.Cryptography` 10.0.2, transitiva, con aviso de seguridad.
+   - **Diseño o puerta**: el envío parcial (spring, nest y dotnet `sent`, go `failed`; la clase 17 no lo pregunta), el `minLength` del nombre de variable y del asunto (nest), y el fallo de base al componer (go, por segunda vez).
+   - **Duración**: 45-61 min de pared por 11-29 de agente. La suite tarda 620-1000 s por pasada, casi todo en esperas, y FL-DSP-001 va de 36 s (dotnet) a 131 s (go): revisar los intervalos del arnés y de los perfiles de prueba.
+6. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
