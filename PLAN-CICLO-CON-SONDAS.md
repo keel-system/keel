@@ -761,6 +761,14 @@ Huecos nuevos del generador:
      En verde: el `go-check` completo (`govulncheck` limpio en referencia, almacenamiento y telemetría), `go-check --fixtures`, `deploy-check`, `security-check`, `telemetry-check` y las pruebas (lotes 20261210-1822 y -1905).
 
      **Abierto para el usuario**: si una vulnerabilidad publicada DESPUÉS de fijar una versión de build debe seguir bloqueando la corrida (es la segunda vez).
+   **Ciclo de purchase-orders CERRADO.** La corrida de keel-go, repetida tras G123 (lote 20261210-1941), sale 12/12 con commit, `keel-go-quality` OK y `govulncheck` limpio, con 0 huecos del generador. Las otras tres del control (lote 20261210-1809) ya estaban limpias. Para arbitrar quedan:
+   - el `updatedAt` duplicado en `edit`;
+   - si `deleteLoaded` responde 409 o 404;
+   - los decimales comparados como texto en las pruebas;
+   - FL-PO-001-B, que no puede fallar;
+   - las columnas de los derivados sin `not null`;
+   - la función de página de keel-go;
+   - si las sondas cortas declaran que no cubren la validación de entrada.
 18. **El doc-check de keel-nest «no arrancaba» en la nube (`fc973089`)**: era el nombre del sandbox. `stampedName` recortaba y dos redes del mismo lote (la de verde y la del sabotaje) quedaban con el mismo nombre. La segunda no se creaba y, al limpiarla, se borraba la primera. Ahora, al recortar, el nombre lleva un resumen del nombre entero.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
