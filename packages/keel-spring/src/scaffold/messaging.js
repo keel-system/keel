@@ -47,6 +47,10 @@ export function generate(model) {
   // El envelope es el contrato de (de)serialización tanto al publicar como al
   // consumir; se genera si hay publicación o suscripción.
   const files = [renderEnvelope(model)];
+  // G132 (comparación de agentes, 2026-12-11): con una suscripción `envelope: keel`, el lector de la envoltura y su
+  // violación de contrato, como EventEnvelope.parse de keel-nest y keel-dotnet. Sin él, el agente lo escribía a mano y
+  // un mensaje sin eventId se confirmaba y se perdía, en vez de ir al descarte.
+  if (readsKeelEnvelope(model)) files.push(renderContractViolation(model), renderEnvelopeParseTest(model));
   const outbox = usesOutbox(model);
   for (const event of model.events) {
     files.push(renderIntegrationEvent(model, event));
@@ -63,6 +67,152 @@ export function generate(model) {
   return files;
 }
 
+/** ¿Alguna suscripción recibe la envoltura estándar de Keel? Entonces la envoltura se LEE del cable (G132). */
+export function readsKeelEnvelope(model) {
+  return (model.subscriptions ?? []).some((sub) => sub.envelope === 'keel');
+}
+
+function renderContractViolation(model) {
+  const body = `/**
+ * Un mensaje que incumple el contrato de la suscripción (la envoltura Keel que no lo es: sin metadata, sin data, sin
+ * eventId…). Es un IllegalArgumentException a propósito: el reintento del listener (RabbitTopologyConfig, el
+ * DefaultErrorHandler de Kafka) ya no reintenta esa clase, así que el mensaje va al descarte, donde el emisor lo ve, y
+ * no se confirma ni se pierde. Lo mismo que MessageContractViolation de keel-nest y keel-dotnet.
+ */
+public class MessageContractViolation extends IllegalArgumentException {
+
+    public MessageContractViolation(String message) {
+        super(message);
+    }
+
+    public MessageContractViolation(String message, Throwable cause) {
+        super(message, cause);
+    }
+}`;
+  return { path: javaPath(model, MESSAGING_PKG, 'MessageContractViolation'), content: javaFile(subPackage(model, MESSAGING_PKG), [], body) };
+}
+
+/** El lector de la envoltura, EJECUTADO por la prueba unitaria del proyecto: los casos de EventEnvelope.parse de keel-nest. */
+function renderEnvelopeParseTest(model) {
+  const className = 'EventEnvelopeParseTest';
+  const body = `/**
+ * El lector de la envoltura Keel (G132): lo que cumple el contrato se lee con el data sin leer, y lo que no, es
+ * MessageContractViolation, que el listener no reintenta. Sin contenedores ni contexto de Spring.
+ */
+class ${className} {
+
+    private final ObjectMapper mapper = JsonMapper.builder().build();
+
+    private static final String VALID = """
+            {"metadata": {"eventId": "e-1", "eventType": "thing.happened", "eventVersion": 1,
+             "occurredAt": "2026-12-11T10:00:00Z", "source": "svc", "correlationId": null},
+             "data": {"id": "x"}}""";
+
+    @Test
+    void readsAValidEnvelopeLeavingDataUnread() {
+        EventEnvelope<JsonNode> envelope = EventEnvelope.parse(mapper, VALID);
+        assertEquals("e-1", envelope.metadata().eventId());
+        assertEquals("thing.happened", envelope.metadata().eventType());
+        assertEquals(1, envelope.metadata().eventVersion());
+        assertNull(envelope.metadata().correlationId());
+        assertEquals("x", envelope.data().get("id").asString());
+    }
+
+    @Test
+    void rejectsWhatBreaksTheContract() {
+        for (String broken : new String[] {
+                "no es json",
+                "{\\"data\\": {}}",
+                VALID.replace("\\"data\\": {\\"id\\": \\"x\\"}", "\\"payload\\": {}"),
+                VALID.replace("\\"eventId\\": \\"e-1\\", ", ""),
+                VALID.replace("\\"eventId\\": \\"e-1\\"", "\\"eventId\\": null"),
+                VALID.replace("\\"eventType\\": \\"thing.happened\\"", "\\"eventType\\": 7"),
+                VALID.replace("2026-12-11T10:00:00Z", "ayer")}) {
+            assertThrows(MessageContractViolation.class, () -> EventEnvelope.parse(mapper, broken), broken);
+        }
+    }
+
+    @Test
+    void theViolationIsNotRetried() {
+        assertInstanceOf(IllegalArgumentException.class, new MessageContractViolation("x"));
+    }
+}`;
+  return {
+    path: javaPath(model, MESSAGING_PKG, className, 'test'),
+    content: javaFile(
+      subPackage(model, MESSAGING_PKG),
+      [
+        'org.junit.jupiter.api.Test',
+        'tools.jackson.databind.JsonNode',
+        'tools.jackson.databind.ObjectMapper',
+        'tools.jackson.databind.json.JsonMapper',
+        'static org.junit.jupiter.api.Assertions.assertEquals',
+        'static org.junit.jupiter.api.Assertions.assertInstanceOf',
+        'static org.junit.jupiter.api.Assertions.assertNull',
+        'static org.junit.jupiter.api.Assertions.assertThrows'
+      ],
+      body
+    )
+  };
+}
+
+// G132: el lector de la envoltura del cable, con la regla de EventEnvelope.parse de keel-nest y keel-dotnet.
+const ENVELOPE_PARSE = `
+
+    /**
+     * Lee una envoltura Keel del cable (lo que llega a una suscripción con {@code envelope: keel}). El {@code data}
+     * queda sin leer, como {@link JsonNode}: se lee DESPUÉS de filtrar por {@code metadata.eventType}, con la clase del
+     * mensaje de la suscripción ({@code mapper.treeToValue(envelope.data(), XxxMessage.class)}), porque el canal
+     * transporta también eventos que no son de este servicio. Una envoltura que no lo es incumple el contrato: es
+     * {@link MessageContractViolation}, que el listener no reintenta y manda al descarte.
+     */
+    public static EventEnvelope<JsonNode> parse(ObjectMapper mapper, String text) {
+        JsonNode root;
+        try {
+            root = mapper.readTree(text);
+        } catch (RuntimeException notJson) {
+            throw new MessageContractViolation("El mensaje no es JSON válido", notJson);
+        }
+        JsonNode metadata = root == null ? null : root.get("metadata");
+        if (root == null || !root.isObject() || !root.has("data") || metadata == null || !metadata.isObject()) {
+            throw new MessageContractViolation("El mensaje no trae la envoltura Keel (metadata + data)");
+        }
+        JsonNode version = metadata.get("eventVersion");
+        if (version == null || !version.isInt()) {
+            throw new MessageContractViolation("metadata.eventVersion no cumple el contrato del cable");
+        }
+        Instant occurredAt;
+        try {
+            occurredAt = Instant.parse(text(metadata, "occurredAt", true));
+        } catch (DateTimeParseException wrong) {
+            throw new MessageContractViolation("metadata.occurredAt no cumple el contrato del cable", wrong);
+        }
+        return new EventEnvelope<>(
+                new EventMetadata(
+                        text(metadata, "eventId", true),
+                        text(metadata, "eventType", true),
+                        version.intValue(),
+                        occurredAt,
+                        text(metadata, "source", true),
+                        text(metadata, "correlationId", false),
+                        text(metadata, "traceparent", false)),
+                root.get("data"));
+    }
+
+    private static String text(JsonNode metadata, String name, boolean required) {
+        JsonNode value = metadata.get(name);
+        if (value == null || value.isNull()) {
+            if (required) {
+                throw new MessageContractViolation("La envoltura no trae metadata." + name);
+            }
+            return null;
+        }
+        if (!value.isString()) {
+            throw new MessageContractViolation("metadata." + name + " no es texto");
+        }
+        return value.asString();
+    }`;
+
 function renderEnvelope(model) {
   // Con telemetría, el contexto de traza se estampa AQUÍ y no en el bridge: por aquí pasan las
   // dos vías de publicación —el bridge en modo outbox y el <Evento>Publisher que escribe el
@@ -70,6 +220,7 @@ function renderEnvelope(model) {
   // cambia. Se lee del span activo, que en los dos casos es todavía el de la petición.
   const telemetry = usesTelemetry(model);
   const traceparent = telemetry ? 'MessageTracing.currentTraceparent()' : 'null';
+  const reads = readsKeelEnvelope(model);
   const body = `/**
  * Envoltura estándar de los eventos publicados: metadata + payload.
  *
@@ -84,9 +235,10 @@ public record EventEnvelope<T>(EventMetadata metadata, T data) {
 
     public static <T> EventEnvelope<T> of(EventMetadata metadata, T data, String correlationId) {
         return new EventEnvelope<>(metadata.withContext(correlationId, ${traceparent}), data);
-    }
+    }${reads ? ENVELOPE_PARSE : ''}
 }`;
   const imports = [`${subPackage(model, EVENTS_PKG)}.EventMetadata`];
+  if (reads) imports.push('java.time.Instant', 'java.time.format.DateTimeParseException', 'tools.jackson.databind.JsonNode', 'tools.jackson.databind.ObjectMapper');
   if (telemetry) imports.push(messageTracingImport(model));
   return {
     path: javaPath(model, MESSAGING_PKG, 'EventEnvelope'),
@@ -523,7 +675,12 @@ function contractJavadoc(sub, model) {
   if (sub.envelope === 'wrapped') {
     lines.push(`Llega envuelto en ${sub.envelopeRecord}; el payload cuelga de '${sub.payloadPath}'.`);
   } else if (sub.envelope === 'keel') {
-    lines.push('Llega en la EventEnvelope estándar de Keel (metadata + data).');
+    lines.push(
+      'Llega en la EventEnvelope estándar de Keel (metadata + data): léela con EventEnvelope.parse(mapper, texto), que ' +
+        'rechaza la que incumple el contrato con MessageContractViolation (no la captures ni confirmes el mensaje: ' +
+        'acaba en el descarte, donde el emisor lo ve). Filtra por metadata().eventType() y lee el payload con ' +
+        `mapper.treeToValue(envelope.data(), ${sub.messageRecord}.class).`
+    );
   } else {
     lines.push('Llega plano: el mensaje es este payload.');
   }

@@ -149,7 +149,7 @@ correspondiente de la fuente.
 El bloque `contract` del diseño describe la forma real del mensaje que emite la fuente.
 Impleméntalo literalmente; no supongas:
 
-- **`envelope: keel`** → deserializa a `EventEnvelope<XxxMessage>` y usa `envelope.data()`.
+- **`envelope: keel`** → léela con `EventEnvelope.parse(mapper, texto)` (build la emite), que rechaza la que incumple el contrato —sin `metadata`, sin `data`, sin `eventId`…— con `MessageContractViolation`: deja que salga del listener (no la captures ni borres el mensaje): la redrive policy lo lleva a la DLQ, donde el emisor lo ve. Filtra por `metadata().eventType()` y lee el payload con `mapper.treeToValue(envelope.data(), XxxMessage.class)`. No escribas tu propio lector (G132: uno a mano confirmaba y perdía el mensaje sin `eventId`).
   **`none`** → el mensaje es el payload. **`wrapped`** → build generó `<Evento>Envelope`
   con el payload colgando de `payloadPath`; si está anidado, completa los niveles
   intermedios (build dejó un TODO).

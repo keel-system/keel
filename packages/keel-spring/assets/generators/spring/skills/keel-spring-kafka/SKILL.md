@@ -161,7 +161,7 @@ public class StockDepletedListener {
 
 El bloque `contract` del diseño describe la forma real del mensaje que emite la fuente. Impleméntalo literalmente; no supongas:
 
-- **`envelope: keel`** — deserializa a `EventEnvelope<XxxMessage>` y trabaja con `envelope.data()`.
+- **`envelope: keel`** — léela con `EventEnvelope.parse(mapper, texto)` (build la emite), que rechaza la que incumple el contrato —sin `metadata`, sin `data`, sin `eventId`…— con `MessageContractViolation`: no la captures ni confirmes el mensaje, no se reintenta y va al descarte. Filtra por `metadata().eventType()` y lee el payload con `mapper.treeToValue(envelope.data(), XxxMessage.class)`. No escribas tu propio lector (G132: uno a mano confirmaba y perdía el mensaje sin `eventId`).
 - **`envelope: none`** — el mensaje **es** el payload: deserializa directo a `XxxMessage`.
 - **`envelope: wrapped`** — build generó `<Evento>Envelope` con el payload colgando de `payloadPath`: deserializa a la envoltura y saca el payload de ahí. Si `payloadPath` está anidado, completa los niveles intermedios (build dejó un TODO).
 - **`discriminator`** — el topic transporta varios tipos de evento. Con `location: header`, filtra por `@Header("<name>")` y **descarta** (return, sin excepción, para no disparar reintentos) lo que no coincida con `value`; con `location: field`, deserializa a `JsonNode` y enruta por ese campo.
