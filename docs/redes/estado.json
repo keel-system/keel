@@ -1,22 +1,22 @@
 {
   "keel-dotnet:cs-check --fixtures": {
-    "commit": "158c3baddb8dd0f0a5c23ddc3adf25480917a4ca",
+    "commit": "564ae335f59ac268522527c1df3df490b418bc51",
     "dirty": false,
-    "date": "2026-12-10"
+    "date": "2026-12-11"
   },
   "keel-go:go-check --fixtures": {
-    "commit": "f871be9d64c4a9a58d4848990e3fa3fd39d0fbf3",
+    "commit": "564ae335f59ac268522527c1df3df490b418bc51",
     "dirty": false,
     "date": "2026-12-11"
   },
   "keel-nest:ts-check": {
-    "commit": "158c3baddb8dd0f0a5c23ddc3adf25480917a4ca",
+    "commit": "564ae335f59ac268522527c1df3df490b418bc51",
     "dirty": false,
-    "date": "2026-12-10"
+    "date": "2026-12-11"
   },
   "keel-spring:compile-check --subjects": {
-    "commit": "158c3baddb8dd0f0a5c23ddc3adf25480917a4ca",
+    "commit": "564ae335f59ac268522527c1df3df490b418bc51",
     "dirty": false,
-    "date": "2026-12-10"
+    "date": "2026-12-11"
   }
 }
