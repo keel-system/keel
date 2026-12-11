@@ -26,7 +26,7 @@
 // Las muestras respetan las cotas y los patrones del diseño (el texto de un patrón lo da `sampleFor`, el mismo de las
 // sondas de keel-nest y keel-dotnet), y cada número de muestra da valores distintos: dos muestras no comparten clave.
 
-import { declaredAuthorship, declaredStampedTimestamps } from '../../src/scaffold/audit-actor.js';
+import { declaredAuthorship, declaredStampedTimestamps, declaresCreatedAt } from '../../src/scaffold/audit-actor.js';
 import { sampleBlanks } from '@keel-system/keel-core/gen/entity-checks';
 import { usesCorrelation } from '../../src/scaffold/correlation.js';
 import { usesHttpSecurity } from '../../src/scaffold/security.js';
@@ -645,8 +645,30 @@ ${stored}
  * (la de sampleExpr); tras guardarla, y tras reescribirla, `updatedAt` es la del guardado, no la que traía el agregado.
  */
 function stampedTimestampProbe(model, root, { repo, id }) {
-  if (!declaredStampedTimestamps(root).includes('updatedAt')) return [];
-  return [`func Test${root.name}_DeclaredUpdatedAtIsStampedOnSave(t *testing.T) {
+  const created = declaresCreatedAt(root)
+    ? [`func Test${root.name}_DeclaredCreatedAtIsStampedWhenEmpty(t *testing.T) {
+	ctx := t.Context()
+	state := sample${root.name}(t, 172)
+	state.CreatedAt = time.Time{}
+	before := time.Now().UTC().Add(-2 * time.Second)
+	saved, err := ${repo}.Save(ctx, domain.Rehydrate${root.name}(state))
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if saved.CreatedAt().Before(before) {
+		t.Errorf("createdAt = %v: el alta no estampó el que llegaba vacío", saved.CreatedAt())
+	}
+	again, err := ${repo}.Save(ctx, saved)
+	if err != nil {
+		t.Fatalf("el segundo guardado: %v", err)
+	}
+	if !again.CreatedAt().Equal(saved.CreatedAt()) {
+		t.Errorf("createdAt cambió al reescribir: %v -> %v", saved.CreatedAt(), again.CreatedAt())
+	}
+}`]
+    : [];
+  if (!declaredStampedTimestamps(root).includes('updatedAt')) return created;
+  return [...created, `func Test${root.name}_DeclaredUpdatedAtIsStampedOnSave(t *testing.T) {
 	ctx := t.Context()
 	state := sample${root.name}(t, 171)
 	before := time.Now().UTC().Add(-2 * time.Second)

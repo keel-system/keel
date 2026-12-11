@@ -45,6 +45,15 @@ export function declaredStampedTimestamps(entity) {
   return ['updatedAt'].filter((name) => (entity.fields ?? []).some((field) => field.name === name && (field.required || field.generated)));
 }
 
+/**
+ * G131 (comparación de agentes, 2026-12-11): un `createdAt` declarado que el agregado trae VACÍO (el agente no lo fijó en la
+ * factory) lo estampa el alta con la hora del guardado; uno con valor se conserva. Sin esto se guardaba 0001-01-01 en
+ * silencio. keel-nest y keel-dotnet hacen lo mismo con `??= now`; keel-spring, con `@CreatedDate`.
+ */
+export function declaresCreatedAt(entity) {
+  return entity.auditTimestamps === 'declared' && (entity.fields ?? []).some((field) => field.name === 'createdAt' && (field.required || field.generated));
+}
+
 /** ¿Declara alguna entidad un campo de autoría? El adaptador documental lleva entonces el actor en su encoder. */
 export function usesDeclaredAuthorship(model) {
   return usesPersistence(model) && (model.entities ?? []).some((entity) => entity.persisted && declaredAuthorship(entity).length > 0);

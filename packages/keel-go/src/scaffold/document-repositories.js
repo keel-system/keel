@@ -29,7 +29,7 @@ import { alignRows, goString } from '../lib/go-source.js';
 import { isDeclaredLockVersion } from './entities.js';
 import { asEntityEnum, entityFinders, finderMethod, finderParams, finderResult, fixedArg, isListCriterion } from './finders.js';
 import { docComment, goFileName, isOptional, layout, localName, packageFile } from './render.js';
-import { declaredAuthorship, declaredStampedTimestamps, usesDeclaredAuthorship } from './audit-actor.js';
+import { declaredAuthorship, declaredStampedTimestamps, declaresCreatedAt, usesDeclaredAuthorship } from './audit-actor.js';
 import { emitsEvents, usesGoOutbox } from './messaging.js';
 import { DOCUMENT_ALIVE, DOCUMENT_LIVE_LINE, documentAdapterMethods, lifecycleDependencies } from './data-lifecycle.js';
 import * as history from './history.js';
@@ -213,7 +213,12 @@ function documentModel(model, entity) {
  * La autoría DECLARADA (13g): el campo es del dominio, pero lo estampa el guardado como la de la política. Viaja en el $set,
  * así que `createdAuthor` es lo que lo conserva al reescribir: el agregado trae el que leyó, y vacío es ausente.
  */
-function authoredValue(entity, f, x) {
+function authoredValue(entity, f, x, uses) {
+  // G131: el createdAt declarado que llega vacío lo estampa el guardado; con valor se conserva.
+  if (!isOptional(f.field) && f.field.name === 'createdAt' && declaresCreatedAt(entity)) {
+    uses.add('createdOrNow');
+    return `instantValue(createdOrNow(${x}.${f.method}()))`;
+  }
   // G130: la marca de tiempo declarada que estampa el guardado (updatedAt).
   if (!isOptional(f.field) && declaredStampedTimestamps(entity).includes(f.field.name)) return 'instantValue(time.Now().UTC())';
   if (isOptional(f.field) || !declaredAuthorship(entity).includes(f.field.name)) return null;
@@ -240,7 +245,7 @@ function encodeFunction(model, doc, uses, root) {
         : `orNullChild(${x}.${f.method}(), e.encode${f.child})`;
       if (!f.many) uses.add('orNullChild');
     } else {
-      value = authoredValue(doc.entity, f, x) ?? fieldWrite(f.field, `${x}.${f.method}()`, uses);
+      value = authoredValue(doc.entity, f, x, uses) ?? fieldWrite(f.field, `${x}.${f.method}()`, uses);
     }
     elements.push(`\t\t{Key: ${goString(f.key)}, Value: ${value}},`);
   }
@@ -1045,6 +1050,15 @@ func compareOptional[T any](a, b *T, compare func(T, T) int) int {
 		return -1
 	}
 	return compare(*a, *b)
+}`);
+  }
+  if (uses.has('createdOrNow')) {
+    blocks.push(`// createdOrNow es el createdAt declarado de un guardado: el que trae el agregado o, vacío, la hora del guardado (G131).
+func createdOrNow(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Now().UTC()
+	}
+	return t
 }`);
   }
   if (uses.has('orNullChild')) {

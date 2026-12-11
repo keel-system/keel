@@ -9,6 +9,8 @@ const REPOSITORY = new RegExp(`${STORE}\\w+_repository\\.go$`);
 
 export const DOC_SABOTAGES = {
   // G130: la marca de tiempo declarada se escribe con una hora vieja en vez de la del guardado, con --only=mailer-mongo-author.
+  // G131: el createdAt declarado que llega vacío se guarda vacío, con --only=mailer-mongo-author.
+  'audit-created-at': { files: /\/documents\.go$/, from: '\tif t.IsZero() {\n\t\treturn time.Now().UTC()', to: '\tif t.IsZero() {\n\t\treturn t', expect: /_DeclaredCreatedAtIsStampedWhenEmpty$/ },
   'audit-updated-at': { files: REPOSITORY, from: 'instantValue(time.Now().UTC())', to: 'instantValue(time.Now().UTC().AddDate(-10, 0, 0))', expect: /_DeclaredUpdatedAtIsStampedOnSave$/ },
   // Un subcampo opcional de un value object que no hay se guarda VACÍO y no a nulo, con --only=mailer-mongo-optional-vo.
   'vo-optional-empty': {

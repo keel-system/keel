@@ -17,6 +17,8 @@ const AUDIT_ACTOR = new RegExp(`${STORE}audit_actor\\.go$`);
 // mecanismo, roto en su dialecto. `engines` limita un sabotaje a los motores donde el mecanismo existe.
 export const DB_SABOTAGES = {
   // G130: la marca de tiempo declarada se escribe con una hora vieja en vez de la del guardado, con --only=mailer-author.
+  // G131: el createdAt declarado que llega vacío se guarda vacío, con --only=mailer-author.
+  'audit-created-at': { files: REPOSITORY, from: '\t\tcreatedAt = now\n', to: '\t\tcreatedAt = time.Time{}\n', expect: /_DeclaredCreatedAtIsStampedWhenEmpty$/ },
   'audit-updated-at': { files: REPOSITORY, from: '\tnow := time.Now().UTC()\n', to: '\tnow := time.Now().UTC().AddDate(-10, 0, 0)\n', expect: /_DeclaredUpdatedAtIsStampedOnSave$/ },
   // La escritura condicional (api.concurrency), con --only=catalog-conditional (los otros sujetos no tienen la precondición):
   // la comparación de LoadExpecting deja de comparar…
