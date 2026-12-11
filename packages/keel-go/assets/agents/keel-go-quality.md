@@ -32,8 +32,16 @@ go tool govulncheck ./...                   # sin vulnerabilidades alcanzables
 `gofmt -w` sobre un archivo del agente es no-conductual: aplícalo. Un hallazgo de staticcheck en código del agente
 se corrige si el arreglo no cambia lo que hace (un error sin comprobar que solo puede ser nil, una variable
 muerta); si lo cambia, a `remaining`. Un `go mod tidy -diff` con cambios es un módulo que alguien añadió: a
-`remaining`, nunca `go mod tidy` para que case. Una vulnerabilidad es del generador (las versiones las fija él):
-`blockers` con lo que imprime.
+`remaining`, nunca `go mod tidy` para que case.
+
+Una vulnerabilidad que encuentra govulncheck es del GENERADOR: la toolchain y las versiones de `go.mod` las fija build,
+y `go.mod` no es tuyo. **No la arregles ni la bloquees**: no subas ninguna versión, no toques `go.mod` y no la pongas en
+`blockers`. Decláralas en `generator-gaps.yaml` en la raíz, una entrada por vulnerabilidad, con `file: go.mod`, `missing`
+(el id, el módulo o la biblioteca estándar con la versión encontrada y la que la corrige, tal como lo imprime govulncheck)
+y `change: "ninguno: la versión la fija build"`, y reporta `vulnerabilities: GAP`. No cuenta para `status`: la corrida
+sigue y hace su commit, y la red del generador (`go-check`) la ve en rojo hasta que build suba la versión. Es una
+decisión del usuario (2026-12-10, G123): un aviso de Go publicado después de fijar la versión no puede dejar inservibles
+las corridas.
 
 ## Checklist de auditoría (lo que ninguna herramienta ve)
 
@@ -129,11 +137,11 @@ No preguntas al usuario. **No lanzas subagentes.**
 ## Reporte final
 
 ```yaml
-status: OK | KO           # OK solo con todo en verde
+status: OK | KO           # OK solo con todo en verde (vulnerabilities: GAP no cuenta)
 compiles: true | false    # go build ./... y go vet (los dos)
 lint: OK | KO             # gofmt -l vacío y staticcheck (los dos) sin hallazgos
 modules: OK | KO          # go mod tidy -diff vacío
-vulnerabilities: OK | KO  # go tool govulncheck ./...
+vulnerabilities: OK | GAP # go tool govulncheck ./...; GAP = declaradas en generator-gaps.yaml, no bloquea
 scenarios: OK | KO        # score-scenarios.sh al 100% tras el pase
 scenariosRun: "<línea final literal>"  # la de ESA ejecución, ya terminada; sin ella el orquestador no baja la infraestructura ni hace commit
 unitTests: OK | KO        # go test ./...
