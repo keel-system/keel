@@ -11,7 +11,8 @@ import { WIRE_SHAPES } from '@keel-system/keel-core/gen/wire';
 import { outboxBackoffMs } from '@keel-system/keel-core/gen/messaging-stores';
 import { kafkaListenerRetry, rabbitListenerRetry } from '@keel-system/keel-core/gen';
 import { csFile, csMember, csString, namespaceOf, solution } from './render.js';
-import { messagingNamespace, usesDotnetOutbox, usesKafka, usesMessaging, usesRabbitMq, usesSnsSqs } from './messaging.js';
+import { concurrencyCode, messagingNamespace, usesConflictRedispatch, usesDotnetOutbox, usesKafka, usesMessaging, usesRabbitMq, usesSnsSqs } from './messaging.js';
+import { REDISPATCH_CASES } from '@keel-system/keel-core/gen/race-notes';
 import { snsSqsConsumption } from '@keel-system/keel-core/gen/messaging-plan';
 
 export function generate(model) {
@@ -35,6 +36,10 @@ export function generate(model) {
     usings.push(namespaceOf(model, 'snssqs'));
     members.push(snsSqsRetryTests(model));
   }
+  if (usesConflictRedispatch(model)) {
+    usings.push(namespaceOf(model, 'errors'));
+    members.push(conflictRedispatchTests(model));
+  }
   if ((model.events ?? []).length > 0) {
     usings.push(namespaceOf(model, 'integrationEvents'));
     members.push(integrationTests(model));
@@ -56,6 +61,47 @@ const SAMPLE = {
   correlationId: 'corr-1',
   traceparent: null
 };
+
+/** G136: ConflictRedispatch contra los casos RD-* de keel-core (keel-core/gen/race-notes.js), uno por caso. */
+function conflictRedispatchTests(model) {
+  const cases = REDISPATCH_CASES.map(
+    (entry) => `    [Fact]
+    public async Task Redispatch_${entry.id.replace('-', '')}() =>
+        await AssertRedispatch(new[] { ${entry.script.map((step) => csString(step)).join(', ')} }, ${entry.calls}, ${csString(entry.outcome)});`
+  );
+  return `    private sealed class VersionConflict() : DomainException("conflicto de versión", ${csString(concurrencyCode(model))});
+
+    private static async Task AssertRedispatch(string[] script, int calls, string outcome)
+    {
+        var made = 0;
+        var result = "applied";
+        try
+        {
+            await ConflictRedispatch.Run(() =>
+            {
+                var step = script[made++];
+                return step switch
+                {
+                    "conflict" => throw new VersionConflict(),
+                    "other" => throw new InvalidOperationException("otro"),
+                    _ => Task.CompletedTask
+                };
+            });
+        }
+        catch (VersionConflict)
+        {
+            result = "conflict";
+        }
+        catch (InvalidOperationException)
+        {
+            result = "other";
+        }
+        Assert.Equal(calls, made);
+        Assert.Equal(outcome, result);
+    }
+
+${cases.join('\n\n')}`;
+}
 
 function envelopeTests() {
   const metadata = Object.fromEntries(WIRE_SHAPES.eventMetadata.map((key) => [key, SAMPLE[key]]));

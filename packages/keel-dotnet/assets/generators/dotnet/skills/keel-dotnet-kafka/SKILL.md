@@ -150,7 +150,7 @@ Las cuatro reglas que deciden si un mensaje se pierde, en `references/listeners.
    MISMA entrega: con `TryRecord` el primer reintento se encuentra el mensaje marcado.
 3. **La carrera ya resuelta no es un fallo**: `InvalidStateTransitionException` cuando otro camino llegó antes se confirma
    (y con el orden `Record`, se registra igual). El conflicto de versión NO es la carrera: se vuelve a despachar en el
-   acto, releyendo, hasta 3 veces (ver la sección de la carrera en `references/`).
+   acto con `ConflictRedispatch.Run(() => …)`, que emite build, hasta 3 veces en total (ver la sección de la carrera en `references/`).
 4. **Lanzar es fallar**: un `DomainException` va al descarte sin reintento; cualquier otro error se reintenta con la
    curva del diseño. No conviertas ni captures para «reintentar».
 

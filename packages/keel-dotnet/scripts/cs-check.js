@@ -140,6 +140,14 @@ const FIXTURE_SABOTAGES = {
   // cae en RS-9, y el claim ausente leído como todo, la mitad del borde de rs-empty-is-all, en RS-10.
   'rs-cache-key': ['vault-scoped/src/VaultScoped.Application/Support/CachedOperations.cs', 'CacheKey.Of(message.Id, message.ReadScope.CacheKey())', 'CacheKey.Of(message.Id)'],
   'rs-empty-is-all': ['vault-scoped/src/VaultScoped.Infrastructure/Security/ReadScopes.cs', 'ReadScope.Within(scope.ScopedValues())', 'ReadScope.Within(scope.ScopedValues()) is { Values.Count: 0 } ? ReadScope.Unrestricted() : ReadScope.Within(scope.ScopedValues())'],
+  // G136: el helper que vuelve a despachar ante el conflicto de versión, en la prueba emitida MessagingTests (con
+  // --only=stock-reservation): sin el reintento caen RD-2, RD-3, RD-4 y RD-6; reintentando cualquier error, RD-5 y RD-6.
+  'rd-no-redispatch': ['stock-reservation/src/StockReservation.Infrastructure/Messaging/ConflictRedispatch.cs', 'IsVersionConflict(error) && attempt < Attempts', 'IsVersionConflict(error) && attempt < 1'],
+  'rd-any-error': [
+    'stock-reservation/src/StockReservation.Infrastructure/Messaging/ConflictRedispatch.cs',
+    'catch (DomainException error) when (IsVersionConflict(error) && attempt < Attempts)',
+    'catch (Exception) when (attempt < Attempts)'
+  ],
   // El historial de cambios (DSL 2.29), en la prueba emitida HistorySupportTests (con --only=cards-history): el diff que se
   // deja las rutas de las hijas, y el id de la entrada que deja de crecer dentro del mismo milisegundo.
   'history-diff': [
