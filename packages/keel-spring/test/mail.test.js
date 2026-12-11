@@ -493,7 +493,7 @@ test('el arnés puede variar el emisor: identity.from es un parámetro del deliv
 
   assert.ok(harness.includes('deliverNotificationRequested(String messageId, String source, String payloadJson)'));
   // Y el valor va DONDE el contrato dice que viaja: metadata.source de la envoltura.
-  assert.ok(harness.includes('+ ",\\"source\\":\\"" + source + "\\""'));
+  assert.ok(harness.includes('\\"source\\":\\"" + source + "\\""'));
 });
 
 test('el javadoc del mensaje dice de dónde sale la identidad y qué hacer con un emisor desconocido', () => {

@@ -6483,10 +6483,17 @@ function envelopeExpression(sub) {
     // identidad del emisor, que es el único campo que el escenario tiene que variar. Sin
     // ella se emite de una pieza: partir la cadena no cambiaría lo que llega al cable,
     // pero sí ensucia el arnés de todos los diseños que no la declaran.
-    const head = `"{\\"metadata\\":{\\"eventId\\":\\"" + messageId + "\\",\\"eventType\\":\\"${sub.name}\\"`;
-    return delivery?.placement === 'metadata'
-      ? `${head}" + ",\\"${delivery.name}\\":\\"" + ${IDENTITY_PARAM} + "\\"" + "},\\"data\\":" + payloadJson + "}"`
-      : `${head}},\\"data\\":" + payloadJson + "}"`;
+    // G133 (control de stock-reservation, 2026-12-11): la envoltura COMPLETA, como la publica cualquier servicio Keel y
+    // como la emite el arnés de keel-nest, en el orden del cable. Con solo eventId y eventType, EventEnvelope.parse (G132)
+    // la rechazaba y el agente tuvo que parchear el arnés.
+    const identitySource = delivery?.placement === 'metadata' && delivery.name === 'source';
+    const source = identitySource ? IDENTITY_PARAM : JSON.stringify(sub.source ?? 'keel-harness');
+    const extra = delivery?.placement === 'metadata' && !identitySource ? ` + ",\\"${delivery.name}\\":\\"" + ${IDENTITY_PARAM} + "\\""` : '';
+    return (
+      `"{\\"metadata\\":{\\"eventId\\":\\"" + messageId + "\\",\\"eventType\\":\\"${sub.name}\\",\\"eventVersion\\":1,` +
+      `\\"occurredAt\\":\\"" + java.time.Instant.now() + "\\",\\"source\\":\\"" + ${source} + "\\""${extra}` +
+      ` + ",\\"correlationId\\":null,\\"traceparent\\":null},\\"data\\":" + payloadJson + "}"`
+    );
   }
   if (sub.envelope === 'wrapped') {
     const parts = [`"{"`];

@@ -1658,7 +1658,9 @@ test('la envoltura del deliver sale del contrato del diseño, no del test', () =
   // Envoltura Keel (sin contract declarado, canal propio): metadata + data, y el
   // eventId ES el messageId — por eso repetirlo es la reentrega.
   const keel = harnessFor('kafka');
-  assert.ok(keel.includes('\\"metadata\\":{\\"eventId\\":\\"" + messageId + "\\",\\"eventType\\":\\"WithdrawalRejected\\"},\\"data\\":" + payloadJson'));
+  // G133: la envoltura COMPLETA (eventVersion, occurredAt, source…), la que acepta EventEnvelope.parse.
+  assert.ok(keel.includes('\\"metadata\\":{\\"eventId\\":\\"" + messageId + "\\",\\"eventType\\":\\"WithdrawalRejected\\",\\"eventVersion\\":1,'));
+  assert.ok(keel.includes('\\"traceparent\\":null},\\"data\\":" + payloadJson'));
 
   // Envoltura wrapped con payloadPath y ambos datos en cabecera: el cuerpo cuelga de
   // `data` y el discriminador y la clave viajan como cabeceras del broker.
@@ -1857,7 +1859,7 @@ test('la entrega de un evento entrante lleva el eventType como atributo nativo',
       'utf8'
     );
     const deliver = harness.slice(harness.indexOf('protected static void deliverWithdrawalRejected('));
-    assert.match(deliver.slice(0, 400), /Map\.of\([^)]*"eventType", "WithdrawalRejected"/, broker);
+    assert.match(deliver.slice(0, 900), /Map\.of\([^)]*"eventType", "WithdrawalRejected"/, broker);
 
     // Y ninguna entrega de suscripción se queda con el mapa vacío, que era el estado
     // anterior. `publishRaw` queda fuera a propósito: publica en el canal PROPIO y solo
