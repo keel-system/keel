@@ -73,7 +73,10 @@ export function stampedName(prefix, body, stamp) {
   const tail = `-${stamp.slice(-4)}`;
   const full = safeName(`${prefix}-${body}`);
   if (full.length + tail.length <= 63) return `${full}${tail}`;
-  const digest = `-${crypto.createHash('sha256').update(full).digest('hex').slice(0, 6)}`;
+  // El resumen sale del nombre SIN recortar: safeName ya corta a 63, y dos redes que solo difieren más allá
+  // (`…-sabotage-rd-no-redispatch` y `…-sabotage-rd-any-error`) daban el mismo resumen y el mismo sandbox (2026-12-11).
+  const whole = `${prefix}-${body}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  const digest = `-${crypto.createHash('sha256').update(whole).digest('hex').slice(0, 6)}`;
   const head = full.slice(0, 63 - tail.length - digest.length).replace(/-+$/, '');
   return `${head}${digest}${tail}`;
 }

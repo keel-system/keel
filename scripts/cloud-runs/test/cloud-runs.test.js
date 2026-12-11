@@ -221,6 +221,11 @@ test('el nombre de un sandbox conserva la hora aunque se trunque', async () => {
   assert.ok(long.length <= 63);
   assert.ok(long.endsWith('-2223'), long);
   assert.equal(stampedName('keel', 'probe-go', '20261208-2212'), 'keel-probe-go-2212');
+  // Dos redes que solo difieren más allá del carácter 63 tienen nombres distintos (antes chocaban: 2026-12-11).
+  const one = stampedName('keel-net', 'dotnet-cs-check-fixtures-only-stock-reservation-sabotage-rd-no-redispatch', '20261211-1101');
+  const two = stampedName('keel-net', 'dotnet-cs-check-fixtures-only-stock-reservation-sabotage-rd-any-error', '20261211-1101');
+  assert.notEqual(one, two);
+  assert.ok(one.length <= 63 && two.length <= 63);
 });
 
 // Las corridas van con Sonnet 5.5 por defecto (decisión del usuario, 2026-12-09): sin --model, el sandbox no puede
