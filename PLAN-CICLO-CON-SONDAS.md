@@ -804,3 +804,10 @@ Huecos nuevos del generador:
    - El `SORTABLE` del adaptador de keel-nest se ciñe al contrato.
    - FL-PO-001-B sale de la sonda purchase-orders (no puede fallar).
    - Se quedan como están: los derivados sin `not null` (sin fallo observable; tocarlo exige un paso de esquema) y los decimales comparados como texto en las pruebas (más estricto que el diseño, sin falsos verdes).
+
+   **Revisado al aplicarlas (2026-12-11):**
+   - **G128, NO ES DEFECTO**: la premisa («como keel-spring con su Clock») era falsa. Los cuatro reclaman con el reloj del sistema (`Instant.now()`, `new Date()`, `time.Now()`, `UtcNow`); el reloj inyectable es de los plazos, y con plazos el gate `check-deadlines.sh` ya exige que el handler le pase `timeProvider.GetUtcNow()` al dominio. Cambiar solo keel-dotnet rompería la paridad, y cambiar los cuatro no lo mediría ninguna red. Pendiente de confirmar con el usuario.
+   - **El `SORTABLE` de keel-nest, NO SE TOCA**: es paridad a propósito con keel-spring (el adaptador acepta las propiedades de la entidad de persistencia, como la entidad JPA) y el contrato lo hace cumplir el borde (`readSort` con el `sortable` del endpoint, casos SO-*). Ceñirlo rompería el orden por defecto del diseño (`output.sort`) y los órdenes internos.
+   - **G129, HECHO (keel-core)**: `factoryDutiesClause` nombra los `generated` que pone build (`buildFilledFields`: el id generado y la auditoría declarada) y dice que un método que edita no los toca.
+   - La columna «Min» del triage es ahora de reloj (`agent.start` → `agent.end`, `wallMinutes`); la suma de `duration_ms` daba 1,5 min donde la corrida duró 3,8.
+   - FL-PO-001-B fuera de la sonda (keel-probes `3abdd27`), sigue 13/13.
