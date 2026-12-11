@@ -14,10 +14,13 @@
 // Y las del HISTORIAL (DSL 2.29, gen/history-store.js): la página con su orden y sus filtros, la reescritura, el borrado
 // por raíz y la cascada de la FK.
 //
+// Y el guion de la CONTENCIÓN DE VERSIÓN del arnés (G136, gen/version-contention.js): que un escritor que leyó la versión
+// antes de la subida se quede sin fila, y que sin nadie esperando el guion falle en el plazo.
+//
 // Y las de los LOTES ASÍNCRONOS (DSL 2.30, fase B, gen/batch-store.js): el alta con su clave y su ventana (D13), la valla
 // del cursor (D9), la página de resultados, el final de una sola vez y la purga de lo terminado (D10).
 //
-// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=collation-pad|no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease]
+// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=collation-pad|no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease|contention-no-wait|contention-no-lock]
 //   (podman o docker; ~1 min). Con sabotaje, verde = el sabotaje cae en exactamente sus casos.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -30,6 +33,7 @@ import { ageDeletionStatement } from '../src/lib/gen/data-lifecycle.js';
 import { expireIdempotencyKeyStatement } from '../src/lib/gen/request-idempotency.js';
 import { historyCountSql, historyFieldRows, historyPageSql, historyStatements } from '../src/lib/gen/history-store.js';
 import { batchStatements, batchSyncStatements } from '../src/lib/gen/batch-store.js';
+import { contentionScript, heldProbe, CONTENTION_SABOTAGES, sabotageContention } from '../src/lib/gen/version-contention.js';
 
 const only = process.argv.find((arg) => arg.startsWith('--database='))?.slice('--database='.length);
 const sabotage = process.argv.find((arg) => arg.startsWith('--sabotage='))?.slice('--sabotage='.length) ?? null;
@@ -85,6 +89,7 @@ const SABOTAGES = {
     apply: (s) => ({ ...s, fail: s.fail.replace(/SET (parked_at = CASE[^,]*END), (attempts = attempts \+ 1)/, 'SET $2, $1') })
   }
 };
+for (const [id, { breaks }] of Object.entries(CONTENTION_SABOTAGES)) SABOTAGES[id] = { breaks, apply: (s) => s };
 if (sabotage && !SABOTAGES[sabotage]) {
   console.error(`No hay sabotaje '${sabotage}'. Los hay: ${Object.keys(SABOTAGES).join(', ')}.`);
   process.exit(2);
@@ -573,6 +578,39 @@ async function check(engine) {
     const orphanResults = Number(sql(engine, name, `SELECT count(*) FROM batch_item_result WHERE job_id = ${literal(engine, job(1))};`)[0][0]);
     const liveResults = Number(sql(engine, name, `SELECT count(*) FROM batch_item_result WHERE job_id = ${literal(engine, job(4))};`)[0][0]);
     step(engine, 'lote-purga', remaining === 'b3,b4' && orphanResults === 0 && liveResults === 1, `quedan ${remaining}, resultados del purgado ${orphanResults}, del vivo ${liveResults}`);
+    }
+    // La contención de versión del arnés (G136 de extremo a extremo, gen/version-contention.js): el guion bloquea la fila,
+    // un escritor que hace de listener LEE la versión y se queda esperando en su UPDATE … WHERE lock_version = v, el
+    // guion lo ve esperando, sube la versión y confirma: el escritor se queda sin fila.
+    {
+      const idType = engine === 'postgresql' ? 'uuid' : 'binary(16)';
+      sql(engine, name, `CREATE TABLE contended (id ${idType} PRIMARY KEY, lock_version bigint NOT NULL);`);
+      const target = { table: 'contended', idColumn: 'id' };
+      const base = contentionScript(engine, target);
+      const guion = sabotage && CONTENTION_SABOTAGES[sabotage] ? sabotageContention(sabotage, base) : base;
+      const script = (waitSeconds, id) => render(engine, guion, { entityId: id, waitSeconds });
+      const held = (id) => spawnSync(runtime, clientArgs(engine, name), { input: render(engine, heldProbe(engine, target), { entityId: id }), encoding: 'utf8' }).status !== 0;
+      const version = (id) => Number(sql(engine, name, `SELECT lock_version FROM contended WHERE id = ${literal(engine, id)};`)[0][0]);
+      const writer = (id) => {
+        const row = literal(engine, id);
+        return engine === 'postgresql'
+          ? `BEGIN;\nCREATE TEMP TABLE seen AS SELECT lock_version AS v FROM contended WHERE id = ${row};\nWITH u AS (UPDATE contended SET lock_version = seen.v + 1 FROM seen WHERE contended.id = ${row} AND contended.lock_version = seen.v RETURNING 1) SELECT count(*) FROM u;\nCOMMIT;`
+          : `START TRANSACTION;\nSELECT lock_version INTO @v FROM contended WHERE id = ${row};\nUPDATE contended SET lock_version = @v + 1 WHERE id = ${row} AND lock_version = @v;\nSELECT ROW_COUNT();\nCOMMIT;`;
+      };
+      const lastNumber = (out) => Number(out.trim().split('\n').filter((line) => line && !line.startsWith('mysql:')).pop());
+      const a = uuid();
+      sql(engine, name, `INSERT INTO contended (id, lock_version) VALUES (${literal(engine, a)}, 0);`);
+      const contention = sqlAsync(engine, name, script(15, a)).then(() => 'ok', (error) => error.message.replace(/\s+/g, ' ').slice(0, 200));
+      const until = Date.now() + 10_000;
+      while (Date.now() < until && !held(a)) await sleep(50);
+      const wrote = await sqlAsync(engine, name, writer(a)).then(lastNumber, (error) => `error ${error.message.slice(0, 120)}`);
+      const outcome = await contention;
+      const finalVersion = version(a);
+      step(engine, 'contencion', outcome === 'ok' && wrote === 0 && finalVersion === 1, `guion ${outcome}, el escritor escribió ${wrote} fila(s), versión ${finalVersion}`);
+      const b = uuid();
+      sql(engine, name, `INSERT INTO contended (id, lock_version) VALUES (${literal(engine, b)}, 0);`);
+      const alone = await sqlAsync(engine, name, script(1, b)).then(() => 'subió sin esperante', (error) => (error.message.includes('keel-contention') ? 'falló en el plazo' : error.message.slice(0, 200)));
+      step(engine, 'sin-esperante', alone === 'falló en el plazo' && version(b) === 0, `guion ${alone}, versión ${version(b)}`);
     }
   } catch (error) {
     step(engine, 'sentencias', false, error.message.replace(/\s+/g, ' ').slice(0, 600));
