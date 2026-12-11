@@ -89,3 +89,25 @@ test('un PATCH lee sus opcionales como tres estados y valida solo lo que llegó'
   // name: patchNotNull → a null es «must not be null»; con valor, su tamaño.
   assert.match(code, /if value, ok := msg\.Name\.Get\(\); ok \{\n\t\tif n := textLength\(value\); [^\n]+\{\n\t\t\tinBody\.add\("name", "size must be between \d+ and \d+"\)\n\t\t\}\n\t\} else if msg\.Name\.IsNull\(\) \{\n\t\tinBody\.add\("name", "must not be null"\)\n\t\}/);
 });
+
+// G137 (tanda 1 de file-vault, 2026-12-11): la prueba emitida del borde esperaba la frase "undefined" cuando el primer
+// error declarado tenía un status sin categoría propia (un 415), y la corrida de keel-go se paraba. El borde responde su
+// frase HTTP (`http.StatusText`), y la prueba tiene que esperar la misma.
+test('G137: con un 415 como primer error declarado, la prueba del borde espera su frase HTTP, no "undefined"', () => {
+  const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'asset-vault'));
+  const upload = layers['use-cases'].operations.uploadAsset;
+  const unsupported = upload.errors.find((error) => error.code === 'UNSUPPORTED_CONTENT_TYPE');
+  upload.errors = [unsupported, ...upload.errors.filter((error) => error !== unsupported)];
+  const { files } = planService({ manifest, layers, workspace: FIXTURES_DIR });
+  const edge = files.find((file) => file.path.endsWith('internal/httpapi/edge_test.go')).content;
+  assert.match(edge, /expectEdgeError\(t, got, 415, "Unsupported Media Type", "UNSUPPORTED_CONTENT_TYPE", "lo que dijo el dominio"\)/);
+  assert.match(edge, /expectEdgeError\(t, got, 415, "Unsupported Media Type", "UNSUPPORTED_CONTENT_TYPE", "Unsupported Media Type"\)/);
+});
+
+test('G137: ninguna prueba emitida de ninguna fixture espera la frase "undefined"', () => {
+  for (const [name, { files }] of plans) {
+    for (const file of files.filter((candidate) => candidate.path.endsWith('_test.go'))) {
+      assert.doesNotMatch(file.content, /"undefined"/, `${name}: ${file.path}`);
+    }
+  }
+});

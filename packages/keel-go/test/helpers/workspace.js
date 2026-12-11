@@ -125,6 +125,18 @@ const replicaOf = (layers) => Object.values(layers.dependencies.dependencies.pri
  * en lo emitido, sin red), go-syntax y go-check, que las compila y ejecuta sus pruebas emitidas.
  */
 const BRANCHES_BY_HAND = [
+  // G137 (tanda 1 de file-vault, 2026-12-11): el primer error declarado con un status sin categoría propia (un 415). La
+  // prueba emitida del borde (edge_test.go) esperaba la frase "undefined"; go-check la ejecuta sobre esta variante.
+  {
+    name: 'asset-vault-415-first',
+    from: 'asset-vault',
+    mutate(manifest, layers) {
+      manifest.service.name = 'asset-vault-415-first';
+      const upload = layers['use-cases'].operations.uploadAsset;
+      const unsupported = upload.errors.find((error) => error.code === 'UNSUPPORTED_CONTENT_TYPE');
+      upload.errors = [unsupported, ...upload.errors.filter((error) => error !== unsupported)];
+    }
+  },
   // Las dos formas de la corrida order de prueba-gelsa que ninguna fixture tiene, la misma silueta que keel-nest y
   // keel-dotnet: la réplica cuya clave es la identidad (G6: se busca por FindByID y su lote va por FindAllByID) y la
   // activación HTTP que deja esperando (G5: se despacha sin transacción).

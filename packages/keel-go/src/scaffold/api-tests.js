@@ -8,6 +8,7 @@
 //   · edge_test.go (interna): lo que no se alcanza desde fuera sin lógica del agente — un pánico, un error sin
 //     traducir y un error del dominio con y sin mensaje.
 
+import { STATUS_CODES } from 'node:http';
 import { tokenContract } from '@keel-system/keel-core/gen/identity-providers';
 import { WIRE_SHAPES } from '@keel-system/keel-core/gen/wire';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
@@ -347,16 +348,30 @@ function nullCompositeCase(model) {
   return null;
 }
 
+// Las frases de net/http que difieren de las de Node (`STATUS_CODES`): las que `http.StatusText` devuelve para ellas.
+const GO_STATUS_TEXT = { 413: 'Request Entity Too Large', 414: 'Request URI Too Long', 416: 'Requested Range Not Satisfiable', 418: "I'm a teapot" };
+
+/**
+ * El `error` y el mensaje por defecto con que el borde responde un error del dominio de ese status: los de su categoría
+ * (keel-core/gen/api-errors.js) o, si el status no tiene categoría propia (402, 415, 429, 503…), su frase HTTP en los dos,
+ * que es lo que hace `domainResponse` con `http.StatusText`. G137 (tanda 1 de file-vault, 2026-12-11): sin esta rama la
+ * prueba emitida esperaba la frase "undefined" cuando el primer error declarado era un 415, y paraba la corrida.
+ */
+function edgeTexts(status) {
+  const texts = DOMAIN_ERROR_RESPONSES[errorBaseFor(status)];
+  if (texts) return texts;
+  const phrase = GO_STATUS_TEXT[status] ?? STATUS_CODES[status];
+  if (!phrase) throw new Error(`keel-go: el status ${status} no tiene frase HTTP con la que probar el borde`);
+  return { error: phrase, fallback: phrase };
+}
+
 /** Un error del dominio con el que probar la respuesta: el centinela y lo que la API responde con él. */
 function sampleDomainError(model) {
   const declared = (model.errors ?? []).find((error) => !error.dynamicStatus && error.sharedException !== 'DomainException');
-  if (declared) {
-    const texts = DOMAIN_ERROR_RESPONSES[errorBaseFor(declared.http)];
-    return { sentinel: sentinelOf(declared.code), status: declared.http, code: declared.code, ...texts };
-  }
+  if (declared) return { sentinel: sentinelOf(declared.code), status: declared.http, code: declared.code, ...edgeTexts(declared.http) };
   const framework = frameworkSentinels(model)[0];
   if (!framework) return null;
-  return { sentinel: framework.name, status: framework.http, code: framework.code, ...DOMAIN_ERROR_RESPONSES[errorBaseFor(framework.http)] };
+  return { sentinel: framework.name, status: framework.http, code: framework.code, ...edgeTexts(framework.http) };
 }
 
 function edgeTestGo(model) {
