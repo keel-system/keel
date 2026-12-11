@@ -2570,6 +2570,27 @@ export const MUTATIONS = [
     expect: ['CHK-USECASES-SORT-NOT-SORTABLE']
   },
   {
+    id: 'M-USECASES-CONSTRAINT-PRECEDENCE-UNDECIDED',
+    title: 'un alta que puede violar dos unicidades con error y ninguna regla que diga cuál gana (G125)',
+    mutate: (d) => {
+      const ticket = d.layers.persistence.entities.Ticket;
+      ticket.naturalKey = ['subject'];
+      ticket.naturalKeyError = 'TICKET_SUBJECT_TAKEN';
+      ticket.indexes = [...ticket.indexes, { fields: ['requesterEmail'], unique: true, error: 'TICKET_EMAIL_TAKEN' }];
+      ops(d).createTicket.errors.push(
+        { code: 'TICKET_SUBJECT_TAKEN', when: 'Ya hay un ticket con ese asunto.', http: 409 },
+        { code: 'TICKET_EMAIL_TAKEN', when: 'Ese solicitante ya tiene un ticket.', http: 409 }
+      );
+      // Los dos códigos salen en un escenario, para que el único hallazgo sea la precedencia sin decidir.
+      replaceIn(
+        d,
+        '**Then** responde 422 con `REQUESTER_BLOCKED`.',
+        '**Then** responde 422 con `REQUESTER_BLOCKED`; con un asunto repetido, 409 con `TICKET_SUBJECT_TAKEN`, y con un solicitante repetido, 409 con `TICKET_EMAIL_TAKEN`.'
+      );
+    },
+    expect: ['OBL-USECASES-CONSTRAINT-PRECEDENCE-UNDECIDED']
+  },
+  {
     id: 'M-QUERY-SORT-UNDECIDED',
     title: 'un listado paginado para personas sin sortable',
     extends: 'search',

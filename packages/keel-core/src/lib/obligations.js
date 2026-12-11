@@ -174,6 +174,16 @@ export const OBLIGATIONS = {
     doc: 'dsl/security.md'
   },
 
+  'OBL-USECASES-CONSTRAINT-PRECEDENCE-UNDECIDED': {
+    gapClass: 2,
+    when: 'use-cases: un command que declara dos o más errores de unicidades de su raíz (naturalKeyError, indexes[].error) y ninguna regla que cite a uno de ellos',
+    kind: 'decision',
+    waivable: true,
+    title: 'no está decidido qué error ve el cliente cuando la misma escritura viola dos unicidades',
+    closes: 'una regla (rules) de la operación que cite el código que gana (los handlers lo comprueban antes de guardar), o aceptarlo en decisions.yaml sabiendo que gana el índice que el motor comprueba primero, distinto en cada generador',
+    doc: 'dsl/use-cases.md'
+  },
+
   'OBL-QUERY-SORT-UNDECIDED': {
     gapClass: 5,
     when: 'use-cases: una query paginada sobre una entidad, con endpoint para personas (audience users o both), sin `sortable`',

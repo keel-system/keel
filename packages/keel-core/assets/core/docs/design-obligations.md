@@ -36,6 +36,7 @@ donde «aceptado» significaría dejársela al generador. Están marcadas como t
 | `OBL-IDEM-REUSE-CODE` | `use-cases`: alguna operación declara `idempotency` | el desenlace «misma clave, otro cuerpo» no tiene `code` nombrado | 4 | sí |
 | `OBL-IDEM-KEY-REQUIRED` | `use-cases`: alguna operación declara `idempotency` con `keySource: client-key` | no está decidido qué pasa si el cliente NO manda la cabecera | 4 | sí |
 | `OBL-CONCURRENCY-CODE` | `persistence`: `consistency.optimisticLocking` es `all` o `declared` | el conflicto de escritura concurrente no tiene `code` nombrado | 4 | sí |
+| `OBL-USECASES-CONSTRAINT-PRECEDENCE-UNDECIDED` | `use-cases`: un command que declara dos o más errores de unicidades de su raíz (naturalKeyError, indexes[].error) y ninguna regla que cite a uno de ellos | no está decidido qué error ve el cliente cuando la misma escritura viola dos unicidades | 2 | sí |
 | `OBL-QUERY-SORT-UNDECIDED` | `use-cases`: una query paginada sobre una entidad, con endpoint para personas (audience users o both), sin `sortable` | no está decidido por qué columnas puede ordenar una pantalla | 5 | sí |
 | `OBL-API-CONCURRENCY-UNDECIDED` | `api`: un PUT o PATCH sobre una raíz con versión que recibe su id, en un diseño sin `concurrency` | no está decidido si quien guarda un formulario viejo puede pisar el cambio de otro | 4 | sí |
 | `OBL-ENTITY-UNREACHABLE` | `domain`: una raíz de agregado —o una entidad persistida fuera de todo agregado— a la que ninguna operación se refiere | una raíz de agregado que ninguna operación puede crear | 14 | sí |

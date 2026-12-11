@@ -10,6 +10,7 @@ import { screamingSnake } from './gen/naming.js';
 import { guardedByNaturalKey } from './gen/natural-key-guard.js';
 import { conditionalWritesOfLayers, undecidedConditionalWrites } from './gen/conditional-writes.js';
 import { undecidedClientSorts } from './gen/pagination.js';
+import { undecidedConstraintPrecedence } from './gen/constraint-precedence.js';
 import { domainGuardKind } from './gen/domain-guard.js';
 import { declaredDeadlines } from './gen/deadlines.js';
 import { KEY_REQUIRED_CODE } from './gen/idempotency-key.js';
@@ -4852,6 +4853,17 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
   // formularios» se acepta de una en una.
   // U3 de PLAN-DSL-231-232: desde 2.32 un listado sin `sortable` no admite `?sort=`. Para un consumidor máquina es lo
   // de siempre (pide el orden del diseño); para una pantalla, quitarle el orden de las columnas es una decisión.
+  // G125 (sonda lot-registry): dos unicidades con error nombrado en el mismo guardado y ninguna regla que diga cuál gana.
+  // Lo decidía el orden en que cada ORM crea los índices, distinto en los cuatro generadores.
+  for (const candidate of undecidedConstraintPrecedence(layers)) {
+    obligation(
+      'OBL-USECASES-CONSTRAINT-PRECEDENCE-UNDECIDED',
+      `use-cases.${candidate.operation}.rules`,
+      `use-cases: ${candidate.operation} puede violar a la vez ${candidate.competing.join(' y ')} (unicidades de '${candidate.entity}') y ninguna regla dice cuál ve el cliente — ` +
+        'gana el índice que el motor comprueba primero, y cada generador los crea en otro orden. Añade una regla que cite el código que gana ' +
+        '(«si choca el código y el alias, gana X»), o acéptalo en decisions.yaml con su motivo — ver docs/dsl/use-cases.md § errors'
+    );
+  }
   for (const candidate of undecidedClientSorts(layers)) {
     obligation(
       'OBL-QUERY-SORT-UNDECIDED',

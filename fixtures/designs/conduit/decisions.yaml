@@ -1,4 +1,12 @@
 decisions:
+  - id: OBL-USECASES-CONSTRAINT-PRECEDENCE-UNDECIDED
+    scope: use-cases.registerProfile.rules
+    reason: >
+      registerProfile puede violar a la vez PROFILE_ALREADY_EXISTS (un perfil por titular) y USERNAME_ALREADY_EXISTS:
+      el legacy recuperado no fija cuál gana, porque ningún flujo caracterizado registra un segundo perfil con un
+      username ocupado, y una regla aquí sería contrato nuevo, no recuperado. Gana el índice que el motor comprueba
+      primero, que puede variar entre generadores; ningún flujo de la paridad lo ejercita (G125, 2026-12-10).
+    since: 0.1.2
   - id: OBL-QUERY-SORT-UNDECIDED
     scope: use-cases.listArticles.output.sortable
     reason: >
