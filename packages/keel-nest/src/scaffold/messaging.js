@@ -31,7 +31,10 @@ import { DIRS, classPath, fieldImports, tsModule, tsString, decapitalize } from 
 import { DOMAIN_EVENT_TS, EVENT_METADATA_TS } from './events.js';
 import { usesPersistence, usesDocument } from './persistence-entities.js';
 import { outboxDocumentLiteral } from './document-stores.js';
-import { TRANSACTION_CONTEXT_TS } from './repositories.js';
+import { PERSISTENCE_ERRORS_TS, TRANSACTION_CONTEXT_TS } from './repositories.js';
+import { DOMAIN_EXCEPTION_TS } from './exceptions.js';
+import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
+import { declaredConcurrencyError } from '@keel-system/keel-core/gen/constraint-errors';
 import { CORRELATION_TS, REQUEST_READING_TS, REQUEST_ERRORS_TS, usesApi } from './rest-support.js';
 import { readerOf, readerImports, valueReaders } from './controllers.js';
 import { MODULE_TS as USE_CASE_MODULE_TS } from './mediator.js';
@@ -44,7 +47,7 @@ import { TELEMETRY_TS, usesTelemetry } from './telemetry.js';
 import { OUTBOX_RELAY } from '@keel-system/keel-core/gen/messaging-stores';
 import { TIMER_SWITCH } from '@keel-system/keel-core/gen/timer-store';
 import { usesMessaging, usesBridge, usesProcessedEvents, usesRabbitMq, usesKafka, usesSnsSqs } from '@keel-system/keel-core/gen/features';
-import { raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
+import { RACE_REDISPATCH_ATTEMPTS, raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
 import { claimedConflictLine, triggerWritesVersionedRoot } from '@keel-system/keel-core/gen/race-notes';
 import { repositoryOf as triggerRootOf } from '@keel-system/keel-core/gen/features';
 export { usesMessaging, usesBridge, usesProcessedEvents, usesRabbitMq, usesKafka, usesSnsSqs };
@@ -127,6 +130,8 @@ export function generate(model) {
   }
   // Los lectores de value objects los emite la API; sin ella, los mensajes los necesitan igual.
   if (!usesApi(model) && (model.valueObjects ?? []).length > 0 && usesSubscriptionMessages(model)) files.push(valueReaders(model));
+  // G136: el helper que vuelve a despachar ante el conflicto de versión, con una suscripción que escribe por la persistencia.
+  if (usesPersistence(model) && (model.subscriptions ?? []).length > 0) files.push({ path: REDISPATCH_TS, content: redispatchFile(model) });
   if (usesPersistence(model)) {
     files.push({ path: BROKER_BINDINGS_TS, content: bindingsFile(model) });
     files.push({ path: MESSAGING_MODULE_TS, content: moduleFile(model) });
@@ -139,6 +144,52 @@ export function generate(model) {
 
 /** Dónde vive `runInbound`: lo que el listener del agente abre alrededor de todo el trabajo de un mensaje. */
 export const INBOUND_CONTEXT_TS = `src/${MESSAGING_DIR}/inbound-context.ts`;
+/** G136: el helper que vuelve a despachar ante el conflicto de versión (keel-core/gen/race-notes.js). */
+export const REDISPATCH_TS = `src/${MESSAGING_DIR}/redispatch-on-conflict.ts`;
+const REDISPATCH_CALL = `redispatchOnConflict(() => …) de ${REDISPATCH_TS}`;
+
+function redispatchFile(model) {
+  const code = declaredConcurrencyError(model)?.code ?? FRAMEWORK_ERRORS.concurrency.code;
+  const body = `/** Despachos como mucho ante el conflicto de versión, el primero incluido (keel-core RACE_REDISPATCH_ATTEMPTS). */
+const DISPATCH_ATTEMPTS = ${RACE_REDISPATCH_ATTEMPTS};
+
+/**
+ * ¿Es el conflicto de versión? Alguien escribió la fila entre la lectura y el commit: el bloqueo optimista del adaptador, el
+ * conflicto de escritura agotado o el error del diseño en que se traduce (${code}). La transición ya inválida NO lo es:
+ * esa es la carrera resuelta, y la decide el listener con la nota de su mensaje.
+ */
+export function isVersionConflict(error: unknown): boolean {
+  return (
+    error instanceof OptimisticLockConflict ||
+    error instanceof WriteConflictExhausted ||
+    (error instanceof DomainException && error.code === ${tsString(code)})
+  );
+}
+
+/**
+ * Despacha y, ante el conflicto de versión, vuelve a despachar en el acto, releyendo, hasta DISPATCH_ATTEMPTS veces en total;
+ * agotadas, o ante cualquier otro error, el error sigue su curso (el reintento y el descarte del broker). Lo emite build para
+ * que ningún listener escriba su propio bucle (G136: unos agentes lo hacían y otros no).
+ */
+export async function redispatchOnConflict<T>(dispatch: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await dispatch();
+    } catch (error) {
+      if (!isVersionConflict(error) || attempt >= DISPATCH_ATTEMPTS) throw error;
+    }
+  }
+}`;
+  return tsModule(
+    REDISPATCH_TS,
+    [
+      { symbol: 'OptimisticLockConflict', from: PERSISTENCE_ERRORS_TS },
+      { symbol: 'WriteConflictExhausted', from: PERSISTENCE_ERRORS_TS },
+      { symbol: 'DomainException', from: DOMAIN_EXCEPTION_TS }
+    ],
+    body
+  );
+}
 
 function inboundContextFile(model) {
   const telemetry = usesTelemetry(model);
@@ -704,7 +755,7 @@ function contractDoc(model, sub) {
         : 'Orden: IdempotencyGuard.tryRecord(...) antes de despachar — la operación no declara ninguna guarda de dominio que frene la repetición, así que la ventana se cierra reclamando antes. Un fallo del handler deja el mensaje marcado y perdido; si eso no es tolerable, lo que falta es la guarda de dominio en el diseño.'
     );
     // G73: bajo tryRecord, el conflicto de versión pierde el mensaje marcado: se vuelve a despachar (keel-core/gen/race-notes.js).
-    if (!sub.triggerHasDomainGuard && triggerWritesVersionedRoot(model, sub, triggerRootOf)) lines.push(claimedConflictLine({ conflict: 'OptimisticLockConflict o WriteConflictExhausted' }));
+    if (!sub.triggerHasDomainGuard && triggerWritesVersionedRoot(model, sub, triggerRootOf)) lines.push(claimedConflictLine({ conflict: 'OptimisticLockConflict o WriteConflictExhausted', helper: REDISPATCH_CALL }));
     // Con storedIn (DSL 2.24) la clave del mensaje no es el campo de la clave natural: se dice cuál
     // es, o el agente busca por uno que la entidad no tiene. La frase es neutral y común a los cuatro.
     const storedIn = storedInNote(sub.triggerNaturalKeyGuard);
@@ -735,7 +786,7 @@ function contractDoc(model, sub) {
   }
   if ((sub.triggerRaces ?? []).length > 0) {
     // G70: la transición inválida es la carrera; el conflicto de versión no (keel-core/gen/race-notes.js).
-    lines.push(...raceNoteLines({ races: sub.triggerRaces, invalid: 'InvalidStateTransitionException', conflict: 'OptimisticLockConflict o WriteConflictExhausted' }));
+    lines.push(...raceNoteLines({ races: sub.triggerRaces, invalid: 'InvalidStateTransitionException', conflict: 'OptimisticLockConflict o WriteConflictExhausted', helper: REDISPATCH_CALL }));
     if (sub.triggerHasDomainGuard) lines.push('La rama de la carrera termina igualmente en IdempotencyGuard.record(...): el mensaje quedó atendido, por el otro camino.');
   }
   if (sub.deadLetter) {
