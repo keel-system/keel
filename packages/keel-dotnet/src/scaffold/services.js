@@ -514,6 +514,14 @@ function handlerNotes(model, operation) {
   // La búsqueda con finder (DSL 2.22) ya aplica sus filtros, plegado incluido: su nota sustituye a las de los filtros de texto.
   const finder = finderNote(operation, { call: operation.finder ? finderCall(model, operation.finder) : '' });
   if (finder) notes.push(finder);
+  // La respuesta paginada desde la página del dominio (control de lot-registry, 2026-12-10): sin la nota, el agente copiaba
+  // los cinco campos a mano. Solo con repositorios, que es cuando existe la página del dominio.
+  if (operation.paginated && operation.responseDto && repositoryRoots(model).length > 0) {
+    notes.push(
+      `Respuesta: \`PagedResponse<${operation.responseDto.name}>.Of(página, <conversión>)\` construye la página del contrato desde la del dominio, con los metadatos tal cual; ` +
+        'no copies sus campos a mano. La conversión es la del mapper que pasa cada elemento a su DTO.'
+    );
+  }
   if (!operation.finder) for (const note of textFilterNotes(model, operation, { names: (symbol) => symbol[0].toUpperCase() + symbol.slice(1) })) notes.push(note);
   for (const note of scheduleNotes(model, operation)) notes.push(note);
   for (const note of idempotencyNotes(model, operation)) notes.push(note);

@@ -10,6 +10,7 @@
 
 import { WIRE_SHAPES } from '@keel-system/keel-core/gen/wire';
 import { csFile, csMember, csString, declType, fieldUsings, located, namespaceOf, xmlDoc } from './render.js';
+import { repositoryRoots } from '@keel-system/keel-core/gen/features';
 import { usesAsyncBatchJobs } from './batch-jobs.js';
 
 export function generate(model) {
@@ -32,7 +33,11 @@ export function generate(model) {
   }
   if (model.hasFileUploads) files.push(file(model, 'FileUpload', fileUploadBody()));
   // Los resultados de un trabajo de un lote asíncrono (DSL 2.30) viajan con el mismo sobre de página.
-  if (paginated || usesAsyncBatchJobs(model)) files.push(file(model, 'PagedResponse', pagedResponseBody(), ['System.Text.Json.Serialization']));
+  if (paginated || usesAsyncBatchJobs(model)) {
+    // Page<T> solo existe con repositorios (repositories.js): sin ellos, la fábrica no se emite.
+    const withDomainPage = repositoryRoots(model).length > 0;
+    files.push(file(model, 'PagedResponse', pagedResponseBody(withDomainPage), ['System.Text.Json.Serialization', ...(withDomainPage ? [namespaceOf(model, 'repositories')] : [])]));
+  }
   return files;
 }
 
@@ -77,10 +82,32 @@ function fileUploadBody() {
 public sealed record FileUpload(ReadOnlyMemory<byte> Content, string Filename, string ContentType, long Size);`;
 }
 
+// La respuesta del contrato desde una página del dominio, como PagedResponse.from de keel-spring: sin ella, cada handler de
+// listado copiaba los campos a mano (control de lot-registry, 2026-12-10).
+const PAGED_RESPONSE_OF = `
+
+    /// <summary>
+    /// La respuesta del contrato de una página del dominio, con cada elemento convertido (la función To&lt;Dto&gt; del
+    /// mapper) y los metadatos tal cual.
+    /// </summary>
+    public static PagedResponse<T> Of<TSource>(Page<TSource> page, Func<TSource, T> convert)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(convert);
+        return new PagedResponse<T>
+        {
+            Items = page.Items.Select(convert).ToList(),
+            Page = page.Number,
+            Size = page.Size,
+            TotalElements = page.TotalElements,
+            TotalPages = page.TotalPages
+        };
+    }`;
+
 // El tipo C# de cada clave de la página, en el orden del cable.
 const PAGE_TYPES = { items: 'IReadOnlyList<T>', page: 'int', size: 'int', totalElements: 'long', totalPages: 'int' };
 
-function pagedResponseBody() {
+function pagedResponseBody(withDomainPage = false) {
   const order = WIRE_SHAPES.pagedResponse;
   const missing = order.filter((name) => !PAGE_TYPES[name]);
   if (missing.length > 0) throw new Error(`PagedResponse: el contrato del cable nombra ${missing.join(', ')} y keel-dotnet no lo emite`);
@@ -91,6 +118,6 @@ function pagedResponseBody() {
 /// </summary>
 public sealed record PagedResponse<T>
 {
-${properties.join('\n\n')}
+${properties.join('\n\n')}${withDomainPage ? PAGED_RESPONSE_OF : ''}
 }`;
 }

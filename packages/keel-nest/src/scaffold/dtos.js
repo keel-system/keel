@@ -104,5 +104,14 @@ export class PagedResponse<T> {
   constructor(
 ${order.map((name) => `    readonly ${name}: ${types[name]}`).join(',\n')}
   ) {}
+
+  /**
+   * La respuesta del contrato de una página del dominio, con cada elemento convertido (la función to<Dto> del
+   * mapper) y los metadatos tal cual. Como PagedResponse.from de keel-spring: sin ella, cada handler de listado
+   * copiaba los campos a mano (control de lot-registry, 2026-12-10).
+   */
+  static of<S, T>(page: { readonly items: readonly S[]; readonly page: number; readonly size: number; readonly totalElements: number; readonly totalPages: number }, convert: (item: S) => T): PagedResponse<T> {
+    return new PagedResponse(page.items.map((item) => convert(item)), page.page, page.size, page.totalElements, page.totalPages);
+  }
 }`;
 }
