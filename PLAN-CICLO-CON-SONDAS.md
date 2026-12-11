@@ -789,3 +789,9 @@ Huecos nuevos del generador:
    **Control de lot-registry (lote 20261210-2203):** 4×14/14, 0 huecos. G124 y G125 confirmados: los cuatro comprueban el código antes de guardar y responden lo mismo a la doble colisión. **Ciclo de lot-registry CERRADO.** El control dejó uno menor:
    - **G126, HECHO (keel-core, `0658d520`)**: la nota de la ganadora no decía con qué mensaje lanzarla, y cada agente inventaba uno distinto del de la traducción de la constraint. La nota cita ahora el `message` de `constraint-errors` (prueba en `test/produced-errors.test.js`).
    **Cobertura 35 de 35 (keel-probes, 2026-12-10).** harness-db-probes y harness-sql-literals no necesitaban sonda nueva: job-dispatch-cycles (StallInFlight, PutInFlight, InFlightWithoutClock, en PostgreSQL y MySQL), stock-reservation (AgeForReconciliation, HoldFromReconciliation, AbandonOutboxEvent, ExpireIdempotencyKey) y profile-directory (AgeDeletion) ya los ejercitaban en escenarios en verde. Faltaba declararlo en su probe.yaml. Red de tipos y pruebas en verde sobre `0658d520` (G126).
+   **PagedResponse en keel-nest y keel-dotnet (`b8e9e278`):** `PagedResponse.of` (estructural en keel-nest) y `PagedResponse<T>.Of` (sobre `Page<T>` en keel-dotnet, solo con repositorios), citadas en la nota del handler de un listado, como `NewPagedResponse` de keel-go. `ts-check` y `cs-check --fixtures` en verde.
+
+   **Para arbitrar (usuario):**
+   - de purchase-orders: el `updatedAt` duplicado en `edit`; si `deleteLoaded` responde 409 o 404; los decimales comparados como texto en las pruebas; FL-PO-001-B, que no puede fallar; las columnas de los derivados sin `not null`;
+   - de la sonda de telemetría: en keel-dotnet, el sondeador lee el reloj inyectable y el adaptador y el dominio usan `UtcNow`; la columna «Min» del triage solo mide el último tramo del orquestador;
+   - de lot-registry: en keel-nest el `SORTABLE` del adaptador admite más campos que el contrato (el borde lo corta).
