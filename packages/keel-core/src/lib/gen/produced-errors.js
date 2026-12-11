@@ -59,7 +59,7 @@ export function producedErrors(model, operation) {
     const code = String(constraint.code ?? '').toUpperCase();
     const root = byName.get(constraint.entity)?.aggregateRoot ?? constraint.entity;
     if (!code || !declared.has(code) || produced.has(code) || !roots.has(root)) continue;
-    produced.set(code, { source: 'constraint', root, constraint: constraint.constraint });
+    produced.set(code, { source: 'constraint', root, constraint: constraint.constraint, message: constraint.message ?? null });
   }
   // G107 (control de mailer-guard-mongo, 2026-12-10): con dos constraints en el mismo guardado (la clave y las
   // credenciales de registerApplication), cuál salta primero lo decide el motor (el orden de sus índices, la tabla de
@@ -84,7 +84,7 @@ export function producedErrors(model, operation) {
 }
 
 /** La cola de la nota de una constraint con rivales en el mismo guardado (G107). */
-function competingClause({ code, competing, ordered, winner }) {
+function competingClause({ code, competing, ordered, winner, message = null }) {
   const others = competing.join(', ');
   const head =
     ` Ojo: el mismo guardado puede violar también la de ${others}, y cuál salta primero lo decide el motor, no el ` +
@@ -93,7 +93,10 @@ function competingClause({ code, competing, ordered, winner }) {
     return (
       head +
       ` Una regla de esta operación da la precedencia a ${code}: compruébalo ANTES de guardar, con la consulta del ` +
-      `puerto, para que gane aunque ${others} también se viole; la constraint sigue cubriendo la carrera.`
+      `puerto, para que gane aunque ${others} también se viole; la constraint sigue cubriendo la carrera.` +
+      // G126 (control de lot-registry, 2026-12-10): cada agente inventaba el mensaje de la comprobación previa, distinto
+      // en los cuatro y del que da la traducción de la constraint en el mismo servidor.
+      (message ? ` Lánzalo con el mismo mensaje que la traducción de la constraint: «${message}».` : '')
     );
   }
   if (winner) {
