@@ -772,3 +772,12 @@ Huecos nuevos del generador:
 18. **El doc-check de keel-nest «no arrancaba» en la nube (`fc973089`)**: era el nombre del sandbox. `stampedName` recortaba y dos redes del mismo lote (la de verde y la del sabotaje) quedaban con el mismo nombre. La segunda no se creaba y, al limpiarla, se borraba la primera. Ahora, al recortar, el nombre lleva un resumen del nombre entero.
 3. Siguiente sonda: un mecanismo `SIN SONDA` de `probe-coverage.js`, en diseño corto.
 2. Opcional: una red en vivo del redespacho de G70 y G73 en `broker-check` (dos escrituras sobre la misma raíz, una sin transición).
+
+   **Decisiones del usuario (2026-12-10), aplicadas:**
+   - las vulnerabilidades no bloquean (`438507a8`);
+   - párrafo de alcance en los escenarios de las once sondas (`67cbdcee` y keel-probes `976029f`);
+   - `NewPagedResponse` en keel-go (`f871be9d`, `go-check --fixtures` en verde).
+
+   **Sonda job-dispatch-telemetry (keel-probes `fe5379d`):** el diseño de job-dispatch-cycles con `telemetry: otel`, que cubre runtime-panel, telemetry-store-spans y timer-telemetry (32 de 35 mecanismos con sonda). Primera tanda (lote 20261210-2015): 4×12/12 con commit, 0 huecos del generador y nada de telemetría tocado; los gates de cardinalidad y de logs salen en verde en los cuatro. Confirma G123 en una corrida real: keel-go resuelve `x/net` v0.64.0 y `govulncheck` sale limpio. Con 0 huecos nuevos, el ciclo se cierra sin control. Dos observaciones, sin G:
+   - en keel-dotnet, `TimerPoller` lee el `TimeProvider` y el adaptador y el dominio usan `UtcNow`;
+   - la columna «Min» del triage mide solo el último tramo del orquestador, no la corrida entera.
