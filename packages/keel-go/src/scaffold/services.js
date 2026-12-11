@@ -482,6 +482,16 @@ function handlerNotes(model, operation) {
   const entity = finder && model.entities.find((candidate) => candidate.name === finder.entity);
   const finderText = finderNote(operation, { call: finder ? finderCall(finder, repositoryParam(entity), operation.messageKind === 'query' ? 'query' : 'cmd') : '' });
   if (finderText) notes.push(finderText);
+  // La respuesta paginada desde la página del dominio: sin la nota, el agente copiaba los cinco campos a mano (control de
+  // purchase-orders, 2026-12-10). Solo con repositorios, que es cuando existe domain.Page.
+  if (operation.paginated && operation.responseDto && usesPageable(model, operation)) {
+    const dto = goTypeName(operation.responseDto.name);
+    notes.push(
+      `Respuesta: \`NewPagedResponse(página, To${dto})\` construye la página del contrato desde la del dominio, con los ` +
+        `metadatos tal cual y los elementos nunca nil; no copies sus campos a mano. Si To${dto} recibe más parámetros, pásale un ` +
+        'cierre; si puede fallar, convierte los elementos antes y construye la respuesta con la página ya convertida.'
+    );
+  }
   // La lectura acotada (DSL 2.27): el adaptador ya filtra; la nota neutral dice qué pasar y que no se filtre a mano.
   // El historial (DSL 2.29): la nota neutral, con la llamada al puerto de la raíz.
   // El lote (DSL 2.30): la nota neutral. El handler procesa UN elemento; el bucle es de batch.go.

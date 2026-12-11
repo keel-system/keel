@@ -9,6 +9,7 @@
 // Un value object viaja con su forma (su MarshalJSONTo), así que el DTO lo lleva tal cual.
 
 import { WIRE_SHAPES } from '@keel-system/keel-core/gen/wire';
+import { repositoryRoots } from '@keel-system/keel-core/gen/features';
 import { usesAsyncBatchJobs } from './batch-jobs.js';
 import { goExported } from '../lib/go-projection.js';
 import { alignRows, keyedLiteral } from '../lib/go-source.js';
@@ -89,7 +90,24 @@ ${keyedLiteral(pairs, '\t\t').join('\n')}
 // El tipo Go de cada clave de la página, en el orden del cable.
 const PAGE_TYPES = { items: '[]T', page: 'int32', size: 'int32', totalElements: 'int64', totalPages: 'int32' };
 
+// La respuesta del contrato desde una página del dominio: lo que hace `PagedResponse.from` en keel-spring. Sin ella cada
+// handler de listado copiaba los cinco campos a mano (control de purchase-orders, 2026-12-10). Items nunca es nil: un
+// make del tamaño de la página, también con cero elementos.
+const PAGED_RESPONSE_OF = `
+// NewPagedResponse es la respuesta del contrato de una página del dominio, con cada elemento convertido por convert
+// (la función To<Dto> del mapper). Los metadatos son los de la página tal cual.
+func NewPagedResponse[T, R any](page domain.Page[T], convert func(T) R) PagedResponse[R] {
+	items := make([]R, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = convert(item)
+	}
+	return PagedResponse[R]{Items: items, Page: page.Number, Size: page.Size, TotalElements: page.TotalElements, TotalPages: page.TotalPages}
+}
+`;
+
 function pagedResponseFile(model) {
+  // domain.Page solo existe con repositorios (persistence.js); sin ellos la página la arma el handler.
+  const withDomainPage = repositoryRoots(model).length > 0;
   const order = WIRE_SHAPES.pagedResponse;
   const missing = order.filter((name) => !PAGE_TYPES[name]);
   if (missing.length > 0) throw new Error(`PagedResponse: el contrato del cable nombra ${missing.join(', ')} y keel-go no lo emite`);
@@ -101,9 +119,12 @@ function pagedResponseFile(model) {
 type PagedResponse[T any] struct {
 ${rows.join('\n')}
 }
-`;
+${withDomainPage ? PAGED_RESPONSE_OF : ''}`;
   const { application } = layout(model);
-  return { path: applicationPath(model, 'PagedResponse'), content: packageFile(model, application, { body }) };
+  return {
+    path: applicationPath(model, 'PagedResponse'),
+    content: packageFile(model, application, { imports: withDomainPage ? ['internal/domain'] : [], body })
+  };
 }
 
 function fileUploadFile(model) {

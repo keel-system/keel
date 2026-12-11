@@ -270,3 +270,25 @@ test('la aplicación solo importa el dominio, la plataforma del cable y la bibli
     }
   }
 });
+
+test('NewPagedResponse: con repositorios, la respuesta paginada se construye desde la página del dominio, y el handler lo sabe', () => {
+  // Control de purchase-orders (2026-12-10): cada handler de listado copiaba a mano los cinco campos de la página.
+  const { files } = plans.get('product-catalog');
+  const paged = app(files, 'paged_response');
+  assert.ok(paged, 'product-catalog lista con paginación: tenía que salir PagedResponse');
+  assert.match(paged, /^func NewPagedResponse\[T, R any\]\(page domain\.Page\[T\], convert func\(T\) R\) PagedResponse\[R\] \{$/m);
+  assert.match(paged, /items := make\(\[\]R, len\(page\.Items\)\)/, 'los elementos nunca son nil');
+  assert.match(paged, /"[^"]+\/internal\/domain"/);
+  const handler = files.find((file) => file.path === 'internal/application/list_products_query_handler.go')?.content ?? '';
+  assert.match(handler, /NewPagedResponse\(página, To\w+\)/);
+
+  // Sin persistencia no hay domain.Page: ni la función ni el import (no compilaría).
+  const { manifest, layers } = loadService(path.join(FIXTURES_DIR, 'product-catalog'));
+  withoutBatches(layers);
+  delete layers.persistence;
+  const { persistence, security, ...declared } = manifest.layers;
+  assert.ok(persistence);
+  const bare = planService({ manifest: { ...manifest, layers: declared }, layers, workspace: FIXTURES_DIR });
+  const plain = app(bare.files, 'paged_response');
+  assert.ok(plain && !plain.includes('NewPagedResponse') && !plain.includes('internal/domain'));
+});
