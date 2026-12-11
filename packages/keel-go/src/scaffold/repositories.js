@@ -45,7 +45,7 @@ import { enumConstant, goExported, goUnexported, GO_PROJECTION } from '../lib/go
 import { alignRows, goString } from '../lib/go-source.js';
 import { sqlDialect, storeDir } from '../lib/relational-engine.js';
 import { isDeclaredLockVersion } from './entities.js';
-import { declaredAuthorship } from './audit-actor.js';
+import { declaredAuthorship, declaredStampedTimestamps } from './audit-actor.js';
 import { physicalType } from './persistence.js';
 import { adapterFinderMethods, entityFinders, filtersBlocks, filtersUses, portFinderMethods, filterStructs } from './finders.js';
 import { docComment, domainPath, goFileName, layout, localName, packageFile } from './render.js';
@@ -582,8 +582,10 @@ function tableModel(model, entity, parent) {
       // La autoría DECLARADA (13g): el campo es del dominio, pero lo estampa el guardado como la de la política; el alta
       // conserva la que trae (vacía es ausente) y updatedBy es siempre quien escribe.
       const authored = !optional && declaredAuthorship(entity).includes(field.name);
-      const write = authored ? (field.name === 'createdBy' ? `createdAuthor(e.${method}(), actor)` : 'actor') : writeValue(field, `e.${method}()`, optional);
-      columns.push({ column: sq(model, field.columns.name), read, write, id: field.isId, actor: authored });
+      // G130: la marca de tiempo declarada que estampa el guardado (updatedAt), como la de la política.
+      const stamped = !optional && declaredStampedTimestamps(entity).includes(field.name);
+      const write = authored ? (field.name === 'createdBy' ? `createdAuthor(e.${method}(), actor)` : 'actor') : stamped ? 'now' : writeValue(field, `e.${method}()`, optional);
+      columns.push({ column: sq(model, field.columns.name), read, write, id: field.isId, actor: authored, now: stamped });
       if (member.folded) {
         const fold = member.folded.accents ? 'textfold.CaseAndAccents' : 'textfold.Case';
         columns.push({ column: sq(model, member.folded.column), write: optional ? `nullable(e.${method}(), func(v string) any { return ${fold}(v) })` : `${fold}(e.${method}())` });
@@ -1274,7 +1276,7 @@ function writeFunction(model, table, uses) {
   const placeholders = (count, from = 1) => Array.from({ length: count }, (_, i) => ph(model, i + from)).join(', ');
   const signature = `func write${name}(ctx context.Context, q DBTX, e *domain.${name}${parentKey ? `, parent ${table.parentIdType}` : ''}) error`;
   const prelude = [];
-  if (table.audit.some((a) => a.kind === 'time')) prelude.push('\tnow := time.Now().UTC()');
+  if (table.audit.some((a) => a.kind === 'time') || table.columns.some((column) => column.now)) prelude.push('\tnow := time.Now().UTC()');
   if (stampsActor) prelude.push('\tactor := auditActor(ctx)');
   const updateArgs = insertColumns.map((column, index) => ({ column, arg: args[index] })).filter(({ column }) => updatable.includes(column));
   const idArg = args[insertColumns.indexOf(table.idColumn)];

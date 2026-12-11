@@ -26,7 +26,7 @@
 // Las muestras respetan las cotas y los patrones del diseño (el texto de un patrón lo da `sampleFor`, el mismo de las
 // sondas de keel-nest y keel-dotnet), y cada número de muestra da valores distintos: dos muestras no comparten clave.
 
-import { declaredAuthorship } from '../../src/scaffold/audit-actor.js';
+import { declaredAuthorship, declaredStampedTimestamps } from '../../src/scaffold/audit-actor.js';
 import { sampleBlanks } from '@keel-system/keel-core/gen/entity-checks';
 import { usesCorrelation } from '../../src/scaffold/correlation.js';
 import { usesHttpSecurity } from '../../src/scaffold/security.js';
@@ -498,8 +498,9 @@ export function dumpFunction(model, entity) {
     const method = goExported(member.name);
     if (member.kind === 'relationMany') {
       lines.push(`\tfor i, child := range e.${method}() {\n\t\tout = append(out, fmt.Sprintf("${method}[%d]{%s}", i, dump${member.relation.entity}(child)))\n\t}`);
-    } else if (member.kind === 'relationOne' || declaredAuthorship(entity).includes(member.name)) {
-      // La autoría declarada no es lo que la muestra trajo sino quién escribió: la mide authorshipProbe.
+    } else if (member.kind === 'relationOne' || declaredAuthorship(entity).includes(member.name) || declaredStampedTimestamps(entity).includes(member.name)) {
+      // La autoría declarada no es lo que la muestra trajo sino quién escribió: la mide authorshipProbe. La marca de tiempo
+      // declarada, la hora del guardado: la mide stampedTimestampProbe (G130).
       continue;
     } else if (member.kind === 'field' && member.field.kind === 'composite' && !member.field.list) {
       const vo = member.field.namedType;
@@ -639,6 +640,33 @@ ${stored}
 }`];
 }
 
+/**
+ * G130: la marca de tiempo DECLARADA (`audit.timestamps: declared`) la estampa el guardado. La muestra trae una hora pasada
+ * (la de sampleExpr); tras guardarla, y tras reescribirla, `updatedAt` es la del guardado, no la que traía el agregado.
+ */
+function stampedTimestampProbe(model, root, { repo, id }) {
+  if (!declaredStampedTimestamps(root).includes('updatedAt')) return [];
+  return [`func Test${root.name}_DeclaredUpdatedAtIsStampedOnSave(t *testing.T) {
+	ctx := t.Context()
+	state := sample${root.name}(t, 171)
+	before := time.Now().UTC().Add(-2 * time.Second)
+	saved, err := ${repo}.Save(ctx, domain.Rehydrate${root.name}(state))
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if saved.UpdatedAt().Before(before) {
+		t.Errorf("updatedAt = %v tras el alta: es la que traía el agregado, no la del guardado", saved.UpdatedAt())
+	}
+	read, found, err := ${repo}.FindByID(ctx, state.${id})
+	if err != nil || !found {
+		t.Fatalf("FindByID: found=%v err=%v", found, err)
+	}
+	if read.UpdatedAt().Before(before) {
+		t.Errorf("updatedAt leído = %v: el guardado no lo estampó", read.UpdatedAt())
+	}
+}`];
+}
+
 export function rootProbes(model, root, { document = false } = {}) {
   const name = root.name;
   const repo = repository(model, root);
@@ -674,6 +702,7 @@ ${expect('state', 'read')}	if want, got := dump${name}(domain.Rehydrate${name}(s
 }`);
 
   tests.push(...authorshipProbe(model, root, { repo, id, document }));
+  tests.push(...stampedTimestampProbe(model, root, { repo, id }));
 
   // Sobre documentos, la constante del enum la mide la forma del documento crudo (doc-probes.js).
   const stored = document ? null : storedEnum(model, root);

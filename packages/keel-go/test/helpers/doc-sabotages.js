@@ -8,6 +8,8 @@ const file = (name) => new RegExp(`${STORE}${name}$`);
 const REPOSITORY = new RegExp(`${STORE}\\w+_repository\\.go$`);
 
 export const DOC_SABOTAGES = {
+  // G130: la marca de tiempo declarada se escribe con una hora vieja en vez de la del guardado, con --only=mailer-mongo-author.
+  'audit-updated-at': { files: REPOSITORY, from: 'instantValue(time.Now().UTC())', to: 'instantValue(time.Now().UTC().AddDate(-10, 0, 0))', expect: /_DeclaredUpdatedAtIsStampedOnSave$/ },
   // Un subcampo opcional de un value object que no hay se guarda VACÍO y no a nulo, con --only=mailer-mongo-optional-vo.
   'vo-optional-empty': {
     files: /\/documents\.go$/,

@@ -16,6 +16,8 @@ const AUDIT_ACTOR = new RegExp(`${STORE}audit_actor\\.go$`);
 // pueden caer con ellas (`also`). Donde el texto emitido es otro en MySQL, `mysql` lleva su `from`/`to`: el MISMO
 // mecanismo, roto en su dialecto. `engines` limita un sabotaje a los motores donde el mecanismo existe.
 export const DB_SABOTAGES = {
+  // G130: la marca de tiempo declarada se escribe con una hora vieja en vez de la del guardado, con --only=mailer-author.
+  'audit-updated-at': { files: REPOSITORY, from: '\tnow := time.Now().UTC()\n', to: '\tnow := time.Now().UTC().AddDate(-10, 0, 0)\n', expect: /_DeclaredUpdatedAtIsStampedOnSave$/ },
   // La escritura condicional (api.concurrency), con --only=catalog-conditional (los otros sujetos no tienen la precondición):
   // la comparación de LoadExpecting deja de comparar…
   'cw-ignore-expected': { files: /^internal\/domain\/versions\.go$/, from: 'if expected == nil {', to: 'if expected == nil || len(expected) >= 0 {', expect: /_CW2_|_CW3_/ },

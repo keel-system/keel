@@ -103,10 +103,13 @@ export const AUTHORSHIP_DESIGNS = [
     from,
     mutate(manifest, layers) {
       manifest.service.name = name;
-      layers.persistence.audit = { ...(layers.persistence.audit ?? {}), authorship: 'declared' };
+      // G130: también las marcas de tiempo declaradas, que el guardado estampa como la autoría.
+      layers.persistence.audit = { ...(layers.persistence.audit ?? {}), authorship: 'declared', timestamps: 'declared' };
       for (const entity of ['Template', 'TemplateVariable']) {
         layers.domain.entities[entity].fields.createdBy = { type: 'string', generated: true };
         layers.domain.entities[entity].fields.updatedBy = { type: 'string', generated: true };
+        layers.domain.entities[entity].fields.createdAt = { type: 'timestamp', generated: true };
+        layers.domain.entities[entity].fields.updatedAt = { type: 'timestamp', generated: true };
       }
     }
   }))

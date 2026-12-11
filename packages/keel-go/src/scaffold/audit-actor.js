@@ -34,6 +34,17 @@ export function declaredAuthorship(entity) {
   return ['createdBy', 'updatedBy'].filter((name) => (entity.fields ?? []).some((field) => field.name === name));
 }
 
+/**
+ * G130 (control de policy-drafts, 2026-12-11): las marcas de tiempo DECLARADAS (`audit.timestamps: declared`) que estampa el
+ * guardado, como la autoría declarada: `updatedAt` es la hora del guardado. Antes se escribía la que traía el agregado, y
+ * los agentes la asignaban a mano al editar; cuando la nota de la factory (G129) dijo que no la tocaran, se quedó en la de
+ * la creación. `createdAt` lo fija la factory y no cambia al reescribir.
+ */
+export function declaredStampedTimestamps(entity) {
+  if (entity.auditTimestamps !== 'declared') return [];
+  return ['updatedAt'].filter((name) => (entity.fields ?? []).some((field) => field.name === name && (field.required || field.generated)));
+}
+
 /** ¿Declara alguna entidad un campo de autoría? El adaptador documental lleva entonces el actor en su encoder. */
 export function usesDeclaredAuthorship(model) {
   return usesPersistence(model) && (model.entities ?? []).some((entity) => entity.persisted && declaredAuthorship(entity).length > 0);

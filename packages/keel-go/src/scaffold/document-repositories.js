@@ -29,7 +29,7 @@ import { alignRows, goString } from '../lib/go-source.js';
 import { isDeclaredLockVersion } from './entities.js';
 import { asEntityEnum, entityFinders, finderMethod, finderParams, finderResult, fixedArg, isListCriterion } from './finders.js';
 import { docComment, goFileName, isOptional, layout, localName, packageFile } from './render.js';
-import { declaredAuthorship, usesDeclaredAuthorship } from './audit-actor.js';
+import { declaredAuthorship, declaredStampedTimestamps, usesDeclaredAuthorship } from './audit-actor.js';
 import { emitsEvents, usesGoOutbox } from './messaging.js';
 import { DOCUMENT_ALIVE, DOCUMENT_LIVE_LINE, documentAdapterMethods, lifecycleDependencies } from './data-lifecycle.js';
 import * as history from './history.js';
@@ -214,6 +214,8 @@ function documentModel(model, entity) {
  * así que `createdAuthor` es lo que lo conserva al reescribir: el agregado trae el que leyó, y vacío es ausente.
  */
 function authoredValue(entity, f, x) {
+  // G130: la marca de tiempo declarada que estampa el guardado (updatedAt).
+  if (!isOptional(f.field) && declaredStampedTimestamps(entity).includes(f.field.name)) return 'instantValue(time.Now().UTC())';
   if (isOptional(f.field) || !declaredAuthorship(entity).includes(f.field.name)) return null;
   return f.field.name === 'createdBy' ? `createdAuthor(${x}.${f.method}(), e.actor)` : 'e.actor';
 }
