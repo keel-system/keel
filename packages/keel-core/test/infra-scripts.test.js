@@ -91,3 +91,26 @@ test('el mc del toolbox y el del sidecar son la misma release del fork, y ningun
   assert.ok(MC_BINARY_URL.includes(`/download/${MC_RELEASE}/mcli_${stamp}.0.0_linux_amd64.tar.gz`), MC_BINARY_URL);
   assert.ok(!/quay[.]io|github[.]com[/]minio[/]/.test(`${MC_IMAGE} ${MINIO_IMAGE} ${MC_BINARY_URL}`));
 });
+
+// Barrido de regresión del 2026-12-11: con 5 intentos (unos 20 s) Keycloak en frío en un sandbox de la nube no llegaba y los
+// agentes subían los reintentos a mano. Se EJECUTA el validate-infra.sh emitido con un runtime falso que no contesta las
+// 8 primeras veces (más que el máximo de antes): con el default tiene que acabar en OK.
+test('validate-infra.sh espera a un servicio que tarda más que los 5 intentos de antes', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { tmpDir } = await import('./helpers/tmp.js');
+  const dir = tmpDir('keel-validate-infra-');
+  const script = byPath(infraFiles(modelFor('postgresql'), PROBE))['infra/validate-infra.sh'];
+  fs.writeFileSync(path.join(dir, 'validate-infra.sh'), script);
+  const fake = '#!/usr/bin/env bash\nn=$(cat "$FAKE_DIR/count" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$FAKE_DIR/count"\n[ "$n" -gt 8 ]\n';
+  fs.writeFileSync(path.join(dir, 'fake-runtime'), fake, { mode: 0o755 });
+  const posix = dir.replaceAll('\\', '/');
+  const run = (env) => spawnSync('bash', ['validate-infra.sh'], { cwd: dir, encoding: 'utf8', env: { ...process.env, CONTAINER_RUNTIME: `${posix}/fake-runtime`, FAKE_DIR: posix, KEEL_CHECK_DELAY: '0', ...env } });
+  const waited = run({});
+  assert.equal(waited.status, 0, waited.stdout + waited.stderr);
+  assert.match(waited.stdout, /Infraestructura OK/);
+  fs.rmSync(path.join(dir, 'count'));
+  const short = run({ KEEL_CHECK_RETRIES: '5' });
+  assert.equal(short.status, 1, 'con los 5 intentos de antes caía');
+});

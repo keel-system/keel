@@ -1099,7 +1099,7 @@ test('devtools: compose trae el toolbox + Dockerfile + validate-infra.sh con las
   assert.ok(script.includes('product-catalog-devtools')); // ejecuta vía docker exec en devtools
   // 'Up' no es 'listo' (Keycloak, Kafka, LocalStack): sin reintentos, el sondeo
   // inmediato tras 'up -d' da un FALLO que a la segunda pasada es verde.
-  assert.ok(script.includes('KEEL_CHECK_RETRIES:-5'));
+  assert.ok(script.includes('KEEL_CHECK_RETRIES:-24'));
   assert.ok(script.includes('while [ "$attempt" -le "$RETRIES" ]'));
 
   // Reset de datos entre flujos: vacía las tablas preservando el esquema.

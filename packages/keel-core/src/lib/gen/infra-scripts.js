@@ -247,7 +247,9 @@ fail=0
 # intento a los pocos segundos de 'up -d' da un FALLO que a la segunda pasada es
 # verde — un falso negativo que hace perder el tiempo buscando en la infra lo que
 # no está roto. Con la infra sana el primer intento acierta y esto no cuesta nada.
-RETRIES="\${KEEL_CHECK_RETRIES:-5}"
+# Hasta 2 minutos: con 5 intentos (unos 20 s) Keycloak en frío en un sandbox de la nube no llegaba, y los agentes
+# subían los reintentos a mano (barrido de regresión del 2026-12-11).
+RETRIES="\${KEEL_CHECK_RETRIES:-24}"
 DELAY="\${KEEL_CHECK_DELAY:-5}"
 check() {
   label="$1"; container="$2"; cmd="$3"

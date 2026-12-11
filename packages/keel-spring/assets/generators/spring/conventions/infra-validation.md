@@ -41,7 +41,7 @@ llegar al motor, y el fallback es `podman-compose`. Para pararlo, `bash infra/do
 comando de sondeo dentro del contenedor que corresponde. Si todo responde, imprime
 `Infraestructura OK.`; si no, lista los `FALLO` y sale con `1`.
 
-Cada check reintenta antes de darse por vencido (5 intentos separados 5s,
+Cada check reintenta antes de darse por vencido (hasta 24 intentos separados 5 s, unos 2 minutos,
 ajustables con `KEEL_CHECK_RETRIES` / `KEEL_CHECK_DELAY`), porque que el contenedor
 reporte `Up` no significa que su listener acepte conexiones: Keycloak en `start-dev`,
 Kafka y LocalStack tardan un margen en publicarlo, y un sondeo inmediato tras
