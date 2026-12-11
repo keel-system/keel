@@ -88,7 +88,7 @@ el despacho puede fallar de dos formas, y **solo una es la carrera**:
   (el mensaje quedó atendido, por el otro camino).
 - `domain.ErrConcurrentModification` (o el error que el diseño declare para la concurrencia): alguien escribió la fila entre tu lectura y tu commit. Puede ser otra entrega del mismo mensaje, pero
   también otra suscripción u operación que no transiciona (un recuento) o una transición tras la cual la tuya sigue siendo
-  legal. **No es la carrera: vuelve a despachar en el acto**, releyendo, hasta 3 veces. Si el otro camino ya movió el
+  legal. **No es la carrera: vuelve a despachar en el acto** con `messaging.RedispatchOnConflict(func() error { … })` (de build: no escribas tu propio bucle), que relee y lo intenta hasta 3 veces en total. Si el otro camino ya movió el
   estado, el reintento acaba en la transición inválida y entonces sí es la carrera; si no, se aplica.
 
 Confirmar el conflicto de versión como carrera pierde el mensaje sin un solo error: una reserva que se queda esperando,

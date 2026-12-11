@@ -40,7 +40,9 @@ import { wireTag } from './dtos.js';
 import { componentChecks } from './endpoints.js';
 import { VALIDATION, patternsBlock } from './rest-support.js';
 import { entryGateField, messageType, operations, useCaseField } from './services.js';
-import { raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
+import { RACE_REDISPATCH_ATTEMPTS, REDISPATCH_CASES, raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
+import { declaredConcurrencyError } from '@keel-system/keel-core/gen/constraint-errors';
+import { sentinelOf } from './errors.js';
 import { claimedConflictLine, triggerWritesVersionedRoot } from '@keel-system/keel-core/gen/race-notes';
 import { repositoryOf as triggerRootOf } from '@keel-system/keel-core/gen/features';
 
@@ -81,6 +83,85 @@ export const readerFunc = (sub) => `Read${messageStruct(sub)}`;
 
 const MESSAGING_IMPORT = 'internal/infrastructure/messaging';
 
+/** G136: ¿emite build el helper que vuelve a despachar ante el conflicto de versión? Con suscripciones y persistencia. */
+export function usesConflictRedispatch(model) {
+  return usesGoMessaging(model) && usesPersistence(model) && (model.subscriptions ?? []).length > 0;
+}
+
+/** El centinela del conflicto de versión: el del error que declara el diseño, o el canónico. */
+function concurrencySentinel(model) {
+  const declared = declaredConcurrencyError(model);
+  return declared ? sentinelOf(declared.code) : 'ErrConcurrentModification';
+}
+
+const REDISPATCH_CALL = 'messaging.RedispatchOnConflict(func() error { … })';
+
+function redispatchBody(model) {
+  const sentinel = concurrencySentinel(model);
+  return `// DispatchAttempts son los despachos como mucho ante el conflicto de versión, el primero incluido (G136).
+const DispatchAttempts = ${RACE_REDISPATCH_ATTEMPTS}
+
+// IsVersionConflict dice si err es el conflicto de versión (domain.${sentinel}): otro escribió la fila entre la lectura y el
+// commit. La transición ya inválida no lo es: esa es la carrera resuelta, y la decide el listener con la nota de su mensaje.
+func IsVersionConflict(err error) bool {
+	return errors.Is(err, domain.${sentinel})
+}
+
+// RedispatchOnConflict despacha y, ante el conflicto de versión, vuelve a despachar en el acto, releyendo, hasta
+// DispatchAttempts veces en total; agotadas, o ante cualquier otro error, lo devuelve (el reintento y el descarte del
+// broker). Lo emite build para que ningún listener escriba su propio bucle (G136: unos agentes lo hacían y otros no).
+func RedispatchOnConflict(dispatch func() error) error {
+	err := dispatch()
+	for attempt := 1; attempt < DispatchAttempts && IsVersionConflict(err); attempt++ {
+		err = dispatch()
+	}
+	return err
+}`;
+}
+
+function redispatchTestBody(model) {
+  const sentinel = concurrencySentinel(model);
+  const rows = REDISPATCH_CASES.map((entry) => `\t\t{${goString(entry.id)}, []string{${entry.script.map(goString).join(', ')}}, ${entry.calls}, ${goString(entry.outcome)}},`);
+  return `// TestRedispatchOnConflict ejecuta el helper contra los casos RD-* de keel-core (G136): tres despachos en total, y
+// solo ante el conflicto de versión.
+func TestRedispatchOnConflict(t *testing.T) {
+	other := errors.New("otro")
+	cases := []struct {
+		id      string
+		script  []string
+		calls   int
+		outcome string
+	}{
+${rows.join('\n')}
+	}
+	for _, c := range cases {
+		t.Run(c.id, func(t *testing.T) {
+			calls := 0
+			err := messaging.RedispatchOnConflict(func() error {
+				step := c.script[calls]
+				calls++
+				switch step {
+				case "conflict":
+					return domain.Errorf(domain.${sentinel}, "conflicto de versión")
+				case "other":
+					return other
+				}
+				return nil
+			})
+			outcome := "applied"
+			if messaging.IsVersionConflict(err) {
+				outcome = "conflict"
+			} else if err != nil {
+				outcome = "other"
+			}
+			if calls != c.calls || outcome != c.outcome {
+				t.Errorf("despachos = %d y desenlace %q; se esperaban %d y %q", calls, outcome, c.calls, c.outcome)
+			}
+		})
+	}
+}`;
+}
+
 export function generate(model) {
   if (!usesGoMessaging(model)) return [];
   const { messaging } = layout(model);
@@ -106,6 +187,11 @@ export function generate(model) {
   if (usesBestEffort(model)) files.push(file('publishers', ['context', 'log/slog'], publishersBody(model)));
   if (usesGoOutbox(model)) files.push(file('outbox', ['context', 'fmt', 'log/slog', 'math', 'slices', 'strings', 'sync', 'sync/atomic', 'time', 'unicode/utf8', 'github.com/google/uuid', 'internal/platform/telemetry', 'internal/platform/wire'], outboxBody(model)));
   if (usesGoProcessedEvents(model)) files.push(file('guard', ['context', 'log/slog'], guardBody()));
+  // G136: el helper que vuelve a despachar ante el conflicto de versión, con su prueba emitida (casos RD-* de keel-core).
+  if (usesConflictRedispatch(model)) {
+    files.push(file('redispatch', ['errors', 'internal/domain'], redispatchBody(model)));
+    files.push(file('redispatch', ['errors', 'testing', 'internal/domain', 'internal/infrastructure/messaging'], redispatchTestBody(model), { test: true }));
+  }
   for (const sub of model.subscriptions ?? []) {
     files.push(file(goFileName(sub.messageRecord), messageImports(sub), messageBody(model, sub, plan)));
     if (sub.envelopeRecord) files.push(file(goFileName(sub.envelopeRecord), ['encoding/json/jsontext', 'encoding/json/v2', 'internal/platform/wire'], wrappedEnvelopeBody(sub)));
@@ -1140,7 +1226,7 @@ function contractDoc(model, sub) {
         : 'Orden: IdempotencyGuard.TryRecord antes de despachar —la operación no declara ninguna guarda de dominio que frene la repetición, así que la ventana se cierra reclamando antes—. Un fallo del handler deja el mensaje marcado y perdido; si eso no es tolerable, lo que falta es la guarda de dominio en el diseño.'
     );
     // G73: bajo tryRecord, el conflicto de versión pierde el mensaje marcado: se vuelve a despachar (keel-core/gen/race-notes.js).
-    if (!sub.triggerHasDomainGuard && triggerWritesVersionedRoot(model, sub, triggerRootOf)) lines.push(claimedConflictLine({ conflict: 'domain.ErrConcurrentModification, o el error de concurrencia que declare el diseño' }));
+    if (!sub.triggerHasDomainGuard && triggerWritesVersionedRoot(model, sub, triggerRootOf)) lines.push(claimedConflictLine({ conflict: 'domain.ErrConcurrentModification, o el error de concurrencia que declare el diseño', helper: REDISPATCH_CALL }));
     // Con storedIn (DSL 2.24) la clave del mensaje no es el campo de la clave natural: se dice cuál
     // es, o el agente busca por uno que la entidad no tiene. La frase es neutral y común a los cuatro.
     const storedIn = storedInNote(sub.triggerNaturalKeyGuard);
@@ -1169,7 +1255,7 @@ function contractDoc(model, sub) {
   }
   if ((sub.triggerRaces ?? []).length > 0) {
     // G70: la transición inválida es la carrera; el conflicto de versión no (keel-core/gen/race-notes.js).
-    lines.push(...raceNoteLines({ races: sub.triggerRaces, invalid: 'domain.ErrInvalidStateTransition', conflict: 'domain.ErrConcurrentModification, o el error de concurrencia que declare el diseño' }));
+    lines.push(...raceNoteLines({ races: sub.triggerRaces, invalid: 'domain.ErrInvalidStateTransition', conflict: 'domain.ErrConcurrentModification, o el error de concurrencia que declare el diseño', helper: REDISPATCH_CALL }));
     if (sub.triggerHasDomainGuard) lines.push('La rama de la carrera termina igualmente en IdempotencyGuard.Record: el mensaje quedó atendido, por el otro camino.');
   }
   if (sub.deadLetter) {

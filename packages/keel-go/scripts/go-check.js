@@ -36,6 +36,7 @@ import { DOMAIN_SABOTAGES, applySabotage as applyDomainSabotage } from '../test/
 import { APPLICATION_SABOTAGES, applySabotage as applyApplicationSabotage } from '../test/helpers/application-sabotages.js';
 import { API_SABOTAGES, applySabotage as applyApiSabotage } from '../test/helpers/api-sabotages.js';
 import { CLIENTS_SABOTAGES, CLIENTS_SUBJECT, applySabotage as applyClientsSabotage } from '../test/helpers/clients-sabotages.js';
+import { REDISPATCH_FILE, REDISPATCH_GO_SABOTAGES, REDISPATCH_SUBJECT, applyRedispatchSabotage } from '../test/helpers/redispatch-sabotages.js';
 import { NEEDS_SABOTAGES, NEEDS_SUBJECT, applyNeedsSabotage } from '../test/helpers/needs-sabotages.js';
 import { SCOPE_SABOTAGES, SCOPE_SUBJECT, applyScopeSabotage } from '../test/helpers/scope-sabotages.js';
 import { STORAGE_SABOTAGES, STORAGE_SUBJECT, applySabotage as applyStorageSabotage } from '../test/helpers/storage-sabotages.js';
@@ -483,6 +484,29 @@ for (const sabotage of API_SABOTAGES) {
       const expected = [sabotage.fails, ...(sabotage.alsoFails ?? [])].sort().join(' ');
       const exact = [...new Set(failed)].sort().join(' ') === expected;
       step(`clientes falsados: ${sabotage.id} (${sabotage.what}) → ${expected} en rojo, y solo eso`, !sabotaged.ok && exact, failed.join(' ').slice(0, 200) || sabotaged.output.slice(0, 300));
+    }
+  }
+  // G136: el helper que vuelve a despachar ante el conflicto de versión, sobre el mismo proyecto (stock-reservation tiene
+  // suscripciones y persistencia): su prueba emitida en verde y cada sabotaje en rojo en exactamente sus casos RD-*.
+  if (tidied.ok && REDISPATCH_SUBJECT === CLIENTS_SUBJECT) {
+    const redispatchTests = ['test', '-count=1', '-run', 'TestRedispatchOnConflict', './internal/infrastructure/messaging/'];
+    const green = go(clientsDir, redispatchTests);
+    if (step('reintento del conflicto de versión: la prueba emitida en verde', green.ok, green.ok ? '' : green.output.slice(0, 600))) {
+      for (const sabotage of REDISPATCH_GO_SABOTAGES) {
+        const file = path.join(clientsDir, REDISPATCH_FILE);
+        const original = fs.readFileSync(file, 'utf8');
+        const mutated = applyRedispatchSabotage(sabotage, original);
+        if (!mutated) {
+          step(`reintento falsado: ${sabotage.id}`, false, `el sabotaje ya no se aplica a ${REDISPATCH_FILE}`);
+          continue;
+        }
+        fs.writeFileSync(file, mutated);
+        const sabotaged = go(clientsDir, redispatchTests);
+        fs.writeFileSync(file, original);
+        const failed = [...new Set([...sabotaged.output.matchAll(/--- FAIL: (TestRedispatchOnConflict\/\S+)/g)].map((match) => match[1]))].sort();
+        const exact = failed.join(' ') === [...sabotage.fails].sort().join(' ');
+        step(`reintento falsado: ${sabotage.id} (${sabotage.breaks}) → ${sabotage.falls.join(' ')} en rojo, y solo eso`, !sabotaged.ok && exact, failed.join(' ') || sabotaged.output.slice(0, 300));
+      }
     }
   }
 }
