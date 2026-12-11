@@ -492,7 +492,9 @@ export function factoryDutiesClause(entity) {
     : 'que aplique los invariantes, derive los campos generated/computed que build no rellena y fije el estado inicial del lifecycle';
   const filled = buildFilledFields(entity);
   return filled.length > 0
-    ? `${base}. ${filled.join(', ')} no los decide el agente: al construir llevan el valor inicial que indica build (el id, salvo que la nota del handler pida decidirlo antes, como en un alta con clave de idempotencia: entonces la factory lo recibe), y la auditoría la vuelve a estampar el adaptador al guardar; un método que edita no los toca`
+    ? filled.length === 1
+      ? `${base}. ${filled[0]} no lo decide el agente: al construir lleva el valor inicial que indica build (salvo que la nota del handler pida decidirlo antes, como en un alta con clave de idempotencia: entonces la factory lo recibe); un método que edita no lo toca`
+      : `${base}. ${filled.join(', ')} no los decide el agente: al construir llevan el valor inicial que indica build (el id, salvo que la nota del handler pida decidirlo antes, como en un alta con clave de idempotencia: entonces la factory lo recibe), y la auditoría la vuelve a estampar el adaptador al guardar; un método que edita no los toca`
     : base;
 }
 

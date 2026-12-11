@@ -322,3 +322,11 @@ test('G129: la cláusula de la factory nombra los generated que pone build', asy
   assert.match(factoryDutiesClause(entity), /id, createdAt, updatedAt no los decide el agente: .*; un método que edita no los toca$/);
   assert.equal(factoryDutiesClause({ guardsInvariants: true }).includes("no los decide el agente"), false, 'sin campos, la cláusula de siempre');
 });
+
+test('G129: con un solo campo que pone build, la nota concuerda en singular', async () => {
+  const { factoryDutiesClause } = await import('../src/lib/gen/entity-checks.js');
+  const id = { name: 'id', isId: true, generated: true };
+  const clause = factoryDutiesClause({ guardsInvariants: false, auditTimestamps: 'none', idField: id, fields: [id] });
+  assert.match(clause, /\. id no lo decide el agente: al construir lleva el valor inicial/);
+  assert.doesNotMatch(clause, /no los decide/);
+});
