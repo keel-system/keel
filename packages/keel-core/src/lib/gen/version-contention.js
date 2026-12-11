@@ -22,11 +22,12 @@
 // root de la infra de prueba, no el de la aplicación.
 
 import { LOCK_VERSION } from './relational.js';
+import { repositoryOf } from './features.js';
 
 export const CONTENTION_ENGINES = Object.freeze(['postgresql', 'mysql']);
 
 /** Lo que dice el helper cuando nadie esperó la fila: la misma frase en los cuatro arneses. */
-export const CONTENTION_NO_WAITER = 'keel-contention: nadie quedó esperando la fila en el plazo; el mensaje no llegó a escribirla (¿otra entidad, otro id, o el listener no escribe con bloqueo optimista?)';
+export const CONTENTION_NO_WAITER = 'keel-contention: nadie quedó esperando la fila en el plazo (¿otra entidad u otro id?)';
 
 const MYSQL_PROCEDURE = 'keel_await_lock_waiter';
 
@@ -65,7 +66,7 @@ export function contentionScript(engine, { table, idColumn, set = [] }) {
       'BEGIN',
       '  DECLARE deadline DATETIME(6) DEFAULT SYSDATE(6) + INTERVAL ROUND(wait_seconds * 1000000) MICROSECOND;',
       '  WHILE NOT EXISTS (SELECT 1 FROM performance_schema.data_lock_waits WHERE BLOCKING_THREAD_ID = PS_CURRENT_THREAD_ID()) DO',
-      `    IF SYSDATE(6) > deadline THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '${CONTENTION_NO_WAITER.slice(0, 120)}'; END IF;`,
+      `    IF SYSDATE(6) > deadline THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '${CONTENTION_NO_WAITER}'; END IF;`,
       '    DO SLEEP(0.05);',
       '  END WHILE;',
       'END//',
@@ -112,4 +113,98 @@ export function sabotageContention(id, script) {
   }
   if (id === 'contention-no-lock') return script.replace(/SELECT 1 FROM \S+ WHERE \S+ = :entityId FOR UPDATE;\n/, '');
   return script;
+}
+
+// ── Lo que el ARNÉS de los cuatro generadores emite sobre esto (fase 3) ─────────────────────────────────────────────
+
+
+/** Cuánto espera el guion a que el mensaje deje al listener bloqueado, y cuánto el arnés a ver la fila bloqueada. */
+export const CONTENTION_WAIT_SECONDS = 15;
+export const CONTENTION_HELD_TIMEOUT_MS = 10_000;
+
+/** Dónde deja el arnés los dos guiones dentro del contenedor desde el que habla con la base. */
+export const CONTENTION_SCRIPT_FILE = '/tmp/keel-contention.sql';
+export const CONTENTION_HELD_FILE = '/tmp/keel-contention-held.sql';
+
+/**
+ * Las raíces sobre las que el arnés puede forzar el choque: las relacionales con bloqueo optimista que escribe la
+ * operación de alguna suscripción (`triggerWritesVersionedRoot` de race-notes.js, con la misma regla de raíz). Con su
+ * tabla y la columna de su id. Vacío en un diseño documental: el guion no existe.
+ */
+export function contentionTargets(model) {
+  if (model.persistenceKind === 'document') return [];
+  const operations = (model.services ?? []).flatMap((service) => service.operations ?? []);
+  const roots = new Map();
+  for (const sub of model.subscriptions ?? []) {
+    const operation = operations.find((candidate) => candidate.name === sub.trigger);
+    const root = operation ? repositoryOf(model, operation) : null;
+    if (!root?.persisted || !root.usesOptimisticLocking || roots.has(root.name)) continue;
+    roots.set(root.name, Object.freeze({ entity: root.name, table: root.tableName, idColumn: root.idField?.columns?.name ?? 'id' }));
+  }
+  return [...roots.values()];
+}
+
+/**
+ * La CLI con la que el arnés ejecuta los guiones: la del catálogo sin su último argumento (el `-c`/`-e` de la sentencia
+ * suelta), porque el guion llega por stdin desde un archivo. En MySQL entra como root: leer performance_schema y crear el
+ * procedimiento no se le conceden al usuario del servicio. Sin espacios dentro de ninguna parte: viaja por `sh -c`.
+ */
+export function contentionCliArgv(engine, entry, dbName) {
+  const user = engine === 'mysql' ? 'root' : entry.user ? entry.user(dbName) : '';
+  const argv = entry.cliQueryArgv({ user, pass: entry.password ?? '', db: dbName });
+  const last = argv[argv.length - 1];
+  if (last !== '-c' && last !== '-e') throw new Error(`contentionCliArgv: la CLI de ${engine} no acaba en -c/-e (${argv.join(' ')})`);
+  return argv.slice(0, -1);
+}
+
+/** La orden de shell que ejecuta un guion ya copiado al contenedor. */
+export function contentionShell(engine, entry, dbName, file) {
+  return `${contentionCliArgv(engine, entry, dbName).join(' ')} < ${file}`;
+}
+
+/** La frase del helper cuando la fila no llega a verse bloqueada (el guion no tomó el bloqueo). */
+export const CONTENTION_NOT_HELD = 'keel-contention: la fila no llegó a verse bloqueada; ¿existe la fila con ese id?';
+
+/**
+ * Lo que mide la red de cada arnés sobre el helper emitido, `contendVersion(entidad, id, entrega)`, con un escritor de
+ * prueba en el papel del listener (lee la versión y escribe con `WHERE lock_version = v`).
+ */
+export const CONTENTION_HARNESS_CASES = Object.freeze([
+  { id: 'CT-1', asserts: 'con un escritor en la entrega, el escritor se queda sin fila y la versión sube una sola vez' },
+  { id: 'CT-2', asserts: 'con una entrega que no escribe, el helper falla con CONTENTION_NO_WAITER' }
+]);
+
+export const CONTENTION_HARNESS_SABOTAGES = Object.freeze({
+  // Un plazo de espera de cero: el guion se rinde antes de que la entrega llegue a esperar la fila. (Entregar antes de
+  // ver la fila bloqueada no sirve de sabotaje: el orden entre el bloqueo y la escritura queda al azar.)
+  'contention-wait-zero': { breaks: ['CT-1'] },
+  // No mirar cómo acabó el guion: sin esperante, el helper vuelve como si hubiera chocado.
+  'contention-ignore-exit': { breaks: ['CT-2'] }
+});
+
+/**
+ * El escritor de PRUEBA de las redes del arnés, en el papel del listener: lee la versión sin bloquear y escribe con
+ * `WHERE lock_version = v`; su última línea es cuántas filas escribió (0 = chocó). Lo ejecutan las cuatro redes y
+ * timer-sql-check lo calca; no lo emite ningún generador. Marcador `:entityId`.
+ */
+export function contentionWriterScript(engine, { table, idColumn }) {
+  const version = LOCK_VERSION.column;
+  if (engine === 'postgresql') {
+    return [
+      'BEGIN;',
+      `CREATE TEMP TABLE keel_seen AS SELECT ${version} AS v FROM ${table} WHERE ${idColumn} = :entityId;`,
+      `WITH written AS (UPDATE ${table} SET ${version} = keel_seen.v + 1 FROM keel_seen WHERE ${table}.${idColumn} = :entityId AND ${table}.${version} = keel_seen.v RETURNING 1) SELECT count(*) FROM written;`,
+      'COMMIT;'
+    ].join('\n');
+  }
+  if (engine === 'mysql') {
+    return [
+      'START TRANSACTION;',
+      `SELECT ${version} INTO @keel_seen FROM ${table} WHERE ${idColumn} = :entityId;`,
+      `UPDATE ${table} SET ${version} = @keel_seen + 1 WHERE ${idColumn} = :entityId AND ${version} = @keel_seen;`,
+      'SELECT ROW_COUNT();',
+      'COMMIT;'
+    ].join('\n');
+  }
+  return null;
 }

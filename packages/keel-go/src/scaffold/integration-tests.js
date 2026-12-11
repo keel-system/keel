@@ -37,6 +37,7 @@ import { CACHE_HARNESS_FILE, cacheHarnessBody } from './cache.js';
 import { STORAGE_HARNESS_FILE, storageHarnessBody, usesStorageControl } from './storage.js';
 import { INFRA_LEVERS_FILE, infraLeverBody, infraLeverImports, restoreInfrastructureCall } from './infra-levers.js';
 import { alignRows, goString } from '../lib/go-source.js';
+import { CONTENTION_FILE, CONTENTION_IMPORTS, contentionHarnessBody } from './version-contention.js';
 import { missingClockCountSql, rescueProbes, stallSql } from '@keel-system/keel-core/gen';
 import { GO_INFRA } from './infra.js';
 import { layout, packageFile } from './render.js';
@@ -73,6 +74,7 @@ export function generate(model) {
     { path: `${dir}/json_shape_test.go`, content: jsonShapeTestGo(model) },
     { path: `${dir}/harness_smoke_test.go`, content: harnessSmokeTestGo(model) },
     ...(credentials ? [{ path: `${dir}/${CREDENTIALS_FILE}`, content: integrationFile(model, { imports: CREDENTIALS_IMPORTS, body: credentials }) }] : []),
+    ...(contentionHarnessBody(model) ? [{ path: `${dir}/${CONTENTION_FILE}`, content: integrationFile(model, { imports: CONTENTION_IMPORTS, body: contentionHarnessBody(model) }) }] : []),
     ...(messaging ? [{ path: `${dir}/${MESSAGING_HARNESS_FILE}`, content: integrationFile(model, { imports: messagingHarnessImports(model), body: messaging }) }] : []),
     ...(stub ? [{ path: `${dir}/${HTTP_STUB_HARNESS_FILE}`, content: integrationFile(model, { imports: HTTP_STUB_HARNESS_IMPORTS, body: stub }) }] : []),
     ...(payments ? [{ path: `${dir}/${PAYMENT_HARNESS_FILE}`, content: integrationFile(model, { imports: PAYMENT_HARNESS_IMPORTS, body: payments }) }] : []),

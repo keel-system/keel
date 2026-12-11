@@ -36,7 +36,8 @@
     "lifecycle-check": "node scripts/lifecycle-check.js cards-logical && node scripts/lifecycle-check.js cards-logical --database=mysql && node scripts/lifecycle-check.js cards-logical-mongo && node scripts/lifecycle-check.js codes-anonymize && node scripts/lifecycle-check.js codes-anonymize-mongo && node scripts/lifecycle-check.js codes-delete && node scripts/lifecycle-check.js vault-logical-scoped",
     "security-check": "node scripts/security-check.js",
     "schema-step-check": "node scripts/schema-step-check.js && node scripts/schema-step-check.js --database=mysql",
-    "timer-check": "node scripts/timer-check.js && node scripts/timer-check.js verification-codes --database=mysql && node scripts/timer-check.js verification-codes-mongo"
+    "timer-check": "node scripts/timer-check.js && node scripts/timer-check.js verification-codes --database=mysql && node scripts/timer-check.js verification-codes-mongo",
+    "contention-check": "node scripts/contention-check.js"
   },
   "files": [
     "src",

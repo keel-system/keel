@@ -21,7 +21,8 @@
     "mail-check": "node scripts/mail-check.js",
     "cache-check": "node scripts/cache-check.js",
     "deploy-check": "node scripts/deploy-check.js job-dispatch",
-    "telemetry-check": "node scripts/telemetry-check.js"
+    "telemetry-check": "node scripts/telemetry-check.js",
+    "contention-check": "node scripts/contention-check.js"
   },
   "files": [
     "src",

@@ -36,6 +36,7 @@ import { documentFlowMembers, documentSmokeCase } from './document-harness.js';
 import { relationalDeletionAgingMembers } from './data-lifecycle.js';
 import { relationalIdempotencyExpiryMembers } from './idempotency-expiry.js';
 import { csFile, csString, solution } from './render.js';
+import { contentionFlowMembers, contentionHarnessSection } from './version-contention.js';
 import { messagingHarnessCs, messagingSmokeCase, usesMessagingHarness } from './messaging-harness.js';
 import { usesKafka } from './messaging.js';
 import { closingCredentialExpression, credentialsCs, flowTestCredentialMembers, smokeCredentialsCase } from './identity-harness.js';
@@ -155,6 +156,8 @@ function flowTestCs(model) {
     // El cronómetro (inc. 8 del plan 2.26): FireTimer, y los helpers que adelantan el barrido tras fabricar su precondición.
     // La clave de idempotencia caducada (G74): ExpireIdempotencyKey, con la sentencia de keel-core.
     helpers.push(...rescue, ...aging, ...deadlines, ...deletions, ...relationalIdempotencyExpiryMembers(model), ...fireTimerMembers(model, fireTimerScript));
+    // La contención de versión (G136 de extremo a extremo): ContendVersion, con el guion de keel-core.
+    helpers.push(...contentionFlowMembers(model));
     // El id como literal del motor: lo comparten el rescate, la reconciliación, los plazos y el borrado.
     if (rescue.length > 0 || aging.length > 0 || deadlines.length > 0 || deletions.length > 0) helpers.push(idLiteralMember(model));
   }
@@ -896,6 +899,8 @@ function harnessCs(model) {
     /// <summary>La sentencia viaja como UN argumento más, nunca armada para un shell.</summary>
     public static string Db(string sql) => Run(ContainerRuntime(), ["exec", DbContainer, .. DbQueryArguments, sql], "¿Está la base arriba (bash infra/up.sh)?");`);
   }
+  const contended = probe ? contentionHarnessSection(model) : null;
+  if (contended) sections.push(contended);
   const statements = statementCountHarnessSection(model);
   if (statements) sections.push(statements);
   const mongo = documentProbe(model);
@@ -987,6 +992,9 @@ internal static class Harness
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = input is not null,
+            // En Windows la entrada estándar va por defecto en la página de códigos de la consola: un texto con tildes
+            // llegaba al contenedor con bytes que no son UTF-8 (lo destapó la red de ContendVersion, 2026-12-11).
+            StandardInputEncoding = input is not null ? new UTF8Encoding(false) : null,
             UseShellExecute = false
         };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);

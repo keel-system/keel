@@ -31,6 +31,7 @@ import {
 import { needsMessagingProvisioning } from './messaging-provisioning.js';
 import { modelDeadlines } from '@keel-system/keel-core/gen/deadlines';
 import { AGE_DELETION_ENGINES, AGE_DELETION_MISS, ageDeletionStatement, deletionAgingTargets } from '@keel-system/keel-core/gen/data-lifecycle';
+import { CONTENTION_ENGINES, CONTENTION_HELD_FILE, CONTENTION_HELD_TIMEOUT_MS, CONTENTION_NOT_HELD, CONTENTION_SCRIPT_FILE, CONTENTION_WAIT_SECONDS, contentionScript, contentionShell, contentionTargets, heldProbe } from '@keel-system/keel-core/gen/version-contention';
 import {
   EXPIRABLE_IDEMPOTENCY_KEY,
   EXPIRE_IDEMPOTENCY_KEY_ENGINES,
@@ -2116,7 +2117,7 @@ ${hasIdempotency(model) ? `
     }
 
     // ── Estado e infraestructura ─────────────────────────────────────────────
-${resetSection(model)}${inMemoryResetSection(model)}${bashExecutableSection(model)}${httpStubSection(model)}${paymentHarnessSection(model)}${mailSection(model, { firesTimer: firesTimer(model) })}${usesMailRelayControl(model) ? mailRelayControlSection(model, mailContainer(model.service.name)) : ''}${devtoolsSection(model)}${brokerControlSection(model)}${storageControlSection(model)}${databaseControlSection(model)}${replicaSection(model)}${kafkaGroupsSection(model)}${dbSection(model)}${timerFireSection(model)}${deadlineAgingSection(model)}${deletionAgingSection(model)}${idempotencyExpirySection(model)}${containerExecSection(model)}${securitySection(model)}}`;
+${resetSection(model)}${inMemoryResetSection(model)}${bashExecutableSection(model)}${httpStubSection(model)}${paymentHarnessSection(model)}${mailSection(model, { firesTimer: firesTimer(model) })}${usesMailRelayControl(model) ? mailRelayControlSection(model, mailContainer(model.service.name)) : ''}${devtoolsSection(model)}${brokerControlSection(model)}${storageControlSection(model)}${databaseControlSection(model)}${replicaSection(model)}${kafkaGroupsSection(model)}${dbSection(model)}${timerFireSection(model)}${deadlineAgingSection(model)}${deletionAgingSection(model)}${contentionSection(model)}${idempotencyExpirySection(model)}${containerExecSection(model)}${securitySection(model)}}`;
 }
 
 // Proveedor de prueba de las integraciones salientes. Es infraestructura, no un
@@ -5370,6 +5371,117 @@ ${arms}
         String[] lines = aged.strip().split("\\n");
         if (!"1".equals(lines[lines.length - 1].strip())) {
             throw new IllegalStateException("ageDeletion: " + entity + " " + id + " ${AGE_DELETION_MISS}.");
+        }
+    }
+`;
+}
+
+/**
+ * `contendVersion(entidad, id, entrega)` (G136 de extremo a extremo): fuerza que la escritura de la entrega choque por
+ * versión. El guion de keel-core (gen/version-contention.js) bloquea la fila en una sesión aparte, el arnés espera a
+ * verla bloqueada, ejecuta la entrega, y el guion sube la versión cuando alguien queda esperando la fila: el listener
+ * que leyó antes se queda sin fila. Si nadie la espera en el plazo, el helper falla: el escenario no sale verde sin
+ * haber chocado. Solo relacional (PostgreSQL y MySQL) y solo las raíces versionadas que escribe una suscripción.
+ */
+export function contentionSection(model) {
+  const entry = dbEntry(model);
+  const engine = model.stack?.database;
+  const targets = contentionTargets(model);
+  if (!entry?.cliQueryArgv || !entry.uuidLiteral || !CONTENTION_ENGINES.includes(engine) || targets.length === 0) return '';
+  const dbName = model.service.name.replaceAll('-', '_');
+  const literal = (text) => javaString(text).replaceAll('\n', '\\n');
+  const arms = targets
+    .map((target) => `            case ${javaString(target.entity)} -> new String[] { ${literal(contentionScript(engine, target))}, ${literal(heldProbe(engine, target))} };`)
+    .join('\n');
+  const known = targets.map((target) => target.entity).join(', ');
+  const session = javaString(contentionShell(engine, entry, dbName, CONTENTION_SCRIPT_FILE));
+  const held = javaString(contentionShell(engine, entry, dbName, CONTENTION_HELD_FILE));
+  const waitHeld = `        long until = System.currentTimeMillis() + ${CONTENTION_HELD_TIMEOUT_MS}L;
+        while (!contentionHeld()) {
+            if (!session.isAlive() || System.currentTimeMillis() > until) {
+                session.destroyForcibly();
+                throw new IllegalStateException("contendVersion: " + entity + " " + id + ": ${CONTENTION_NOT_HELD}" + System.lineSeparator() + contentionOutput(session));
+            }
+            pauseContention(50);
+        }
+`;
+  const deliver = '        delivery.run();\n';
+  const exitCheck = `        if (session.exitValue() != 0) {
+            throw new IllegalStateException("contendVersion: " + entity + " " + id + ": " + output.strip());
+        }
+`;
+  return `
+    /**
+     * Fuerza que la escritura que hace {@code delivery} sobre la fila {@code id} de {@code entity} CHOQUE por versión con
+     * otra escritura: una sesión aparte bloquea la fila, {@code delivery} entrega el mensaje (el listener lee la versión y
+     * se queda esperando en su UPDATE), y cuando alguien espera la fila la sesión sube la versión y confirma. El listener
+     * se queda sin fila: es el conflicto que su redespacho tiene que resolver. Vuelve cuando la sesión confirmó; lo que
+     * haga después el listener se afirma con las esperas de siempre.
+     *
+     * <p>Falla si nadie llega a esperar la fila en ${CONTENTION_WAIT_SECONDS} s: el mensaje no escribió esa fila (otra
+     * entidad, otro id) y el escenario habría salido verde sin chocar.
+     *
+     * <pre>{@code
+     * contendVersion("${targets[0].entity}", id, () -> deliver…(…));
+     * }</pre>
+     *
+     * <p>Entidades con este helper en este diseño: ${known}.
+     */
+    protected static void contendVersion(String entity, String id, Runnable delivery) {
+        String[] scripts = switch (entity) {
+${arms}
+            default -> throw new IllegalArgumentException("No hay contención de versión para la entidad '" + entity + "'. Las que la tienen: ${known}");
+        };
+        String literal = uuidLiteral(id);
+        copyIntoContainer(DB_CONTAINER, scripts[0].replace(":entityId", literal).replace(":waitSeconds", "${CONTENTION_WAIT_SECONDS}"), ".sql", "${CONTENTION_SCRIPT_FILE}");
+        copyIntoContainer(DB_CONTAINER, scripts[1].replace(":entityId", literal), ".sql", "${CONTENTION_HELD_FILE}");
+        Process session;
+        try {
+            session = new ProcessBuilder(containerRuntime(), "exec", DB_CONTAINER, "sh", "-c", ${session}).redirectErrorStream(true).start();
+        } catch (IOException e) {
+            throw new IllegalStateException("contendVersion: no se pudo abrir la sesión de la base", e);
+        }
+        try {
+${waitHeld}${deliver}            if (!session.waitFor(${CONTENTION_WAIT_SECONDS + 15}, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new IllegalStateException("contendVersion: " + entity + " " + id + ": la sesión no terminó");
+            }
+            String output = contentionOutput(session);
+${exitCheck}        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("contendVersion: interrumpido", e);
+        } finally {
+            session.destroyForcibly();
+        }
+    }
+
+    /** ¿Tiene alguien la fila bloqueada? La sonda la pide con NOWAIT: si falla, está bloqueada. */
+    private static boolean contentionHeld() {
+        try {
+            Process probe = new ProcessBuilder(containerRuntime(), "exec", DB_CONTAINER, "sh", "-c", ${held}).redirectErrorStream(true).start();
+            probe.getInputStream().readAllBytes();
+            return probe.waitFor() != 0;
+        } catch (IOException e) {
+            throw new IllegalStateException("contendVersion: no se pudo sondear el bloqueo", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("contendVersion: interrumpido", e);
+        }
+    }
+
+    private static String contentionOutput(Process session) {
+        try {
+            return new String(session.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    private static void pauseContention(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("contendVersion: interrumpido", e);
         }
     }
 `;
