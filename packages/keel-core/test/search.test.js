@@ -185,7 +185,7 @@ test('las columnas de texto que se ordenan llevan la collation binaria del motor
   const model = modelOf('catalog-search');
   // name y sku son texto (sku por su value type SKU); price.amount es un número.
   assert.deepEqual(orderedTextColumns(model, 'Product').map((entry) => entry.property), ['sku', 'name']);
-  assert.deepEqual(['postgresql', 'mysql', 'mariadb', 'mongodb'].map(binaryCollationFor), ['"C"', 'utf8mb4_bin', 'utf8mb4_bin', null]);
+  assert.deepEqual(['postgresql', 'mysql', 'mariadb', 'mongodb'].map(binaryCollationFor), ['"C"', 'utf8mb4_0900_bin', 'utf8mb4_bin', null]);
 });
 
 test('una base desplegada sin la collation del orden es trabajo de esquema pendiente, y una con ella no', () => {
@@ -222,4 +222,22 @@ test('G119: binaryTextColumns suma a lo ordenable las columnas de un filtro exac
   assert.equal(reasons.notesNormalized, 'filter');
   // Un número (price.amount) no lleva collation.
   assert.ok(!columns.some((column) => column.path === 'price.amount'));
+});
+
+// G124 (sonda lot-registry, 2026-12-10): la collation binaria de MySQL pasó de utf8mb4_bin (PAD SPACE) a utf8mb4_0900_bin.
+// Una base desplegada con la vieja, en una columna ÚNICA o en una ordenable, es trabajo de esquema pendiente.
+test('una base desplegada con otra collation, también en una columna única, es trabajo de esquema pendiente (G124)', () => {
+  const model = modelOf('catalog-search', { ...STACK_DEFAULTS, database: 'mysql' });
+  const collation = binaryCollationFor('mysql');
+  assert.equal(collation, 'utf8mb4_0900_bin');
+  const old = ['CREATE TABLE products (', '    id binary(16) NOT NULL,', '    sku varchar(8) COLLATE utf8mb4_bin NOT NULL,', '    name varchar(120) COLLATE utf8mb4_bin NOT NULL,', '    notes text COLLATE utf8mb4_bin', ');'].join('\n');
+  const work = orderCollationWork(model, old, collation);
+  assert.equal(work.length, 3, work.join('\n'));
+  for (const line of work) assert.match(line, /lleva ahora la collation `utf8mb4_0900_bin`.*G124/);
+  // sku es única además de ordenable: un aviso, no dos.
+  assert.equal(work.filter((line) => line.includes('`products.sku`')).length, 1);
+  assert.deepEqual(orderCollationWork(model, old.replaceAll('utf8mb4_bin', 'utf8mb4_0900_bin'), collation), []);
+  // Una columna única exacta que no se ordena ni se filtra también la necesita: la pide su modelo (columns.collation).
+  const unique = model.entities.flatMap((entity) => entity.fields).filter((field) => field.uniqueCollation);
+  assert.ok(unique.length > 0 && unique.every((field) => field.uniqueCollation === 'utf8mb4_0900_bin'));
 });

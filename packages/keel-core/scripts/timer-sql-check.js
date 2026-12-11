@@ -17,13 +17,13 @@
 // Y las de los LOTES ASÍNCRONOS (DSL 2.30, fase B, gen/batch-store.js): el alta con su clave y su ventana (D13), la valla
 // del cursor (D9), la página de resultados, el final de una sola vez y la purga de lo terminado (D10).
 //
-// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease]
+// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=collation-pad|no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease]
 //   (podman o docker; ~1 min). Con sabotaje, verde = el sabotaje cae en exactamente sus casos.
 
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
 import crypto from 'node:crypto';
-import { DATABASES } from '../src/lib/gen/infra-catalog.js';
+import { DATABASES, TEXT_EQUALITY_CASES, binaryCollationFor, caseSensitiveCollationFor } from '../src/lib/gen/infra-catalog.js';
 import { timerStatements, expandList, NIL_ENTITY_ID, TIMER_ENGINES } from '../src/lib/gen/timer-store.js';
 import { GENERATOR_TABLES, schemaStepSql } from '../src/lib/gen/schema-steps.js';
 import { ageDeletionStatement } from '../src/lib/gen/data-lifecycle.js';
@@ -34,6 +34,9 @@ import { batchStatements, batchSyncStatements } from '../src/lib/gen/batch-store
 const only = process.argv.find((arg) => arg.startsWith('--database='))?.slice('--database='.length);
 const sabotage = process.argv.find((arg) => arg.startsWith('--sabotage='))?.slice('--sabotage='.length) ?? null;
 const SABOTAGES = {
+  // La collation que rellena con espacios (G124): 'lote-a ' choca con 'lote-a', el filtro exacto los iguala y el orden
+  // los empata. Solo en MySQL: PostgreSQL no lleva collation en la columna única.
+  'collation-pad': { breaks: ['texto-espacio', 'texto-igualdad', 'texto-orden'], onlyIn: 'mysql', apply: (s) => s, collation: (c) => (c === 'utf8mb4_0900_bin' ? 'utf8mb4_bin' : c) },
   // El reclamo sin SKIP LOCKED: la segunda sesión espera al lock y, al soltarlo, ve la fila ya arrendada (la salta por el
   // arriendo) — pero mientras tanto se bloquea. Lo ve el caso que mide que no espera.
   'no-skip-locked': { breaks: ['skip-locked'], apply: (s) => ({ ...s, claimLock: s.claimLock.replace(' SKIP LOCKED', '') }) },
@@ -217,6 +220,43 @@ async function check(engine) {
   };
 
   try {
+    // La igualdad de un texto (G124): la columna única con la collation del catálogo para ESTE motor, y el orden con la
+    // binaria. Los casos son datos de keel-core (TEXT_EQUALITY_CASES).
+    {
+      const pick = sabotage && SABOTAGES[sabotage].collation ? SABOTAGES[sabotage].collation : (c) => c;
+      const unique = pick(caseSensitiveCollationFor(engine));
+      const order = pick(binaryCollationFor(engine));
+      const collate = (c) => (c ? ` COLLATE ${c}` : '');
+      sql(engine, name, `CREATE TABLE text_equality (n INT PRIMARY KEY, code VARCHAR(40)${collate(unique)} NOT NULL, CONSTRAINT uk_text_equality UNIQUE (code));`);
+      const accepted = [];
+      TEXT_EQUALITY_CASES.rows.forEach((text, n) => {
+        try {
+          sql(engine, name, `INSERT INTO text_equality (n, code) VALUES (${n}, '${text}');`);
+          accepted.push(text);
+        } catch {
+          // la unicidad la rechazó: se ve en el caso que la afirma
+        }
+      });
+      const has = (text) => accepted.includes(text);
+      step(engine, 'texto-mayusculas', has('LOTE-A'), `aceptados: ${JSON.stringify(accepted)}`);
+      step(engine, 'texto-acento', has('lote-á'));
+      // 'lote-a ' entra primero: si la columna rellena con espacios, el que choca es 'lote-a'.
+      step(engine, 'texto-espacio', has('lote-a ') && has('lote-a'), `aceptados: ${JSON.stringify(accepted)}`);
+      let duplicate = false;
+      try {
+        sql(engine, name, "INSERT INTO text_equality (n, code) VALUES (99, 'LOTE-A');");
+      } catch {
+        duplicate = true;
+      }
+      step(engine, 'texto-duplicado', duplicate);
+      // Qué filas devuelve, con sus espacios: con PAD SPACE, = 'lote-a' encuentra 'lote-a '.
+      const equal = (text) => sql(engine, name, `SELECT concat('[', code, ']') FROM text_equality WHERE code = '${text}' ORDER BY n;`).map(([value]) => value).join(',');
+      const [plain, spaced] = [equal('lote-a'), equal('lote-a ')];
+      step(engine, 'texto-igualdad', plain === '[lote-a]' && spaced === '[lote-a ]', `= 'lote-a' → ${plain || '(nada)'}; = 'lote-a ' → ${spaced || '(nada)'}`);
+      const ordered = sql(engine, name, `SELECT concat('[', code, ']') FROM text_equality ORDER BY code${collate(order)}, n;`).map(([value]) => value.slice(1, -1));
+      step(engine, 'texto-orden', ordered.join('|') === TEXT_EQUALITY_CASES.order.join('|'), ordered.join(' | '));
+      sql(engine, name, 'DROP TABLE text_equality;');
+    }
     sql(engine, name, STEP_SQL(engine));
     sql(engine, name, STEP_SQL(engine));
     const tables = sql(engine, name, `SELECT table_name FROM information_schema.tables WHERE table_name IN (${GENERATOR_TABLES.map((table) => `'${table.table}'`).join(', ')}) AND table_schema = ${engine === 'mysql' ? 'DATABASE()' : 'current_schema()'};`).map(([table]) => table);

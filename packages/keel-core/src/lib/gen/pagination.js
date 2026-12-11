@@ -217,19 +217,30 @@ const COLLATION_REASONS = {
  * Devuelve los textos para `EVOLUTION.md` (§ Esquema pendiente), uno por columna.
  */
 export function orderCollationWork(model, baseline, collation) {
-  if (!baseline || !collation) return [];
+  if (!baseline) return [];
   const lines = baseline.split('\n');
   const work = [];
+  // ¿Nombra la línea ESA collation? Sin comillas y como palabra suelta: `"C"` no es la `c` de otra palabra.
+  const names = (line, wanted) => new RegExp(`(^|[^\\w])${wanted.replace(/"/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w]|$)`).test(line.replace(/["'\`]/g, ''));
   for (const entity of (model.entities ?? []).filter((candidate) => candidate.persisted)) {
     const table = tableOf(model, entity.name);
-    for (const column of binaryTextColumns(model, entity.name)) {
-      const name = snakeCase(column.property);
+    // Las de orden y filtro (D17, G119) llevan la binaria; las únicas exactas, la sensible del modelo (G124: en MySQL la
+    // misma). Una columna en las dos listas pide la misma collation.
+    const wanted = new Map();
+    if (collation) for (const column of binaryTextColumns(model, entity.name)) wanted.set(snakeCase(column.property), { collation, reason: COLLATION_REASONS[column.reason](column.path) });
+    for (const field of entity.fields ?? []) {
+      const name = snakeCase(field.name);
+      if (field.uniqueCollation && !wanted.has(name)) wanted.set(name, { collation: field.uniqueCollation, reason: 'es única y compara byte a byte' });
+    }
+    for (const [name, { collation: expected, reason }] of wanted) {
       // El nombre de la columna seguido de su tipo, no de un `=`: la clase de una migración de TypeORM lleva la propiedad
       // `name = '<Migración>'`, y una columna ordenable que se llame `name` la tomaba por ella.
       const declared = lines.find((line) => new RegExp(`^\\s*[\`"]?${name}[\`"]?\\s+[^=\\s]`, 'i').test(line));
-      if (!declared || /collat/i.test(declared)) continue;
+      if (!declared || names(declared, expected)) continue;
       work.push(
-        `La columna \`${table}.${name}\` ${COLLATION_REASONS[column.reason](column.path)} y lleva la collation binaria \`${collation}\` para comparar y ordenar igual en los tres motores (D17, G119); la base desplegada no la tiene: añade un paso que la altere con la collation y el tipo que declara el mapeo.`
+        /collat/i.test(declared)
+          ? `La columna \`${table}.${name}\` ${reason} y lleva ahora la collation \`${expected}\`, que compara byte a byte y sin rellenar con espacios en los tres motores (G124); la base desplegada tiene otra: añade un paso que la altere con la collation y el tipo que declara el mapeo.`
+          : `La columna \`${table}.${name}\` ${reason} y lleva la collation binaria \`${expected}\` para comparar y ordenar igual en los tres motores (D17, G119); la base desplegada no la tiene: añade un paso que la altere con la collation y el tipo que declara el mapeo.`
       );
     }
   }

@@ -75,7 +75,7 @@ test('la collation binaria del orden en cada columna de texto ordenable (U7)', (
   assert.match(postgres, /^\s+name\s+varchar\(120\) COLLATE "C"\s+NOT NULL,$/m);
   assert.match(postgres, /^\s+sku\s+varchar\(\d+\) COLLATE "C"\s+NOT NULL,$/m);
   const mysql = file(plan('catalog-search', { database: 'mysql' }).files, /migrations\/00001_baseline\.sql$/);
-  assert.match(mysql, /^\s+name\s+varchar\(120\) COLLATE utf8mb4_bin\s+NOT NULL,$/m);
+  assert.match(mysql, /^\s+name\s+varchar\(120\) COLLATE utf8mb4_0900_bin\s+NOT NULL,$/m);
 });
 
 test('la clave de la caché de un listado paginado suma la página, el tamaño y el orden (D18)', () => {

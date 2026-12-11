@@ -518,6 +518,9 @@ function resolveField(ownerName, fieldName, field, domainTypes, inlineEnumName, 
     // Bean Validation en keel-spring). Las lee el contrato formal (gen/openapi.js), el mismo en los dos generadores.
     inputRules: validationRules(field, resolved, { input: true, honourDefault: true }),
     elementInputRules: elementValidationRules(field, resolved),
+    // La collation de una columna ÚNICA exacta en un motor que pliega (G124): la lee orderCollationWork para avisar a una
+    // base desplegada con otra. La proyección la escribe en su lenguaje; esta es la neutral.
+    uniqueCollation: collation,
     ...P.fieldDetails(field, resolved, { fieldName, isList, persisted, collation })
   };
 }

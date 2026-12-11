@@ -194,7 +194,7 @@ es `&validationError{params: true, details: []string{name}}` (D10). La tabla de 
 `contract-parity.test.js` lo compara con keel-spring como en los otros dos.
 
 La collation del orden (U7): `orderCollations` (`persistence.js`) lleva `binaryCollationFor` a la columna de la baseline
-(`COLLATE "C"` en PostgreSQL, `utf8mb4_bin` en MySQL), sin doblar la de la unicidad; `schemaSteps` pasa la baseline que hay en
+(`COLLATE "C"` en PostgreSQL, `utf8mb4_0900_bin` en MySQL), sin doblar la de la unicidad; `schemaSteps` pasa la baseline que hay en
 disco (la que se aplicó: goose no reaplica la reescrita) a `orderCollationWork`. db-check compara la collation de cada columna
 ordenable contra el DISEÑO en los dos motores, en las fixtures y en la base del sujeto, así que `order-collation` cae también en
 PostgreSQL por el esquema. La caché (D18): `sortKey` en `cached_operations.go` (solo si alguna caché la usa) y la página y el

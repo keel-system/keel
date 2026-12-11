@@ -2069,7 +2069,7 @@ test('en un motor que pliega mayúsculas, la columna ÚNICA sale con collation s
   // (`varchar(8)`), así que esa clase negada corta antes de llegar a la collation.
   const sku = mysql.split('\n').find((line) => line.includes('name = "sku"'));
   assert.ok(sku, 'no se emite la columna sku');
-  assert.match(sku, /collate utf8mb4_bin/);
+  assert.match(sku, /collate utf8mb4_0900_bin/);
 });
 
 test('y la cota del diseño viaja DENTRO del columnDefinition, que sustituye al tipo', () => {
@@ -2077,7 +2077,7 @@ test('y la cota del diseño viaja DENTRO del columnDefinition, que sustituye al 
   // reemplaza el tipo entero, así que emitirlo junto a `length = N` deja la cota fuera del DDL y
   // la columna sale con el ancho por defecto del dialecto.
   const mysql = project('product-catalog', { ...MYSQL, broker: null }).file('ProductJpa.java');
-  assert.match(mysql, /columnDefinition = "varchar\(8\) collate utf8mb4_bin"/);
+  assert.match(mysql, /columnDefinition = "varchar\(8\) collate utf8mb4_0900_bin"/);
   assert.ok(!/varchar\(255\) collate/.test(mysql), 'la columna se ensanchó: la cota del diseño se perdió');
   // Y no puede quedar el `length` al lado: serían dos fuentes para el mismo dato.
   const sku = mysql.split('\n').find((line) => line.includes('name = "sku"'));

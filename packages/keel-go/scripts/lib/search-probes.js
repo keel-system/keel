@@ -83,9 +83,9 @@ export const SEARCH_SABOTAGE_SPECS = {
   // La collation del orden (U7, D17): `name` vuelve a la de por defecto del motor. Solo la ven FS-3 y FS-9 en MySQL, que
   // ordena 'Ñandú' junto a la N con utf8mb4_0900_ai_ci; PostgreSQL alpine compara bytes igualmente (B0, M11). En los dos
   // motores la ve la comparación del esquema contra el diseño (orderCollationDifferences de db-check).
-  'order-collation': { relational: { files: BASELINE, from: /^(\s+name\s+varchar\(\d+\)) COLLATE (?:"C"|utf8mb4_bin)/m, to: '$1' } },
+  'order-collation': { relational: { files: BASELINE, from: /^(\s+name\s+varchar\(\d+\)) COLLATE (?:"C"|utf8mb4_0900_bin)/m, to: '$1' } },
   // La collation de la columna que compara un filtro exacto (G119): `notes` vuelve a la de por defecto del motor.
-  'filter-collation': { relational: { files: BASELINE, from: /^(\s+notes\s+(?:longtext|text)) COLLATE (?:"C"|utf8mb4_bin)/m, to: '$1' } }
+  'filter-collation': { relational: { files: BASELINE, from: /^(\s+notes\s+(?:longtext|text)) COLLATE (?:"C"|utf8mb4_0900_bin)/m, to: '$1' } }
 };
 
 for (const spec of Object.values(SEARCH_SABOTAGE_SPECS)) {

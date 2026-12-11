@@ -78,20 +78,20 @@ test('las columnas de texto ordenables llevan la collation binaria del motor, co
   // notes no se ordena, pero la compara el filtro exacto de notNotes (G119): también la binaria.
   assert.match(pg, /name = "notes", columnDefinition = "text collate \\"C\\""\)/);
   const mysql = fileOf(plan('catalog-search', 'mysql').files, '/ProductJpa.java');
-  // sku ya la tenía por única (la misma utf8mb4_bin): una sola.
-  assert.match(mysql, /name = "sku", nullable = false, columnDefinition = "varchar\(8\) collate utf8mb4_bin"\)/);
-  assert.match(mysql, /name = "name", nullable = false, columnDefinition = "varchar\(120\) collate utf8mb4_bin"\)/);
+  // sku ya la tenía por única (la misma utf8mb4_0900_bin): una sola.
+  assert.match(mysql, /name = "sku", nullable = false, columnDefinition = "varchar\(8\) collate utf8mb4_0900_bin"\)/);
+  assert.match(mysql, /name = "name", nullable = false, columnDefinition = "varchar\(120\) collate utf8mb4_0900_bin"\)/);
   // G119: la columna del filtro exacto y la sombra que compara la búsqueda, sin plegar mayúsculas ni acentos en MySQL.
-  assert.match(mysql, /name = "notes", columnDefinition = "text collate utf8mb4_bin"\)/);
-  assert.match(mysql, /name = "notes_normalized", columnDefinition = "varchar\(255\) collate utf8mb4_bin"\)/);
+  assert.match(mysql, /name = "notes", columnDefinition = "text collate utf8mb4_0900_bin"\)/);
+  assert.match(mysql, /name = "notes_normalized", columnDefinition = "varchar\(255\) collate utf8mb4_0900_bin"\)/);
 });
 
 test('withOrderCollation conserva la cota y no dobla la collation', () => {
   assert.equal(withOrderCollation('@Column(name = "a", length = 40)', '"C"'), '@Column(name = "a", columnDefinition = "varchar(40) collate \\"C\\"")');
-  assert.equal(withOrderCollation('@Column(name = "a", columnDefinition = "text")', 'utf8mb4_bin'), '@Column(name = "a", columnDefinition = "text collate utf8mb4_bin")');
-  assert.equal(withOrderCollation('@Column(name = "a")', 'utf8mb4_bin'), '@Column(name = "a", columnDefinition = "varchar(255) collate utf8mb4_bin")');
-  const unique = '@Column(name = "a", columnDefinition = "varchar(8) collate utf8mb4_bin")';
-  assert.equal(withOrderCollation(unique, 'utf8mb4_bin'), unique);
+  assert.equal(withOrderCollation('@Column(name = "a", columnDefinition = "text")', 'utf8mb4_0900_bin'), '@Column(name = "a", columnDefinition = "text collate utf8mb4_0900_bin")');
+  assert.equal(withOrderCollation('@Column(name = "a")', 'utf8mb4_0900_bin'), '@Column(name = "a", columnDefinition = "varchar(255) collate utf8mb4_0900_bin")');
+  const unique = '@Column(name = "a", columnDefinition = "varchar(8) collate utf8mb4_0900_bin")';
+  assert.equal(withOrderCollation(unique, 'utf8mb4_0900_bin'), unique);
   assert.equal(withOrderCollation('@Column(name = "a", length = 40)', null), '@Column(name = "a", length = 40)');
 });
 

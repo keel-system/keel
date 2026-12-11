@@ -17,7 +17,7 @@ El motor lo dice `keel-stack.json`. Sobre PostgreSQL el proveedor es Npgsql; sob
 (el fork MIT de Pomelo para EF Core 10) con MySqlConnector. Lo que cambia en MySQL ya lo resuelve build, y no se
 deshace: el uuid va en `binary(16)` con los bytes en el orden del texto (`GuidFormat=Binary16`, lo fija el registro);
 la unicidad condicionada es una columna generada `<índice>_flag` al final del índice único, no un índice parcial;
-las columnas únicas de texto llevan `utf8mb4_bin`; los reclamos corren en READ COMMITTED; y el nombre de la
+las columnas únicas de texto llevan `utf8mb4_0900_bin`; los reclamos corren en READ COMMITTED; y el nombre de la
 constraint violada sale del mensaje del motor (la clave primaria se llama siempre `PRIMARY`).
 
 ## Antes de empezar

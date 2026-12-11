@@ -617,7 +617,7 @@ export const MECHANISMS = {
         net: 'db-check',
         falsified: true,
         why:
-          'utf8mb4_bin en cada columna única de texto (caseSensitiveCollationFor de keel-core, por UseCollation): la collation por defecto pliega mayúsculas y una unicidad rechazaría acme-1 por ACME-1. db-check lee collation_name de information_schema contra el DISEÑO (no contra el mapeo emitido). Falsado con collation (sin UseCollation): cae el catálogo de product-catalog. El comportamiento (las dos claves conviven) no lo ejecuta ninguna sonda: el patrón de los campos de las fixtures no admite minúsculas'
+          'utf8mb4_0900_bin en cada columna única de texto (caseSensitiveCollationFor de keel-core, por UseCollation): la collation por defecto pliega mayúsculas y una unicidad rechazaría acme-1 por ACME-1. db-check lee collation_name de information_schema contra el DISEÑO (no contra el mapeo emitido). Falsado con collation (sin UseCollation): cae el catálogo de product-catalog. El comportamiento (las dos claves conviven) no lo ejecuta ninguna sonda: el patrón de los campos de las fixtures no admite minúsculas'
       }
     }
   },

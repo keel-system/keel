@@ -534,7 +534,7 @@ export const MECHANISMS = {
         state: 'verificado',
         net: 'db-check',
         falsified: true,
-        why: 'utf8mb4_bin en cada columna única de texto: la sonda lee collation_name del motor contra el DISEÑO (caseSensitiveCollationFor de keel-core). Falsado con collation. Hallazgo neutral sin arreglar: la SOMBRA de ignore-case hereda utf8mb4_0900_ai_ci y pliega también acentos, en los cuatro generadores'
+        why: 'utf8mb4_0900_bin en cada columna única de texto: la sonda lee collation_name del motor contra el DISEÑO (caseSensitiveCollationFor de keel-core). Falsado con collation. Hallazgo neutral sin arreglar: la SOMBRA de ignore-case hereda utf8mb4_0900_ai_ci y pliega también acentos, en los cuatro generadores'
       }
     }
   },

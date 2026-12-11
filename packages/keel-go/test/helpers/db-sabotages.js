@@ -224,7 +224,7 @@ export const DB_SABOTAGES = {
   // La guarda del efecto externo no mira el estado: dos ejecuciones se la llevan, y el correo sale dos veces.
   'guard-state': { files: REPOSITORY, from: /(ClaimForSend\w+\(ctx[^\n]*\n[^\n]*\n[^\n]*fresh[^\n]*\n[^\n]*\n[^\n]*"UPDATE [^"]*?) AND \w+ IN \([^)]*\)"/g, to: '$1"', expect: /TakesItOnceAndSurvivesTheRollback/ },
   // MySQL: la columna única sin su collation sensible: pliega mayúsculas, y sus unicidades juzgarían otra cosa.
-  collation: { engines: ['mysql'], files: BASELINE, from: / COLLATE utf8mb4_bin/g, to: '', expect: /_UniqueTextComparesWithItsCollation$/ },
+  collation: { engines: ['mysql'], files: BASELINE, from: / COLLATE utf8mb4_0900_bin/g, to: '', expect: /_UniqueTextComparesWithItsCollation$/ },
   lease: { files: new RegExp(`${STORE}outbox\\.go$`), from: 'now.Add(lease), event.ID)', to: 'now.Add(-lease), event.ID)', expect: /^TestOutbox_ClaimsInArrivalOrderWithLease$/ },
   // El reclamo sin SKIP LOCKED: espera a la fila retenida en vez de saltarla.
   'skip-locked': { files: new RegExp(`${STORE}outbox\\.go$`), from: ' FOR UPDATE SKIP LOCKED', to: ' FOR UPDATE', expect: /^TestOutbox_SkipLockedSkipsHeldRows$/ },

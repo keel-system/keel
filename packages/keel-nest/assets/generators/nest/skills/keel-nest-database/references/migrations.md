@@ -27,7 +27,7 @@ Revisa `baseline.sql` con esta lista:
 - los nombres `uk_*`, `idx_*`, `fk_*` e `ix_*` (índice de cada FK) intactos: el filtro de errores traduce por ellos;
 - `NOT NULL` en cada campo `required`;
 - las cotas (`varchar(N)`, `numeric(p,s)`) y la collation forzada de las columnas únicas en MySQL
-  (`utf8mb4_bin`);
+  (`utf8mb4_0900_bin`);
 - los índices únicos condicionados (`WHERE …` en PostgreSQL; la columna `<índice>_flag` en MySQL).
 
 Si todo está, cópiala:

@@ -62,7 +62,7 @@
 // sentencias tal como salen. Solo en MySQL:
 //   guid-format      el registro fija el formato de uuid de .NET (orden mixto): la fila deja de llevar los bytes de UUID_TO_BIN
 //   discriminator    el índice condicionado pierde su columna generada: la unicidad pasa a ser sobre todas las filas
-//   collation        la columna única pierde utf8mb4_bin: el motor pliega mayúsculas al comparar
+//   collation        la columna única pierde utf8mb4_0900_bin: el motor pliega mayúsculas al comparar
 //   read-committed   los reclamos corren en el REPEATABLE READ por defecto: toman los huecos entre claves
 // Y los del cronómetro y los plazos (DSL 2.26), sobre verification-codes (sin --only, solo ese sujeto): verde = el
 // sabotaje cae en EXACTAMENTE sus casos DL (scripts/lib/timer-probes.js):
@@ -218,7 +218,7 @@ const SABOTAGES = {
   // Solo MySQL: el formato del uuid, la columna generada de la unicidad condicionada, la collation y el aislamiento.
   'guid-format': { mysql: ['Persistence/PersistenceRegistration.cs', 'GuidFormat = MySqlGuidFormat.Binary16', 'GuidFormat = MySqlGuidFormat.LittleEndianBinary16'] },
   discriminator: { mysql: ['Persistence/Rows/', /, "(\w+)_flag"\], /g, '], '] },
-  collation: { mysql: ['Persistence/Rows/', '.UseCollation("utf8mb4_bin")', ''] },
+  collation: { mysql: ['Persistence/Rows/', '.UseCollation("utf8mb4_0900_bin")', ''] },
   'read-committed': { mysql: ['Persistence/PersistenceTransactions.cs', 'ClaimIsolation = IsolationLevel.ReadCommitted;', 'ClaimIsolation = null;'] },
   // El cronómetro y los plazos (DSL 2.26): cada uno cae en exactamente sus casos DL (scripts/lib/timer-probes.js).
   ...Object.fromEntries(Object.entries(TIMER_SABOTAGES).map(([id, spec]) => [id, spec.relational])),
@@ -683,7 +683,7 @@ function postgresqlSchemaCheck(database, { model, files }) {
 /**
  * MySQL: lo mismo, y lo que solo tiene sentido aquí. La clave primaria se llama siempre PRIMARY (los `<tabla>_pkey` del
  * diseño son, en el catálogo, la PRIMARY de su tabla); el uuid es binary(16); la columna única que el diseño pide
- * distinguiendo mayúsculas lleva utf8mb4_bin; y la unicidad condicionada es la columna generada `<índice>_flag`, con la
+ * distinguiendo mayúsculas lleva utf8mb4_0900_bin; y la unicidad condicionada es la columna generada `<índice>_flag`, con la
  * constante ALMACENADA en su expresión, como ÚLTIMA columna de su índice único.
  */
 function mysqlSchemaCheck(database, { model, files }) {

@@ -289,7 +289,7 @@ que pliegan, con su collation sensible **dentro del `columnDefinition`**, con la
 incluida:
 
 ```java
-@Column(name = "sku", nullable = false, columnDefinition = "varchar(20) collate utf8mb4_bin")
+@Column(name = "sku", nullable = false, columnDefinition = "varchar(20) collate utf8mb4_0900_bin")
 ```
 
 Dos consecuencias para quien escribe código sobre esto:

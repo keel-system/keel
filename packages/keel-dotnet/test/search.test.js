@@ -58,7 +58,7 @@ test('la collation binaria del orden en cada columna de texto ordenable (U7)', a
   const postgres = file((await plan('catalog-search')).files, 'Rows/ProductRow.cs');
   assert.match(postgres, /r\.Name\)\.HasColumnName\("name"\)\.HasMaxLength\(\d+\)\.UseCollation\("C"\)/);
   const mysql = file((await plan('catalog-search', 'mysql')).files, 'Rows/ProductRow.cs');
-  assert.match(mysql, /r\.Name\)\.HasColumnName\("name"\)\.HasMaxLength\(\d+\)\.UseCollation\("utf8mb4_bin"\)/);
+  assert.match(mysql, /r\.Name\)\.HasColumnName\("name"\)\.HasMaxLength\(\d+\)\.UseCollation\("utf8mb4_0900_bin"\)/);
 });
 
 test('la clave de la caché de un listado paginado suma la página, el tamaño y el orden (D18)', async () => {

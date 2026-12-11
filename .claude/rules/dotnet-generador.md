@@ -385,7 +385,7 @@ propiedad del adaptador, y sin `sortable` todo `?sort=` es 400 (también en el h
 vacío es `RequestValidationException([nombre], Params)` (D10). La tabla de rutas solo anuncia `sort` con `sortable`.
 
 La collation del orden (U7): `orderCollations` de `persistence.js` lleva `binaryCollationFor` (sin comillas: `"C"` en
-PostgreSQL, `utf8mb4_bin` en MySQL) al `UseCollation` de cada columna de `orderedTextColumns`, sin doblar la de la unicidad;
+PostgreSQL, `utf8mb4_0900_bin` en MySQL) al `UseCollation` de cada columna de `orderedTextColumns`, sin doblar la de la unicidad;
 `schemaSteps` pasa las migraciones del agente a `orderCollationWork` con `baselineColumns` (una columna de EF por línea, con
 su `name:`). db-check compara la collation contra el DISEÑO en los dos motores. La clave de la caché suma
 `message.Pageable.Page`, `Size` y el orden (D18).

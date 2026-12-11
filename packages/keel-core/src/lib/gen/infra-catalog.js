@@ -176,9 +176,13 @@ export const DATABASES = {
     uuidLiteral: { prefix: "UUID_TO_BIN('", suffix: "')" },
     // Su collation por defecto (`utf8mb4_0900_ai_ci`) PLIEGA mayúsculas: medido, un índice
     // único rechaza 'acme-1' como duplicado de 'ACME-1'. Ver § Collation de las columnas únicas.
-    caseSensitiveCollation: 'utf8mb4_bin',
+    // `utf8mb4_0900_bin` y no `utf8mb4_bin` (G124, sonda lot-registry, 2026-12-10): la segunda es PAD SPACE, así que
+    // 'lote-a ' chocaba con 'lote-a' en la unicidad y un filtro exacto por 'lote-a' encontraba también 'lote-a ', cuando
+    // PostgreSQL y MongoDB los distinguen. La primera es NO PAD, binaria y ordena por punto de código: medido en
+    // mysql:8.0.46 (TEXT_EQUALITY_CASES, en timer-sql-check).
+    caseSensitiveCollation: 'utf8mb4_0900_bin',
     // Y el ORDEN de un texto (D17): con la de por defecto, 'a', 'A' y 'á' empatan (medido en B0). La misma binaria.
-    binaryCollation: 'utf8mb4_bin',
+    binaryCollation: 'utf8mb4_0900_bin',
     composeService: (db) => ({
       image: 'mysql:8.0',
       environment: {
@@ -1379,6 +1383,25 @@ export const HEALTHCHECKS = {
  * La cláusula de collation con la que ESTE motor hace sensible a mayúsculas una columna, o `null`
  * si ya lo es por defecto (PostgreSQL, Oracle) o si no aplica (Mongo).
  */
+/**
+ * Qué significa «el mismo texto» en una columna única y en un filtro exacto, igual en todos los motores (G124): byte a
+ * byte, sin plegar mayúsculas ni acentos y sin rellenar con espacios. Son DATOS: los ejecuta timer-sql-check contra cada
+ * motor con su `caseSensitiveCollation` y su `binaryCollation`. `rows` se insertan en ese orden (el que lleva espacio
+ * primero, para que un motor que lo iguale y desempate por inserción ordene al revés).
+ */
+export const TEXT_EQUALITY_CASES = Object.freeze({
+  rows: ['lote-a ', 'LOTE-A', 'lote-á', 'lote-a'],
+  cases: [
+    { id: 'texto-mayusculas', what: "'LOTE-A' es otro texto que 'lote-a': los dos caben en la columna única" },
+    { id: 'texto-acento', what: "'lote-á' es otro texto que 'lote-a'" },
+    { id: 'texto-espacio', what: "'lote-a ' es otro texto que 'lote-a': la columna única no rellena con espacios (G124)" },
+    { id: 'texto-duplicado', what: "el mismo texto exacto choca con la unicidad" },
+    { id: 'texto-igualdad', what: "WHERE = 'lote-a' encuentra una fila y = 'lote-a ' otra (G124)" },
+    { id: 'texto-orden', what: "por punto de código: 'LOTE-A', 'lote-a', 'lote-a ', 'lote-á'" }
+  ],
+  order: ['LOTE-A', 'lote-a', 'lote-a ', 'lote-á']
+});
+
 export function caseSensitiveCollationFor(database) {
   return DATABASES[database]?.caseSensitiveCollation ?? null;
 }
