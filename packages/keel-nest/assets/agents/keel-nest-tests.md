@@ -57,6 +57,7 @@ entero. La independencia no cambia: sigues sin leer `src/`.
    (`useFlow()`, el cliente HTTP, `json()`/`jsonExact()`, `UUID_SHAPE`/`INSTANT_SHAPE`, `await db()`,
    `await resetState()`, `eventually()`; todo ayudante que toca la base va con `await`). **Úsalo, no lo reimplementes**, y en esta fase es de **solo
    lectura**: si le falta una pieza transversal, va a `blockers` con la firma que propones.
+   - **Una llamada al proveedor que sale DESPUÉS del commit o con reintento** (la compensación de un barrido, un retry con espera) se cuenta con `eventually(...)` hasta el número esperado: contarla al instante mide antes de que llegue (FL-REC-002, control de stock-reservation del 2026-12-11).
    - **Un escenario cuyo efecto sale de un barrido** (una operación con `schedule`), con cronómetro, no espera a su cron (de un minuto, de una hora): lo adelanta con `await fireTimer('schedule:<operación>')` y después afirma con `eventually()`. Y no hace falta adelantarlo para afirmar que NO salió un correo: `assertNoMailTo` ya lo hace. Medido en el control final de mailer-guard-mongo (2026-12-10): el agente que esperó al cron tardó el triple.
    - **Una afirmación de COSTE tampoco es un `uncovered`.** Un `Then` cuyo trabajo «no crece con el
      tamaño de la página» (o de la lista) se escribe con `queryCount()` (sentencias contra la base, solo

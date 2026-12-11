@@ -82,7 +82,7 @@ function renderConflictRedispatch(model) {
   const code = declaredConcurrencyError(model)?.code ?? FRAMEWORK_ERRORS.concurrency.code;
   const body = `/**
  * Despacha y, ante el conflicto de versión, vuelve a despachar en el acto, releyendo, hasta {@link #ATTEMPTS} veces en total;
- * agotadas, o ante cualquier otro error, el error sigue su curso (el reintento y el descarte del broker). La transición ya
+ * agotadas, o ante cualquier otro error, el error sigue su curso: lo clasifica el reintento del listener. La transición ya
  * inválida NO es el conflicto: esa es la carrera resuelta, y la decide el listener con la nota de su mensaje. Lo emite build
  * para que ningún listener escriba su propio bucle (G136: unos agentes lo hacían y otros no).
  */
@@ -771,6 +771,21 @@ public record ${sub.envelopeRecord}(${components.join(', ')}) {
   };
 }
 
+// Quién consume la suscripción. Con RabbitMQ, las que comparten COLA las consume un solo listener que enruta por
+// eventType (la skill lo exige: varios serían consumidores compitiendo que se reparten los mensajes); nombrar uno por
+// suscripción contradecía a la skill (clasificador del control de stock-reservation, 2026-12-11).
+function consumerOf(model, sub) {
+  const broker = model.stack?.broker;
+  if (broker === 'rabbitmq') {
+    const queue = subscriptionDestination(broker, model, sub);
+    const sharing = (model.subscriptions ?? []).filter((other) => subscriptionDestination(broker, model, other) === queue);
+    if (sharing.length > 1) {
+      return `el listener de la cola ${queue}, uno solo para ${sharing.map((other) => other.name).join(', ')}, que enruta por eventType (comparten la cola; lo escribe el agente)`;
+    }
+  }
+  return `${sub.listenerClass} (listener del broker del stack; lo escribe el agente)`;
+}
+
 // El contrato de recepción, escrito donde el agente lo va a leer al escribir el listener.
 function contractJavadoc(sub, model) {
   const lines = [];
@@ -964,10 +979,10 @@ function contractJavadoc(sub, model) {
         ? 'UseCaseMediator.dispatchWithoutTransaction(...) —encarga trabajo que deja esperando: registra la espera y confirma antes de llamar—'
         : 'UseCaseMediator';
     lines.push(
-      `Lo consume ${sub.listenerClass} (listener del broker del stack; lo escribe el agente) despachando ${sub.triggerMessageClass ?? sub.trigger}${args ? `(${args})` : ''} vía ${via}.`
+      `Lo consume ${consumerOf(model, sub)} despachando ${sub.triggerMessageClass ?? sub.trigger}${args ? `(${args})` : ''} vía ${via}.`
     );
   } else {
-    lines.push(`Lo consume ${sub.listenerClass} (listener del broker del stack; lo escribe el agente).`);
+    lines.push(`Lo consume ${consumerOf(model, sub)}.`);
   }
   return lines.map((line) => ` * ${line}\n`).join('');
 }

@@ -56,6 +56,7 @@ independencia no cambia: sigues sin leer `src/`.
    `[Scenario]`, los verbos HTTP, `Json()`, `AssertJson`, `Db()`, `ResetState()`, `Eventually()`, `GivenAsync()`).
    **Úsalo, no lo reimplementes**, y en esta fase es de **solo lectura**: si le falta una pieza transversal, va a
    `blockers` con la firma que propones.
+   - **Una llamada al proveedor que sale DESPUÉS del commit o con reintento** (la compensación de un barrido, un retry con espera) se cuenta con `Eventually(...)` hasta el número esperado: contarla al instante mide antes de que llegue (FL-REC-002, control de stock-reservation del 2026-12-11).
    - **Un escenario cuyo efecto sale de un barrido** (una operación con `schedule`), con cronómetro, no espera a su cron (de un minuto, de una hora): lo adelanta con `FireTimer("schedule:<operación>")` y después afirma con `Eventually()`. Y no hace falta adelantarlo para afirmar que NO salió un correo: `AssertNoMailTo` ya lo hace. Medido en el control final de mailer-guard-mongo (2026-12-10): el agente que esperó al cron tardó el triple.
 3. Escribe **una clase por flujo** en `tests/<Raíz>.IntegrationTests/<Flujo>Flow.cs`, que hereda de `FlowTest`, con
    un `[Scenario("FL-…: …")]` por escenario **en el orden del documento** y el id exacto delante de los dos puntos.
