@@ -267,13 +267,9 @@ func (s *Scenario) StartReplica() string {
 }
 
 // StopReplica para la segunda instancia. Idempotente.
-func (s *Scenario) StopReplica() {${orphanPollDrainMs(model) > 0 ? `
-	running := replica.url() != ""` : ''}
-	replica.stop()${orphanPollDrainMs(model) > 0 ? `
-	// G91: los sondeos largos de SQS que la réplica dejó abiertos se quedarían el siguiente mensaje 30 s.
-	if running {
-		time.Sleep(${orphanPollDrainMs(model)} * time.Millisecond)
-	}` : ''}
+func (s *Scenario) StopReplica() {
+	// Los sondeos largos de SQS que deja abiertos los espera stopLocked (G91).
+	replica.stop()
 }`
   ];
   if (usesApi(model)) {
@@ -893,7 +889,8 @@ func (fs *flowServer) stop() {
 	fs.stopLocked()
 }
 
-func (fs *flowServer) stopLocked() {
+func (fs *flowServer) stopLocked() {${orphanPollDrainMs(model) > 0 ? `
+	wasRunning := fs.cmd != nil` : ''}
 	if fs.cmd != nil {
 		select {
 		case <-fs.exited:
@@ -908,7 +905,12 @@ func (fs *flowServer) stopLocked() {
 	if fs.log != nil {
 		_ = fs.log.Close() // Solo es el log: lo escrito ya está en el archivo.
 	}
-	fs.cmd, fs.exited, fs.log, fs.parent, fs.baseURL = nil, nil, nil, nil, ""
+	fs.cmd, fs.exited, fs.log, fs.parent, fs.baseURL = nil, nil, nil, nil, ""${orphanPollDrainMs(model) > 0 ? `
+	// G91 y G134: los sondeos largos de SQS que la instancia dejó abiertos se quedarían el siguiente mensaje 30 s, y el
+	// flujo siguiente (tras RestartServer, una réplica o el proceso de la prueba de humo) lo entregaría en esa ventana.
+	if wasRunning {
+		time.Sleep(${orphanPollDrainMs(model)} * time.Millisecond)
+	}` : ''}
 }
 
 func freePort() (int, error) {

@@ -201,8 +201,21 @@ for (const [generator, plan] of Object.entries(GENERATORS)) {
   test(`${generator}: el Stop de la réplica espera los sondeos huérfanos de SQS, y solo con SNS/SQS`, () => {
     const harness = (broker) =>
       plan({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker } }).files.map((file) => String(file.content ?? '')).join('\n');
-    assert.match(harness('snssqs'), /G91: los sondeos largos de SQS[\s\S]{0,260}11000/);
-    assert.doesNotMatch(harness('rabbitmq'), /G91: los sondeos largos/);
+    assert.match(harness('snssqs'), /G91( y G134)?: los sondeos largos de SQS[\s\S]{0,320}11000/);
+    assert.doesNotMatch(harness('rabbitmq'), /G91( y G134)?: los sondeos largos/);
+  });
+}
+
+// G134 (control de stock-reservation, 2026-12-11, medido contra LocalStack 3.8): el servidor PRINCIPAL que muere con un
+// sondeo largo abierto (al final del proceso de la prueba de humo, o en RestartServer) deja ese ReceiveMessage aparcado, y
+// el primer flujo siguiente entregaba su mensaje dentro de la ventana: 36 s frente a 9-10 s. keel-dotnet y keel-go matan el
+// proceso y esperan; keel-nest y keel-spring, sin fallo medido, no (decisión del usuario).
+for (const generator of ['keel-dotnet', 'keel-go']) {
+  test(`${generator}: parar el servidor principal espera los sondeos huérfanos de SQS, y solo con SNS/SQS`, () => {
+    const harness = (broker) =>
+      GENERATORS[generator]({ ...reservation, workspace: FIXTURES_DIR, stack: { database: 'postgresql', broker } }).files.map((file) => String(file.content ?? '')).join('\n');
+    assert.match(harness('snssqs'), /G134/);
+    assert.doesNotMatch(harness('rabbitmq'), /G134/);
   });
 }
 

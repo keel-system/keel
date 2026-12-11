@@ -535,7 +535,8 @@ internal static class FlowServer
 
     /// <summary>Para el servidor (y lo que haya lanzado). Lo llama el final de la suite y la salida del proceso.</summary>
     public static void Stop()
-    {
+    {${orphanPollDrainMs(model) > 0 ? `
+        var wasRunning = process is { HasExited: false };` : ''}
         try
         {
             if (process is { HasExited: false }) process.Kill(entireProcessTree: true);
@@ -543,7 +544,11 @@ internal static class FlowServer
         catch (InvalidOperationException)
         {
             // Ya había terminado.
-        }
+        }${orphanPollDrainMs(model) > 0 ? `
+        // G134: los sondeos largos de SQS que este servidor dejó abiertos se quedarían el siguiente mensaje 30 s, y el
+        // primer flujo del proceso siguiente (tras la prueba de humo, o tras RestartServerAsync) lo entregaría en esa
+        // ventana. Lo mismo que la réplica (G91).
+        if (wasRunning) Thread.Sleep(${orphanPollDrainMs(model)});` : ''}
         lock (LogLock)
         {
             log?.Dispose();
