@@ -1046,7 +1046,7 @@ test('stack elegido (mysql + rabbitmq) parametriza gradle, yaml y compose', () =
   // sin broker. La implementación real (Rabbit) la escribe el agente.
   const event = read(workspace, 'src/main/java/com/commerce/productcatalog/domain/events/ProductCreatedEvent.java');
   assert.ok(event.includes('public record ProductCreatedEvent('));
-  const port = read(workspace, 'src/main/java/com/commerce/productcatalog/domain/events/ProductCreatedPublisher.java');
+  const port = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/messaging/ProductCreatedPublisher.java');
   assert.ok(port.includes('public interface ProductCreatedPublisher'));
   assert.ok(!port.includes('RabbitTemplate'));
   const stub = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/messaging/ProductCreatedPublisherStub.java');
@@ -1059,7 +1059,8 @@ test('stack elegido (mysql + rabbitmq) parametriza gradle, yaml y compose', () =
   assert.ok(!exists(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/messaging/EventMetadata.java'));
   // La config del broker ya no es determinista: la escribe el agente.
   assert.ok(!exists(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/configurations/broker/RabbitMqConfig.java'));
-  assert.ok(!exists(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/messaging/ProductCreatedPublisher.java'));
+  // G141: el puerto vive en infrastructure.messaging, junto al bridge y al stub; el dominio no conoce la integración.
+  assert.ok(!exists(workspace, 'src/main/java/com/commerce/productcatalog/domain/events/ProductCreatedPublisher.java'));
 
   const compose = read(workspace, 'infra/docker-compose.yaml');
   assert.ok(compose.includes('mysql:8.0'));
@@ -2457,7 +2458,7 @@ test('best-effort: agregado acumula, adaptador drena y el bridge publica tras co
   assert.ok(integration.includes('import com.fasterxml.jackson.annotation.JsonIgnore;'));
 
   // El puerto de publicación recibe el evento de INTEGRACIÓN; su stub no rompe el arranque.
-  const port = read(workspace, 'src/main/java/com/commerce/productcatalog/domain/events/ProductCreatedPublisher.java');
+  const port = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/messaging/ProductCreatedPublisher.java');
   assert.ok(port.includes('void publish(ProductCreatedIntegrationEvent event, String correlationId);'));
   const stub = read(workspace, 'src/main/java/com/commerce/productcatalog/infrastructure/messaging/ProductCreatedPublisherStub.java');
   assert.ok(stub.includes('implements ProductCreatedPublisher'));

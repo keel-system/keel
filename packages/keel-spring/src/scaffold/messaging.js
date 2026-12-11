@@ -432,7 +432,7 @@ function renderBridge(model, outbox) {
     imports.add('org.springframework.transaction.event.TransactionalEventListener');
     imports.add('org.springframework.transaction.event.TransactionPhase');
     for (const event of model.events) {
-      imports.add(`${subPackage(model, EVENTS_PKG)}.${event.publisherClass}`);
+      // El puerto vive en el mismo paquete que el bridge (G141): sin import.
       const field = publisherField(event);
       fields.push(`    private final ${event.publisherClass} ${field};`);
       ctorParams.push(`${event.publisherClass} ${field}`);
@@ -567,8 +567,10 @@ public interface ${event.publisherClass} {
     void publish(${event.integrationClass} event, String correlationId);
 }`;
   return {
-    path: javaPath(model, EVENTS_PKG, event.publisherClass),
-    content: javaFile(subPackage(model, EVENTS_PKG), [`${subPackage(model, INTEGRATION_PKG)}.${event.integrationClass}`], body)
+    // En infrastructure.messaging y no en domain.events: nombra el evento de INTEGRACIÓN, que es de infraestructura, y solo lo
+    // usan el bridge y el stub. En domain.events el dominio dependía de la infraestructura (G141, tanda 1 de file-vault).
+    path: javaPath(model, MESSAGING_PKG, event.publisherClass),
+    content: javaFile(subPackage(model, MESSAGING_PKG), [`${subPackage(model, INTEGRATION_PKG)}.${event.integrationClass}`], body)
   };
 }
 
@@ -597,8 +599,7 @@ public class ${stubClass} implements ${event.publisherClass} {
       'org.slf4j.Logger',
       'org.slf4j.LoggerFactory',
       'org.springframework.stereotype.Component',
-      `${subPackage(model, INTEGRATION_PKG)}.${event.integrationClass}`,
-      `${subPackage(model, EVENTS_PKG)}.${event.publisherClass}`
+      `${subPackage(model, INTEGRATION_PKG)}.${event.integrationClass}`
     ], body)
   };
 }

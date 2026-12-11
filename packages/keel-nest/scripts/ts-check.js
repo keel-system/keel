@@ -179,6 +179,12 @@ if (!step('dependencias de las demás siluetas (jose, amqplib, kafka, aws, mongo
 // Las trece siluetas: cada fixture entera, renderizada al lado y compilada con el mismo node_modules.
 const tsc = path.join(projectDir, 'node_modules', 'typescript', 'bin', 'tsc');
 const vitest = path.join(projectDir, 'node_modules', 'vitest', 'vitest.mjs');
+const depcruisePackage = path.join(projectDir, 'node_modules', 'dependency-cruiser');
+const depcruiseBin = JSON.parse(fs.readFileSync(path.join(depcruisePackage, 'package.json'), 'utf8')).bin;
+const depcruise = path.join(depcruisePackage, typeof depcruiseBin === 'string' ? depcruiseBin : depcruiseBin.depcruise ?? Object.values(depcruiseBin)[0]);
+// La frontera hexagonal en CADA silueta, no solo en el proyecto de referencia: el puerto best-effort de domain/events
+// importaba de infraestructura y ninguna red lo veía (G141, tanda 1 de file-vault).
+const failedArchitecture = [];
 const failedFixtures = [];
 const failedTests = [];
 const silhouettes = fs.readdirSync(FIXTURES_DIR).flatMap((name) => {
@@ -230,6 +236,12 @@ for (const { name: fixture, derived, broker, paymentGateway, telemetry } of silh
     console.error(`--- ${name}\n${run.stdout}${run.stderr}`);
     continue;
   }
+  const architecture = spawnSync(process.execPath, [depcruise, 'src', '--config', '.dependency-cruiser.json'], { cwd: dir, encoding: 'utf8' });
+  if (architecture.status !== 0) {
+    failedArchitecture.push(name);
+    console.error(`--- ${name} (frontera hexagonal)
+${architecture.stdout}${architecture.stderr}`);
+  }
   // Y sus pruebas emitidas: el servidor de esa silueta arranca y su API cumple el contrato.
   const tests = spawnSync(process.execPath, [vitest, 'run'], { cwd: dir, encoding: 'utf8', env: { ...process.env, PROFILE: 'test' } });
   if (tests.status !== 0) {
@@ -241,6 +253,11 @@ step(
   'dominio, aplicación y API de TODAS las fixtures compilan con strict',
   failedFixtures.length === 0,
   failedFixtures.length > 0 ? `en rojo: ${failedFixtures.join(', ')}` : `${silhouettes.length} siluetas (fixture × broker)`
+);
+step(
+  'la frontera hexagonal de TODAS las fixtures (dependency-cruiser)',
+  failedArchitecture.length === 0 && failedFixtures.length === 0,
+  failedArchitecture.length > 0 ? `en rojo: ${failedArchitecture.join(', ')}` : ''
 );
 step(
   'las pruebas emitidas de TODAS las fixtures pasan (arranque, casos de uso y API)',

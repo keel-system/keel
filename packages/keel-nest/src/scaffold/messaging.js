@@ -83,7 +83,10 @@ export function usesSubscriptionMessages(model) {
 export const bridgeClass = (model) => `${model.service.className}DomainEventBridge`;
 export const bridgePath = (model) => classPath(MESSAGING_DIR, bridgeClass(model));
 export const integrationPath = (event) => classPath(`${MESSAGING_DIR}/events`, event.integrationClass);
-export const publisherPortPath = (event) => classPath(DIRS.events, event.publisherClass);
+// El puerto de publicación best-effort va en infraestructura, no en domain/events: lo usan solo el puente, el stub y el
+// registro del broker (todos de infraestructura), y nombra el evento de integración, que es de infraestructura. En
+// domain/events rompía la regla dominio-sin-capas-externas que el propio build emite (G141, tanda 1 de file-vault).
+export const publisherPortPath = (event) => classPath(MESSAGING_DIR, event.publisherClass);
 export const publisherStubPath = (event) => classPath(MESSAGING_DIR, `${event.publisherClass}Stub`);
 export const messagePath = (sub) => classPath(`${MESSAGING_DIR}/subscriptions`, sub.messageRecord);
 export const envelopePath = (sub) => classPath(`${MESSAGING_DIR}/subscriptions`, sub.envelopeRecord);
