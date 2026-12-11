@@ -487,9 +487,29 @@ export function semanticRuleClause(entity) {
  * ya los comprueba y calcula ensureInvariants() en el save, y «que aplique los invariantes» invitaba a copiarlos.
  */
 export function factoryDutiesClause(entity) {
-  return entity?.guardsInvariants
-    ? 'que fije el estado inicial del lifecycle y los campos generated (las cotas, los checks y los derivados los comprueba y calcula ensureInvariants() en el save: no los repitas)'
-    : 'que aplique los invariantes, derive los campos generated/computed y fije el estado inicial del lifecycle';
+  const base = entity?.guardsInvariants
+    ? 'que fije el estado inicial del lifecycle y los campos generated que build no rellena (las cotas, los checks y los derivados los comprueba y calcula ensureInvariants() en el save: no los repitas)'
+    : 'que aplique los invariantes, derive los campos generated/computed que build no rellena y fije el estado inicial del lifecycle';
+  const filled = buildFilledFields(entity);
+  return filled.length > 0
+    ? `${base}. ${filled.join(', ')} los pone build (el id al nacer; la auditoría la estampa el adaptador al guardar y pisa el valor inicial que reciba): un método que edita no los toca`
+    : base;
+}
+
+/**
+ * G129 (control de policy-drafts, 2026-12-10, decidido el 2026-12-11): los campos `generated` que build ya rellena, el id
+ * generado y las marcas de auditoría declaradas (`persistence.audit` en `declared`). El TODO pedía «fijar los campos
+ * generated» sin distinguir, y los cuatro agentes asignaban `updatedAt` también al editar.
+ */
+export function buildFilledFields(entity) {
+  const fields = entity?.fields ?? [];
+  const audited = new Set([
+    ...(entity?.auditTimestamps === 'declared' ? ['createdAt', 'updatedAt'] : []),
+    ...(entity?.auditAuthorship === 'declared' ? ['createdBy', 'updatedBy'] : [])
+  ]);
+  return fields
+    .filter((field) => field.generated && (field === entity.idField || field.isId || audited.has(field.name)))
+    .map((field) => field.name);
 }
 
 export function collectPlans(plan) {

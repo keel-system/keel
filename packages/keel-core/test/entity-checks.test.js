@@ -305,3 +305,20 @@ test('guardedErrorCodes: el error propio de un check de la raíz que guarda la o
   assert.match(semanticRuleClause({ guardsInvariants: true }), /no sea una invariante/);
   assert.equal(semanticRuleClause({ guardsInvariants: false }), 'que valide la regla del diseño');
 });
+
+// G129 (control de policy-drafts, 2026-12-10): el TODO de la factory dice qué campos generated pone build, para que el agente
+// no reasigne la auditoría al editar.
+test('G129: la cláusula de la factory nombra los generated que pone build', async () => {
+  const { buildFilledFields, factoryDutiesClause } = await import('../src/lib/gen/entity-checks.js');
+  const id = { name: 'id', isId: true, generated: true };
+  const entity = {
+    guardsInvariants: false,
+    auditTimestamps: 'declared',
+    auditAuthorship: 'none',
+    idField: id,
+    fields: [id, { name: 'createdAt', generated: true }, { name: 'updatedAt', generated: true }, { name: 'code', generated: true }, { name: 'createdBy', generated: true }]
+  };
+  assert.deepEqual(buildFilledFields(entity), ['id', 'createdAt', 'updatedAt']);
+  assert.match(factoryDutiesClause(entity), /id, createdAt, updatedAt los pone build .*: un método que edita no los toca$/);
+  assert.equal(factoryDutiesClause({ guardsInvariants: true }).includes('los pone build'), false, 'sin campos, la cláusula de siempre');
+});
