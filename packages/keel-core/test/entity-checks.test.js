@@ -319,6 +319,6 @@ test('G129: la cláusula de la factory nombra los generated que pone build', asy
     fields: [id, { name: 'createdAt', generated: true }, { name: 'updatedAt', generated: true }, { name: 'code', generated: true }, { name: 'createdBy', generated: true }]
   };
   assert.deepEqual(buildFilledFields(entity), ['id', 'createdAt', 'updatedAt']);
-  assert.match(factoryDutiesClause(entity), /id, createdAt, updatedAt los pone build .*: un método que edita no los toca$/);
-  assert.equal(factoryDutiesClause({ guardsInvariants: true }).includes('los pone build'), false, 'sin campos, la cláusula de siempre');
+  assert.match(factoryDutiesClause(entity), /id, createdAt, updatedAt no los decide el agente: .*; un método que edita no los toca$/);
+  assert.equal(factoryDutiesClause({ guardsInvariants: true }).includes("no los decide el agente"), false, 'sin campos, la cláusula de siempre');
 });
