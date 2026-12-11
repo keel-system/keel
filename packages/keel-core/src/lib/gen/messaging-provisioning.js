@@ -256,6 +256,23 @@ JSON
   echo "  sub     $topic -> $queue (raw, eventType in [\${types}])"
 }
 
+# G135 (control de stock-reservation, 2026-12-11): justo despues de 'compose up' LocalStack aun no responde, y
+# el script moria con «Could not connect to the endpoint URL»: validate-infra.sh daba los topics y las colas por
+# ausentes y el agente perdia minutos hasta repetirlo. Espera a que SNS y SQS contesten (como mucho
+# INIT_MESSAGING_WAIT_SECONDS, 120 por defecto) y, si no, falla diciendo por que.
+wait_ready() {
+  local deadline=$(( $(date +%s) + \${INIT_MESSAGING_WAIT_SECONDS:-120} ))
+  until run "$AWS sns list-topics" >/dev/null 2>&1 && run "$AWS sqs list-queues" >/dev/null 2>&1; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "LocalStack no respondio a SNS/SQS en \${INIT_MESSAGING_WAIT_SECONDS:-120} s: comprueba 'bash infra/up.sh' y su log." >&2
+      exit 1
+    fi
+    sleep 2
+  done
+}
+
+echo "Esperando a que LocalStack responda…"
+wait_ready
 echo "Sembrando topologia SNS/SQS de ${service.name}…"
 
 ${blocks.join('\n\n')}
