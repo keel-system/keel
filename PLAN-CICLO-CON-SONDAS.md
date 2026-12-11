@@ -795,3 +795,12 @@ Huecos nuevos del generador:
    - de purchase-orders: el `updatedAt` duplicado en `edit`; si `deleteLoaded` responde 409 o 404; los decimales comparados como texto en las pruebas; FL-PO-001-B, que no puede fallar; las columnas de los derivados sin `not null`;
    - de la sonda de telemetría: en keel-dotnet, el sondeador lee el reloj inyectable y el adaptador y el dominio usan `UtcNow`; la columna «Min» del triage solo mide el último tramo del orquestador;
    - de lot-registry: en keel-nest el `SORTABLE` del adaptador admite más campos que el contrato (el borde lo corta).
+
+   **Decisiones del usuario (2026-12-11) sobre lo pendiente de arbitrar:**
+   - **G127 (cuatro generadores)**: la carrera de `deleteLoaded` (la fila desaparece entre la carga y el borrado) responde 404, como la petición repetida, y no 409. Con su caso CW y su sabotaje.
+   - **G128 (keel-dotnet)**: dominio y adaptador leen el `TimeProvider` del sondeador en vez de `DateTime.UtcNow`.
+   - **G129 (cuatro generadores)**: la nota del TODO de la factory no pide fijar los campos que build ya rellena (los agentes repetían `updatedAt` en `edit`).
+   - La columna «Min» del triage mide la corrida entera.
+   - El `SORTABLE` del adaptador de keel-nest se ciñe al contrato.
+   - FL-PO-001-B sale de la sonda purchase-orders (no puede fallar).
+   - Se quedan como están: los derivados sin `not null` (sin fallo observable; tocarlo exige un paso de esquema) y los decimales comparados como texto en las pruebas (más estricto que el diseño, sin falsos verdes).
