@@ -44,7 +44,7 @@ ${saved(513)}
 	if _, err := ${repo}.Save(ctx, theirs); err != nil {
 		t.Fatalf("la escritura de otro: %v", err)
 	}
-	err = ${repo}.DeleteLoaded(ctx, mine)
+	_, err = ${repo}.DeleteLoaded(ctx, mine)
 	if err == nil {
 		t.Fatal("CW-13: el borrado con la versión de antes de otra escritura no falla: borra lo que el otro escribió")
 	}
@@ -59,11 +59,30 @@ ${saved(513)}
 	if err != nil || !found {
 		t.Fatalf("CW-13: el borrado perdedor se llevó la versión del otro: found=%v err=%v", found, err)
 	}
-	if err := ${repo}.DeleteLoaded(ctx, current); err != nil {
-		t.Fatalf("CW-13: DeleteLoaded con la versión vigente: %v", err)
+	if deleted, err := ${repo}.DeleteLoaded(ctx, current); err != nil || !deleted {
+		t.Fatalf("CW-13: DeleteLoaded con la versión vigente: deleted=%v err=%v", deleted, err)
 	}
 	if _, found, err := ${repo}.FindByID(ctx, state.${id}); err != nil || found {
 		t.Errorf("CW-13: DeleteLoaded con la versión vigente no borró: found=%v err=%v", found, err)
+	}
+}`,
+        // CW-14 (G127): si otra petición BORRÓ la fila entre la carga y el borrado, no es un conflicto: false, sin error, y
+        // el handler responde su «no encontrado», como la petición repetida.
+        `func Test${name}_CW14_DeleteLoadedOfARowAnotherDeletedIsFalse(t *testing.T) {
+${saved(514)}
+	mine, _, err := ${repo}.LoadExpecting(ctx, state.${id}, []int64{version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ${repo}.DeleteByID(ctx, state.${id}); err != nil {
+		t.Fatalf("el borrado de otro: %v", err)
+	}
+	deleted, err := ${repo}.DeleteLoaded(ctx, mine)
+	if err != nil {
+		t.Fatalf("CW-14: borrar lo que otro ya borró sale como error y no como false: %v", err)
+	}
+	if deleted {
+		t.Error("CW-14: DeleteLoaded devolvió true sobre una fila que ya no existía")
 	}
 }`
       ];

@@ -48,7 +48,9 @@ export const DOC_SABOTAGES = {
     also: /_StaleVersion|_SaveMerges|_CW3_/
   },
   // El borrado condicional borra aunque la valla de la versión no case (G116).
-  'cw-delete-unversioned': { files: REPOSITORY, from: '\t\tif fenced.MatchedCount == 0 {', to: '\t\tif fenced.MatchedCount < 0 {', expect: /_CW13_/ },
+  'cw-delete-unversioned': { files: REPOSITORY, from: '\t\tif fenced.MatchedCount == 0 {', to: '\t\tif fenced.MatchedCount < 0 {', expect: /_CW13_|_CW14_/ },
+  // La fila que otra petición ya borró sale como el conflicto y no como false (G127): cae CW-14.
+  'cw-delete-gone-conflict': { files: REPOSITORY, from: '\t\t\tif errors.Is(err, mongodriver.ErrNoDocuments) {\n\t\t\t\treturn nil', to: '\t\t\tif errors.Is(err, mongodriver.ErrNoDocuments) && false {\n\t\t\t\treturn nil', expect: /_CW14_/ },
   'cw-collapse-409': { files: file('errors\\.go'), from: 'domain.Errorf(domain.ErrConcurrentModification,', to: 'domain.Errorf(domain.ErrPreconditionFailed,', expect: /_CW5_/, also: /_Stale|_Exhausted|Conflict/ },
   // Las hijas se quedan en el orden del id, no en el de su campo de orden: lo que renumera el agregado sale mal.
   'child-order': { files: REPOSITORY, from: 'cmp.Or(cmp.Compare(a.Position(), b.Position()), ', to: 'cmp.Or(0, ', expect: /FollowOrdering/ },

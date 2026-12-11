@@ -92,21 +92,23 @@ export function deletesLoaded(model, entity) {
 export function deleteLoadedPort(entity) {
   return `  /**
    * Borra el agregado que cargó ${LOAD_EXPECTING} con la versión que tenía al cargarlo: si otra escritura la cambió después,
-   * lanza OptimisticLockConflict (el 409 de concurrencia) y no borra nada. Una escritura condicional que borra nunca usa
-   * deleteById.
+   * lanza OptimisticLockConflict (el 409 de concurrencia) y no borra nada. Si otra petición ya lo BORRÓ, devuelve false sin
+   * lanzar: el handler responde su «no encontrado», como la petición repetida (G127). Una escritura condicional que borra
+   * nunca usa deleteById.
    */
-  abstract ${DELETE_LOADED}(entity: ${entity.name}): Promise<void>;`;
+  abstract ${DELETE_LOADED}(entity: ${entity.name}): Promise<boolean>;`;
 }
 
 const DELETE_LOADED_DOC = `    // Primero la VALLA (G116): sube la versión solo si sigue siendo la que se cargó, y así bloquea el agregado hasta el
-    // commit. Si no casa, otra escritura ganó entre la carga y el borrado: el 409 de concurrencia, sin borrar nada.
+    // commit. Si no casa, otra escritura ganó entre la carga y el borrado: el 409 de concurrencia, sin borrar nada; y si
+    // la fila ya no está, otra petición la borró: false, y el handler responde su «no encontrado» (G127).
     // Después borra por el camino de siempre (deleteById), en la misma transacción.`;
 
 /** El método del adaptador relacional (G116). */
 export function deleteLoadedRelational(entity, { orm, idName, versionProp, versionColumn }) {
-  return `  async ${DELETE_LOADED}(entity: ${entity.name}): Promise<void> {
+  return `  async ${DELETE_LOADED}(entity: ${entity.name}): Promise<boolean> {
 ${DELETE_LOADED_DOC}
-    await this.transactions.inTransaction(async (manager) => {
+    return await this.transactions.inTransaction(async (manager) => {
       const expected = entity.${versionProp};
       const fenced =
         expected == null
@@ -117,25 +119,42 @@ ${DELETE_LOADED_DOC}
               .set({ ${versionProp}: () => '${versionColumn} + 1' })
               .where({ ${idName}: entity.${idName}, ${versionProp}: expected })
               .execute();
-      if (!fenced?.affected) throw new OptimisticLockConflict('${entity.name}', String(entity.${idName}));
+      if (!fenced?.affected) {
+        // La lectura BLOQUEA: en MySQL la de sin bloqueo ve la foto del principio de la transacción, y la fila borrada
+        // seguiría ahí.
+        const present = await manager
+          .createQueryBuilder(${orm}, 'row')
+          .select('row.${idName}')
+          .where({ ${idName}: entity.${idName} })
+          .setLock('pessimistic_write')
+          .getOne();
+        if (!present) return false;
+        throw new OptimisticLockConflict('${entity.name}', String(entity.${idName}));
+      }
       await this.deleteById(entity.${idName});
+      return true;
     }, { translate: asContractError });
   }`;
 }
 
 /** El método del adaptador documental (G116). `idFilter` es el filtro por el id, escrito sobre la variable `idName`. */
 export function deleteLoadedDocument(entity, { idName, idFilter, versionProp, versionKey }) {
-  return `  async ${DELETE_LOADED}(entity: ${entity.name}): Promise<void> {
+  return `  async ${DELETE_LOADED}(entity: ${entity.name}): Promise<boolean> {
 ${DELETE_LOADED_DOC}
-    await this.transactions.inTransaction(async (session) => {
+    return await this.transactions.inTransaction(async (session) => {
       const expected = entity.${versionProp};
       const ${idName} = entity.${idName};
       const fenced =
         expected == null
           ? null
           : await this.collection.updateOne(${idFilter.replace(/ \}$/, `, ${versionKey}: BigInt(Number(expected)) }`)}, { $inc: { ${versionKey}: 1n } }, { session });
-      if (!fenced?.matchedCount) throw new OptimisticLockConflict('${entity.name}', String(${idName}));
+      if (!fenced?.matchedCount) {
+        const present = await this.collection.countDocuments(${idFilter}, { session, limit: 1 });
+        if (!present) return false;
+        throw new OptimisticLockConflict('${entity.name}', String(${idName}));
+      }
       await this.deleteById(${idName});
+      return true;
     }, { translate: asContractError });
   }`;
 }

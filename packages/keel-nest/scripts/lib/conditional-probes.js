@@ -43,14 +43,14 @@ export function conditionalWriteBlock(model, root, ctx, sample) {
     } catch (error) {
       const translated = designError(error);
       check('${name} CW-5: otra escritura entre la carga y el guardado es el 409, no el 412', translated?.httpStatus === 409, translated?.code ?? error?.message);
-    }${deletesLoaded(model, root) ? deleteLoadedProbe(name, idName) : ''}
+    }${deletesLoaded(model, root) ? deleteLoadedProbe(name, idName, sample) : ''}
   }`;
 }
 
 // CW-13 (G116): el borrado de una escritura condicional borra con la versión CARGADA. Otra escritura entre la carga y el
 // borrado es el 409 de concurrencia y el agregado sigue ahí; con la versión vigente, borra. Al final del bloque: la
 // muestra es suya.
-function deleteLoadedProbe(name, idName) {
+function deleteLoadedProbe(name, idName, sample) {
   return `
     const loadedToDelete = await repository.loadExpecting(saved.${idName}, null);
     await repository.save(await repository.findById(saved.${idName}));
@@ -64,7 +64,17 @@ function deleteLoadedProbe(name, idName) {
     const survivor = await repository.loadExpecting(saved.${idName}, null);
     check('${name} CW-13: el borrado perdedor no se lleva la versión del otro', survivor != null);
     if (survivor != null) {
-      await repository.deleteLoaded(survivor);
-      check('${name} CW-13: con la versión vigente, borra', (await repository.findById(saved.${idName})) == null);
+      const removed = await repository.deleteLoaded(survivor);
+      check('${name} CW-13: con la versión vigente, borra', removed === true && (await repository.findById(saved.${idName})) == null, removed);
+    }
+    // CW-14 (G127): si otra petición BORRÓ la fila entre la carga y el borrado, no es un conflicto: false, sin lanzar.
+    const regone = await repository.save(${sample});
+    const loadedGone = await repository.loadExpecting(regone.${idName}, null);
+    await repository.deleteById(regone.${idName});
+    try {
+      const gone = await repository.deleteLoaded(loadedGone);
+      check('${name} CW-14: borrar lo que otro ya borró devuelve false', gone === false, gone);
+    } catch (error) {
+      check('${name} CW-14: borrar lo que otro ya borró devuelve false', false, designError(error)?.code ?? error?.message);
     }`;
 }

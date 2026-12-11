@@ -126,7 +126,9 @@ const SABOTAGES = {
   'cw-ignore-expected': ['product-repository-impl.ts', 'expectedVersions.includes(Number(version))', 'expectedVersions.length >= 0'],
   'cw-stale-version': ['product-repository-impl.ts', '      return toDomainProduct(saved);', '      return expected == null ? toDomainProduct(saved) : entity;'],
   // El borrado condicional borra aunque la valla de la versión no case (G116): cae CW-13.
-  'cw-delete-unversioned': ['product-repository-impl.ts', 'if (!fenced?.affected) throw', 'if (fenced === undefined) throw'],
+  'cw-delete-unversioned': ['product-repository-impl.ts', 'if (!fenced?.affected) {', 'if (fenced === undefined) {'],
+  // La fila que otra petición ya borró sale como el conflicto y no como false (G127): cae CW-14.
+  'cw-delete-gone-conflict': ['product-repository-impl.ts', 'if (!present) return false;', 'if (present === undefined) return false;'],
   'cw-collapse-409': ['persistence-errors.ts', "{ code: 'CONCURRENT_MODIFICATION', httpStatus: 409, details: [] }", "{ code: 'PRECONDITION_FAILED', httpStatus: 412, details: [] }"],
   // Una página fuera de rango lleva los totales reales, y no la forma de la página vacía del contrato.
   'empty-page': ['repository/page.ts', /^ {2}if \(items\.length === 0\) return .*\n/m, ''],

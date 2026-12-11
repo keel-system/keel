@@ -54,7 +54,7 @@ const withDelete = (file) =>
   /delete_product_command_handler\.go$/.test(file.path)
     ? file.content.replace(
         '\t// TODO (agente):',
-        '\tproduct, _, _ := h.productRepository.LoadExpecting(ctx, cmd.ID, cmd.ExpectedVersions)\n\t_ = h.productRepository.DeleteLoaded(ctx, product)\n\t// TODO (agente):'
+        '\tproduct, _, _ := h.productRepository.LoadExpecting(ctx, cmd.ID, cmd.ExpectedVersions)\n\t_, _ = h.productRepository.DeleteLoaded(ctx, product)\n\t// TODO (agente):'
       )
     : withCall(file);
 const withLoadOnly = (file) =>
@@ -82,10 +82,12 @@ test('lo emitido: el mensaje, el borde, la lectura que da el ETag, el puerto y l
     assert.match(find(`infrastructure/${store}/product_repository.go`), /domain\.CheckVersion\(expected, loaded\.LockVersion\(\)\)/, name);
     assert.match(find(CHECK_CONDITIONAL_WRITES_SH), /check 'updateProduct' 'Product' 'internal\/application\/update_product_command_handler\.go'/, name);
     // G116: el borrado condicional borra con la versión cargada, tras una valla que la compara.
-    assert.match(find('domain/product_repository.go'), /DeleteLoaded\(ctx context\.Context, e \*Product\) error/, name);
+    assert.match(find('domain/product_repository.go'), /DeleteLoaded\(ctx context\.Context, e \*Product\) \(bool, error\)/, name);
     const adapter = find(`infrastructure/${store}/product_repository.go`);
     assert.match(adapter, store === 'mongo' ? /\{Key: "lock_version", Value: \*version\}/ : /AND lock_version = \$2", e\.ID\(\), \*version\)/, name);
-    assert.match(adapter, /return errStaleVersion\n\t\t\}\n\t\treturn r\.DeleteByID\(ctx, /, name);
+    assert.match(adapter, /return errStaleVersion\n\t\t\}\n\t\tif err := r\.DeleteByID\(ctx, /, name);
+    // G127: la fila que otra petición ya borró es false, no el conflicto.
+    assert.match(adapter, store === 'mongo' ? /if errors\.Is\(err, mongodriver\.ErrNoDocuments\) \{\n\t\t\t\treturn nil/ : /FOR UPDATE", e\.ID\(\)\)\.Scan\(&present\)\n\t\t\tif errors\.Is\(err, sql\.ErrNoRows\) \{\n\t\t\t\treturn nil/, name);
     assert.match(find('application/delete_product_command_handler.go'), /h\.productRepository\.DeleteLoaded\(ctx, product\)/, name);
   }
 });

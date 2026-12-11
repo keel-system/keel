@@ -176,7 +176,7 @@ test('la frontera neutral: escritura condicional con Idempotency-Key no se gener
 test('los casos y los sabotajes: ids únicos, y cada sabotaje cae en casos que existen', () => {
   const ids = CW_CASES.map((entry) => entry.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.equal(ids.length, 13);
+  assert.equal(ids.length, 14);
   const sabotages = CW_SABOTAGES.map((entry) => entry.id);
   assert.equal(new Set(sabotages).size, sabotages.length);
   for (const sabotage of CW_SABOTAGES) {
@@ -198,6 +198,8 @@ test('G116: el borrado de la raíz es una escritura que borra; el de una hija, n
   const args = { read: 'command.expectedVersions()', load: 'products.loadExpecting(id, …)', versioned: 'Versioned<Dto>', deleteCall: 'products.deleteLoaded(product)' };
   const note = conditionalWriteNote(model, operationOf(model, 'deleteProduct'), args);
   assert.match(note, /Para borrar, llama a products\.deleteLoaded\(product\) con lo que cargaste, no a deleteById/);
+  // G127: la fila que ya no existe es el «no encontrado», no el conflicto.
+  assert.match(note, /Si devuelve false, otra petición la borró entre la carga y el borrado: lanza el mismo error que cuando la carga no la encuentra/);
   assert.doesNotMatch(conditionalWriteNote(model, operationOf(model, 'updateProduct'), args), /deleteLoaded/);
   // Un DELETE cuyo último parámetro no es el id de la raíz borra una hija: es una edición del agregado.
   const { layers } = derived('catalog-conditional');

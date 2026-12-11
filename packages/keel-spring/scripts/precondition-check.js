@@ -58,13 +58,21 @@ const SABOTAGES = {
     /public (\w+) save\((\w+) entity\) \{/,
     'public $1 save($2 entity) {\n        try {\n            return saveUnchecked(entity);\n        } catch (org.springframework.dao.OptimisticLockingFailureException conflict) {\n            throw new PreconditionFailedException();\n        }\n    }\n\n    private $1 saveUnchecked($2 entity) {'
   ],
-  // El borrado condicional borra aunque la versión no sea la cargada (G116): cae CW-13. En JPA se salta la comparación y
-  // el bloqueo con incremento; en MongoDB la valla deja de exigir que case.
+  // El borrado condicional borra aunque la versión no sea la cargada (G116): caen CW-13 y CW-14.
   'cw-delete-unversioned': [
     '{root}RepositoryImpl.java',
-    /(public void deleteLoaded\(\w+ entity\) \{)(\s+\w+Jpa row = (\w+)\.findById)?/,
-    (all, head, jpa, field) =>
-      `${head}\n        if (true) {\n            ${field ? `${field}.deleteAllByIdInBatch(java.util.List.of(entity.getId()))` : 'deleteById(entity.getId())'};\n            return;\n        }${jpa ?? ''}`
+    // Al principio del método, antes también de mirar si la fila sigue (G127): sin la valla no sabe que ya no está, así
+    // que cae además CW-14, como en los otros tres. En JPA borra por el repositorio de Spring Data, que el método nombra.
+    /(public boolean deleteLoaded\(\w+ entity\) \{)(?=\n        Long loaded)|(public boolean deleteLoaded\(\w+ entity\) \{)(?=[\s\S]*?\n        \w+Jpa row = (\w+)\.findById)/,
+    (all, mongo, jpa, field) =>
+      `${mongo ?? jpa}\n        if (true) {\n            ${mongo ? 'deleteById(entity.getId())' : `${field}.deleteAllByIdInBatch(java.util.List.of(entity.getId()))`};\n            return true;\n        }`
+  ],
+  // La fila que otra petición ya borró sale como el conflicto y no como false (G127): cae CW-14. Se salta la comprobación
+  // de que la fila sigue; en JPA la valla del bloqueo choca entonces con la fila borrada.
+  'cw-delete-gone-conflict': [
+    '{root}RepositoryImpl.java',
+    /\.isEmpty\(\)\) \{\n            return false;|if \(!mongoTemplate\.exists\(/,
+    (all) => (all.startsWith('.isEmpty') ? '.isEmpty() && false) {\n            return false;' : 'if (false && !mongoTemplate.exists(')
   ],
   // El borde no exige la cabecera.
   'cw-no-428': ['IfMatchInterceptor.java', '&& ConditionalRequests.absent(', '&& false && ConditionalRequests.absent('],

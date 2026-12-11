@@ -112,10 +112,11 @@ export function deletesLoaded(model, entity) {
 export function deleteLoadedPort(entity) {
   return `    /**
      * Borra el agregado que cargó ${LOAD_EXPECTING} con la versión que tenía al cargarlo: si otra escritura la cambió
-     * después, lanza el conflicto de concurrencia (409) y no borra nada. Una escritura condicional que borra nunca usa
-     * deleteById.
+     * después, lanza el conflicto de concurrencia (409) y no borra nada. Si otra petición ya lo BORRÓ, devuelve false sin
+     * lanzar: el handler responde su «no encontrado», como la petición repetida (G127). Una escritura condicional que
+     * borra nunca usa deleteById.
      */
-    void ${DELETE_LOADED}(${entity.name} entity);`;
+    boolean ${DELETE_LOADED}(${entity.name} entity);`;
 }
 
 /**
@@ -134,7 +135,16 @@ export function deleteLoadedJpa(entity, id, jpaField, imports) {
      */
     @Override
     @Transactional
-    public void ${DELETE_LOADED}(${entity.name} entity) {
+    public boolean ${DELETE_LOADED}(${entity.name} entity) {
+        // G127: si otra petición ya la borró, es el «no encontrado» del handler y no un conflicto. La lectura BLOQUEA: en
+        // MySQL la de sin bloqueo ve la foto del principio de la transacción, y la fila borrada seguiría ahí.
+        if (entityManager.createQuery("select e.${id.name} from ${entity.name}Jpa e where e.${id.name} = :id")
+                .setParameter("id", entity.${id.getter}())
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .getResultList()
+                .isEmpty()) {
+            return false;
+        }
         ${entity.name}Jpa row = ${jpaField}.findById(entity.${id.getter}()).orElse(null);
         Number loaded = entity.getLockVersion();
         if (row == null || loaded == null || row.getLockVersion() == null || loaded.longValue() != row.getLockVersion().longValue()) {
@@ -146,6 +156,7 @@ export function deleteLoadedJpa(entity, id, jpaField, imports) {
             throw new ObjectOptimisticLockingFailureException(${entity.name}Jpa.class, entity.${id.getter}(), conflict);
         }
         deleteById(entity.${id.getter}());
+        return true;
     }`;
 }
 
@@ -162,7 +173,7 @@ export function deleteLoadedMongo(entity, id, imports) {
      */
     @Override
     @Transactional
-    public void ${DELETE_LOADED}(${entity.name} entity) {
+    public boolean ${DELETE_LOADED}(${entity.name} entity) {
         Long loaded = entity.getLockVersion() == null ? null : entity.getLockVersion().longValue();
         long fenced = loaded == null
                 ? 0
@@ -171,9 +182,14 @@ export function deleteLoadedMongo(entity, id, imports) {
                         new Update().inc("lockVersion", 1),
                         ${entity.name}Document.class).getMatchedCount();
         if (fenced == 0) {
+            // G127: si otra petición ya lo borró, es el «no encontrado» del handler y no un conflicto.
+            if (!mongoTemplate.exists(Query.query(Criteria.where("id").is(entity.${id.getter}())), ${entity.name}Document.class)) {
+                return false;
+            }
             throw new OptimisticLockingFailureException("${entity.name} " + entity.${id.getter}() + ": la versión cambió desde que se cargó");
         }
         deleteById(entity.${id.getter}());
+        return true;
     }`;
 }
 

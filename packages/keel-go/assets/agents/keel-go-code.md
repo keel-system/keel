@@ -139,7 +139,8 @@ escenario que ya estaba en verde.
      carga su raíz con `h.<repo>.LoadExpecting(ctx, command.ID, command.ExpectedVersions)` —nunca `FindByID`: la comparación con If-Match
      la hace el adaptador— y devuelve `Versioned[T]` con la versión que deja `Save`, no la cargada. Si BORRA, borra lo
      cargado con `h.<repo>.DeleteLoaded(ctx, <raíz>)`, nunca con `DeleteByID`: sin la versión, una edición confirmada
-     entre la carga y el borrado se borra sin 409. Nace ROJO a propósito;
+     entre la carga y el borrado se borra sin 409. Si devuelve `false`, otra petición la borró antes: el mismo
+     «no encontrado» que da la carga vacía, no un conflicto (G127). Nace ROJO a propósito;
    - `bash infra/check-idempotency.sh` en verde (si existe): cada listener usa la guarda en el orden que dicta el
      diseño (y mira su respuesta: un `_` en su `bool` no deduplica), cada handler idempotente usa el registro, cada
      barrido reclama su lote, cada evento se emite desde su agregado y el dispatcher del outbox está en

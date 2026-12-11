@@ -67,21 +67,23 @@ export function deletesLoaded(model, entity) {
 /** El método del puerto que borra con la versión cargada (G116). */
 export function deleteLoadedPort(entity) {
   return [
-    `borra el ${entity.name} que cargó ${LOAD_EXPECTING} con la versión que tenía al cargarlo: si otra escritura la cambió después, devuelve el 409 de concurrencia y no borra nada (una escritura condicional que borra nunca usa DeleteByID).`,
-    `${DELETE_LOADED}(ctx context.Context, e *${entity.name}) error`
+    `borra el ${entity.name} que cargó ${LOAD_EXPECTING} con la versión que tenía al cargarlo: si otra escritura la cambió después, devuelve el 409 de concurrencia y no borra nada; si otra petición ya lo BORRÓ, devuelve false sin error y el handler responde su «no encontrado», como la petición repetida (G127). Una escritura condicional que borra nunca usa DeleteByID.`,
+    `${DELETE_LOADED}(ctx context.Context, e *${entity.name}) (bool, error)`
   ];
 }
 
 const DELETE_LOADED_DOC = (port) => `// ${DELETE_LOADED} implementa domain.${port} (G116). Primero la VALLA: sube la versión solo si sigue siendo la que se
 // cargó, y así bloquea la fila hasta el commit. Si no casa, otra escritura ganó entre la carga y el borrado: el 409 de
-// concurrencia, sin borrar nada. Después borra por el camino de siempre (DeleteByID), en la misma transacción.`;
+// concurrencia, sin borrar nada; y si la fila ya no está, otra petición la borró: false, y el handler responde su «no
+// encontrado» (G127). Después borra por el camino de siempre (DeleteByID), en la misma transacción.`;
 
 /** El método del adaptador relacional (G116). `root` es el modelo de la tabla de la raíz. */
 export function deleteLoadedRelational(model, entity, { type, port, root, id, ph }) {
   const column = root.version?.column ?? 'lock_version';
   return `${DELETE_LOADED_DOC(port)}
-func (r *${type}) ${DELETE_LOADED}(ctx context.Context, e *domain.${entity.name}) error {
-	return r.tx.within(ctx, false, func(ctx context.Context, q DBTX) error {
+func (r *${type}) ${DELETE_LOADED}(ctx context.Context, e *domain.${entity.name}) (bool, error) {
+	deleted := false
+	err := r.tx.within(ctx, false, func(ctx context.Context, q DBTX) error {
 		version := e.${goExported(VERSION_FIELD)}()
 		if version == nil {
 			return errStaleVersion
@@ -95,18 +97,37 @@ func (r *${type}) ${DELETE_LOADED}(ctx context.Context, e *domain.${entity.name}
 			return err
 		}
 		if fenced == 0 {
+			// ¿Sigue la fila? La lectura BLOQUEA: en MySQL la de sin bloqueo ve la foto del principio de la transacción, y la
+			// fila borrada seguiría ahí.
+			var present int
+			err := q.QueryRowContext(ctx, ${goString(`SELECT 1 FROM ${root.table} WHERE ${root.idColumn} = ${ph(1)} FOR UPDATE`)}, e.${goExported(id.name)}()).Scan(&present)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
 			return errStaleVersion
 		}
-		return r.DeleteByID(ctx, e.${goExported(id.name)}())
+		if err := r.DeleteByID(ctx, e.${goExported(id.name)}()); err != nil {
+			return err
+		}
+		deleted = true
+		return nil
 	})
+	if err != nil {
+		return false, err
+	}
+	return deleted, nil
 }`;
 }
 
 /** El método del adaptador documental (G116). `version` es la del documento (`key`, `goType`); `idWrite` escribe `id`. */
 export function deleteLoadedDocument(entity, { type, port, constant, id, idWrite, version }) {
   return `${DELETE_LOADED_DOC(port)}
-func (r *${type}) ${DELETE_LOADED}(ctx context.Context, e *domain.${entity.name}) error {
-	return r.tx.write(ctx, func(ctx context.Context) error {
+func (r *${type}) ${DELETE_LOADED}(ctx context.Context, e *domain.${entity.name}) (bool, error) {
+	deleted := false
+	err := r.tx.write(ctx, func(ctx context.Context) error {
 		version := e.${goExported(VERSION_FIELD)}()
 		if version == nil {
 			return errStaleVersion
@@ -121,10 +142,25 @@ func (r *${type}) ${DELETE_LOADED}(ctx context.Context, e *domain.${entity.name}
 			return err
 		}
 		if fenced.MatchedCount == 0 {
+			err := documents.FindOne(ctx, bson.D{{Key: "_id", Value: ${idWrite}}}).Err()
+			if errors.Is(err, mongodriver.ErrNoDocuments) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
 			return errStaleVersion
 		}
-		return r.DeleteByID(ctx, ${id.name})
+		if err := r.DeleteByID(ctx, ${id.name}); err != nil {
+			return err
+		}
+		deleted = true
+		return nil
 	})
+	if err != nil {
+		return false, err
+	}
+	return deleted, nil
 }`;
 }
 

@@ -2492,7 +2492,7 @@ export function guardSampleCount(model, root) {
 /** Las muestras de las sondas de la escritura condicional: una por caso, las últimas de su raíz. */
 export function conditionalSampleCount(model, root) {
   if (!loadsExpecting(model, root)) return 0;
-  return deletesLoaded(model, root) ? 6 : 5;
+  return deletesLoaded(model, root) ? 7 : 5;
 }
 
 /**
@@ -2589,8 +2589,21 @@ export function conditionalWriteProbes(model, root, { state, first, port, id, co
             Assert.NotNull(await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel)));
             var current = await InScope(other => ${repo('other')}.LoadExpecting(saved.${id}, null, Cancel));
             Assert.NotNull(current);
-            await InScope(other => ${repo('other')}.DeleteLoaded(current, Cancel));
+            Assert.True(await InScope(other => ${repo('other')}.DeleteLoaded(current, Cancel)));
             Assert.Null(await InScope(other => ${repo('other')}.FindById(saved.${id}, Cancel)));
+        });`,
+          // CW-14 (G127): si otra petición BORRÓ la fila entre la carga y el borrado, no es un conflicto: false, sin lanzar,
+          // y el handler responde su «no encontrado», como la petición repetida.
+          `    [Fact]
+    public async Task ${root.name}_CW14_BorrarLoQueOtroYaBorroDevuelveFalse() =>
+        await InScope(async services =>
+        {
+            var saved = await ${repo('services')}.Save(new ${root.name}(${state(first + 6)}), Cancel);
+            long version = ${versionOf('saved')};
+            var mine = await InScope(other => ${repo('other')}.LoadExpecting(saved.${id}, new long[] { version }, Cancel));
+            Assert.NotNull(mine);
+            await InScope(other => ${repo('other')}.DeleteById(saved.${id}, Cancel));
+            Assert.False(await InScope(other => ${repo('other')}.DeleteLoaded(mine, Cancel)));
         });`
         ]
       : [])

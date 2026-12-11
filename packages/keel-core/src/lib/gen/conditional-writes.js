@@ -42,6 +42,11 @@ export const LOAD_EXPECTING = 'loadExpecting';
  * `loadExpecting`. Con `deleteById` la comparación quedaba en el SELECT y el DELETE iba sin versión: una edición
  * confirmada entre los dos se borraba sin el 409 de concurrencia. `deleteLoaded(<lo cargado>)` borra con
  * `WHERE … AND lock_version = <la cargada>`, y si no borra nada es la carrera (CW-13).
+ *
+ * G127 (decisión del usuario, 2026-12-11): si la fila YA NO EXISTE cuando llega la valla (otra petición la borró entre
+ * la carga y el borrado), no es un conflicto: `deleteLoaded` devuelve false y el handler responde el mismo «no
+ * encontrado» que daría la petición repetida, cuya carga ya no la encuentra (CW-14). El adaptador no conoce el error
+ * del diseño: por eso devuelve y no lanza. Si la fila sigue ahí con otra versión, el 409 de siempre.
  */
 export const DELETE_LOADED = 'deleteLoaded';
 export const VERSIONED_TYPE = 'Versioned';
@@ -312,7 +317,9 @@ export function conditionalWriteNote(model, operation, { read, load, versioned, 
       'No cargues con el método sin comparar ni compares a mano: el gate check-conditional-writes.sh lo vigila.' +
       (write.deletes && deleteCall
         ? ` Para borrar, llama a ${deleteCall} con lo que cargaste, no a ${deleteById}: borra con esa versión, y si otra ` +
-          'escritura la cambió después de cargarla sale el 409 de concurrencia en vez de borrar la versión nueva.'
+          'escritura la cambió después de cargarla sale el 409 de concurrencia en vez de borrar la versión nueva. ' +
+          'Si devuelve false, otra petición la borró entre la carga y el borrado: lanza el mismo error que cuando la carga ' +
+          'no la encuentra (el 404 que daría la petición repetida), no un conflicto.'
         : '') +
       (write.echoes
         ? ` Devuelve ${versioned} con la versión que deja el guardado (la que devuelve save, ya persistida), no la que cargaste: ` +
@@ -467,7 +474,9 @@ export const CW_CASES = [
   { id: 'CW-11', level: 'cache', asserts: 'un acierto de caché devuelve el mismo ETag que la lectura que lo llenó' },
   { id: 'CW-12', level: 'gate', asserts: 'el gate sale rojo sobre el proyecto recién generado y verde con la llamada escrita' },
   // G116: la carrera dentro del servidor en el BORRADO, la gemela de CW-5 para el save.
-  { id: 'CW-13', level: 'adapter', asserts: 'deleteLoaded con lo cargado y otra escritura confirmada entre la carga y el borrado sale el 409 de concurrencia y no borra la fila' }
+  { id: 'CW-13', level: 'adapter', asserts: 'deleteLoaded con lo cargado y otra escritura confirmada entre la carga y el borrado sale el 409 de concurrencia y no borra la fila' },
+  // G127: si otra petición BORRÓ la fila entre la carga y el borrado, no es un conflicto sino el «no encontrado».
+  { id: 'CW-14', level: 'adapter', asserts: 'deleteLoaded con lo cargado y la fila ya borrada por otra petición devuelve false, sin lanzar; con la fila borrada devuelve true' }
 ];
 
 /** Los sabotajes, con el mismo id en los cuatro: verde significa que cada uno cae en exactamente sus casos. */
@@ -481,7 +490,9 @@ export const CW_SABOTAGES = [
   { id: 'cw-cors', breaks: 'ETag no se expone', falls: ['CW-9'] },
   { id: 'cw-cache-etag', breaks: 'la caché guarda solo el cuerpo', falls: ['CW-11'] },
   { id: 'cw-gate', breaks: 'el gate no mira el handler', falls: ['CW-12'] },
-  { id: 'cw-delete-unversioned', breaks: 'deleteLoaded borra sin la versión cargada', falls: ['CW-13'] }
+  // Sin la valla tampoco sabe que la fila ya no está: devuelve true y cae también CW-14 (medido en keel-nest, 2026-12-11).
+  { id: 'cw-delete-unversioned', breaks: 'deleteLoaded borra sin la versión cargada', falls: ['CW-13', 'CW-14'] },
+  { id: 'cw-delete-gone-conflict', breaks: 'deleteLoaded lanza el conflicto aunque la fila ya no exista', falls: ['CW-14'] }
 ];
 
 function allOperations(model) {

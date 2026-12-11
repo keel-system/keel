@@ -102,22 +102,24 @@ export function deletesLoaded(model, entity) {
 export function deleteLoadedPort(entity) {
   return `    /// <summary>
     /// Borra el agregado que cargó ${LOAD_EXPECTING_METHOD} con la versión que tenía al cargarlo: si otra escritura la cambió
-    /// después, lanza OptimisticLockConflict (el 409 de concurrencia) y no borra nada. Una escritura condicional que borra
-    /// nunca usa DeleteById.
+    /// después, lanza OptimisticLockConflict (el 409 de concurrencia) y no borra nada. Si otra petición ya lo BORRÓ, devuelve
+    /// false sin lanzar: el handler responde su «no encontrado», como la petición repetida (G127). Una escritura condicional
+    /// que borra nunca usa DeleteById.
     /// </summary>
-    Task ${DELETE_LOADED_METHOD}(${entity.name} entity, CancellationToken cancellationToken = default);`;
+    Task<bool> ${DELETE_LOADED_METHOD}(${entity.name} entity, CancellationToken cancellationToken = default);`;
 }
 
 const DELETE_LOADED_COMMENT = `                // Primero la VALLA (G116): sube la versión solo si sigue siendo la que se cargó, y así bloquea el
                 // agregado hasta el commit. Si no casa, otra escritura ganó entre la carga y el borrado: el 409 de
-                // concurrencia, sin borrar nada. Después borra por el camino de siempre (DeleteById), en la misma transacción.`;
+                // concurrencia, sin borrar nada; y si la fila ya no está, otra petición la borró: false, y el handler responde
+                // su «no encontrado» (G127). Después borra por el camino de siempre (DeleteById), en la misma transacción.`;
 
 /** El método del adaptador relacional (G116): la valla con ExecuteUpdate y el borrado de siempre. */
 export function deleteLoadedRelational(entity, { row, idProp }) {
   const version = csMember(VERSION_FIELD);
-  return `    public async Task ${DELETE_LOADED_METHOD}(${entity.name} entity, CancellationToken cancellationToken = default)
+  return `    public async Task<bool> ${DELETE_LOADED_METHOD}(${entity.name} entity, CancellationToken cancellationToken = default)
     {
-        await transactions.InTransaction(
+        return await transactions.InTransaction(
             async () =>
             {
 ${DELETE_LOADED_COMMENT}
@@ -129,6 +131,15 @@ ${DELETE_LOADED_COMMENT}
                         .ExecuteUpdateAsync(set => set.SetProperty(r => r.${version}, r => r.${version} + 1), cancellationToken);
                 if (fenced == 0)
                 {
+                    // ¿Sigue la fila? Con un UPDATE y no con una lectura: en MySQL la lectura sin bloqueo ve la foto del
+                    // principio de la transacción, y la fila borrada seguiría ahí. Si la toca, el conflicto deshace la subida.
+                    var present = await db.Set<${row}>()
+                        .Where(r => r.${idProp} == entity.${idProp})
+                        .ExecuteUpdateAsync(set => set.SetProperty(r => r.${version}, r => r.${version} + 1), cancellationToken);
+                    if (present == 0)
+                    {
+                        return false;
+                    }
                     throw new OptimisticLockConflict(${csString(entity.name)}, entity.${idProp}.ToString());
                 }
                 // La valla no pasa por el rastreador: lo que la petición ya cargó lleva la versión de antes.
@@ -144,9 +155,9 @@ ${DELETE_LOADED_COMMENT}
 /** El método del adaptador documental (G116). `idFilter` es el filtro por el id, escrito sobre la variable `idName`. */
 export function deleteLoadedDocument(entity, { idName, idProp, idFilter, column, versionBson }) {
   const version = csMember(VERSION_FIELD);
-  return `    public async Task ${DELETE_LOADED_METHOD}(${entity.name} entity, CancellationToken cancellationToken = default)
+  return `    public async Task<bool> ${DELETE_LOADED_METHOD}(${entity.name} entity, CancellationToken cancellationToken = default)
     {
-        await transactions.InTransaction(
+        return await transactions.InTransaction(
             async () =>
             {
 ${DELETE_LOADED_COMMENT}
@@ -166,6 +177,15 @@ ${DELETE_LOADED_COMMENT}
                 }
                 if (fenced == 0)
                 {
+                    var present = await Collection.CountDocumentsAsync(
+                        transactions.Session!,
+                        ${idFilter},
+                        new CountOptions { Limit = 1 },
+                        cancellationToken);
+                    if (present == 0)
+                    {
+                        return false;
+                    }
                     throw new OptimisticLockConflict(${csString(entity.name)}, entity.${idProp}.ToString());
                 }
                 await DeleteById(${idName}, cancellationToken);

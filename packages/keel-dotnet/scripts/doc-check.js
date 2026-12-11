@@ -185,6 +185,8 @@ const SABOTAGES = {
   // La escritura condicional (api.concurrency): con --only=catalog-conditional-mongo, cada uno cae en su caso CW.
   'cw-ignore-expected': ['Repositories/ProductRepository.cs', 'expectedVersions.Contains(version)', 'expectedVersions.Count >= 0'],
   'cw-stale-version': ['Repositories/ProductRepository.cs', 'return ToDomainProduct(new BsonDocument(', 'return expected is not null ? entity : ToDomainProduct(new BsonDocument('],
+  // La fila que otra petición ya borró sale como el conflicto y no como false (G127): cae CW-14.
+  'cw-delete-gone-conflict': ['Repositories/ProductRepository.cs', 'if (present == 0)', 'if (present < 0)'],
   // El borrado condicional borra aunque la valla de la versión no case (G116): cae CW-13.
   'cw-delete-unversioned': ['Repositories/ProductRepository.cs', '                if (fenced == 0)' + NL + '                {' + NL + '                    throw new OptimisticLockConflict', '                if (fenced < 0)' + NL + '                {' + NL + '                    throw new OptimisticLockConflict'],
   'cw-collapse-409': [

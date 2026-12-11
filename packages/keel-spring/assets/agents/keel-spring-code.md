@@ -84,7 +84,8 @@ corto a romper un escenario que ya estaba en verde.
    If-Match la hace el adaptador— y, si devuelve su raíz, devuelve `Versioned<T>` con la versión
    del agregado que deja `save(...)`, no la del cargado. Si BORRA, borra lo cargado con
    `deleteLoaded(<raíz>)`, nunca con `deleteById`: sin la versión, una edición confirmada entre la
-   carga y el borrado se borra sin 409. La lectura que da el ETag devuelve
+   carga y el borrado se borra sin 409. Si devuelve `false`, otra petición la borró antes: el mismo
+   «no encontrado» que da la carga vacía, no un conflicto (G127). La lectura que da el ETag devuelve
    `Versioned<T>` con la del agregado leído. `infra/check-conditional-writes.sh` lo comprueba.
    Con lecturas acotadas (`reads`, DSL 2.27), el alcance lo construye el borde desde el token y
    llega en `query.readScope()`; el adaptador ya filtra con él: el finder lo recibe como último

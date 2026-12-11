@@ -30,7 +30,9 @@ export const DB_SABOTAGES = {
   },
   // …y el conflicto de la ventana entre la carga y el guardado sale como la precondición, no como el 409.
   // …y el borrado condicional borra aunque la valla de la versión no case (G116).
-  'cw-delete-unversioned': { files: REPOSITORY, from: '\t\tif fenced == 0 {', to: '\t\tif fenced < 0 {', expect: /_CW13_/ },
+  'cw-delete-unversioned': { files: REPOSITORY, from: '\t\tif fenced == 0 {', to: '\t\tif fenced < 0 {', expect: /_CW13_|_CW14_/ },
+  // La fila que otra petición ya borró sale como el conflicto y no como false (G127): cae CW-14.
+  'cw-delete-gone-conflict': { files: REPOSITORY, from: '\t\t\tif errors.Is(err, sql.ErrNoRows) {\n\t\t\t\treturn nil', to: '\t\t\tif errors.Is(err, sql.ErrNoRows) && false {\n\t\t\t\treturn nil', expect: /_CW14_/ },
   'cw-collapse-409': { files: ERRORS, from: 'domain.Errorf(domain.ErrConcurrentModification,', to: 'domain.Errorf(domain.ErrPreconditionFailed,', expect: /_CW5_/, also: /_StaleVersion|_ExhaustedConflict|_DeadlockIsRetried/ },
   // El reclamo (cola y guarda) cambia el estado sin subir la versión: una copia leída antes lo pisa (GV-1). El `AND <estado>
   // IN` lo separa del UPDATE del save, que sube la suya y casa por versión.

@@ -18,7 +18,7 @@ import { FIXTURES_DIR } from './helpers/workspace.js';
 const GENERATORS = {
   'keel-go': {
     plan: planGo,
-    port: [/internal\/domain\/product_repository\.go$/, /DeleteLoaded\(ctx context\.Context, e \*Product\) error/],
+    port: [/internal\/domain\/product_repository\.go$/, /DeleteLoaded\(ctx context\.Context, e \*Product\) \(bool, error\)/],
     adapter: [/internal\/infrastructure\/(postgres|mongo)\/product_repository\.go$/, /func \(r \*ProductRepository\) DeleteLoaded\(/],
     handler: /delete_product_command_handler\.go$/,
     update: /update_product_command_handler\.go$/,
@@ -26,24 +26,24 @@ const GENERATORS = {
   },
   'keel-dotnet': {
     plan: planDotnet,
-    port: [/IProductRepository\.cs$/, /Task DeleteLoaded\(Product entity, CancellationToken cancellationToken = default\);/],
-    adapter: [/Infrastructure\/Persistence\/Repositories\/ProductRepository\.cs$/, /public async Task DeleteLoaded\(Product entity/],
+    port: [/IProductRepository\.cs$/, /Task<bool> DeleteLoaded\(Product entity, CancellationToken cancellationToken = default\);/],
+    adapter: [/Infrastructure\/Persistence\/Repositories\/ProductRepository\.cs$/, /public async Task<bool> DeleteLoaded\(Product entity/],
     handler: /DeleteProductCommandHandler\.cs$/,
     update: /UpdateProductCommandHandler\.cs$/,
     call: 'DeleteLoaded'
   },
   'keel-nest': {
     plan: planNest,
-    port: [/domain\/repository\/product-repository\.ts$/, /abstract deleteLoaded\(entity: Product\): Promise<void>;/],
-    adapter: [/product-repository-impl\.ts$/, /async deleteLoaded\(entity: Product\): Promise<void>/],
+    port: [/domain\/repository\/product-repository\.ts$/, /abstract deleteLoaded\(entity: Product\): Promise<boolean>;/],
+    adapter: [/product-repository-impl\.ts$/, /async deleteLoaded\(entity: Product\): Promise<boolean>/],
     handler: /delete-product-command-handler\.ts$/,
     update: /update-product-command-handler\.ts$/,
     call: 'deleteLoaded'
   },
   'keel-spring': {
     plan: planSpring,
-    port: [/domain\/repository\/ProductRepository\.java$/, /void deleteLoaded\(Product entity\);/],
-    adapter: [/ProductRepositoryImpl\.java$/, /public void deleteLoaded\(Product entity\)/],
+    port: [/domain\/repository\/ProductRepository\.java$/, /boolean deleteLoaded\(Product entity\);/],
+    adapter: [/ProductRepositoryImpl\.java$/, /public boolean deleteLoaded\(Product entity\)/],
     handler: /DeleteProductCommandHandler\.java$/,
     update: /UpdateProductCommandHandler\.java$/,
     call: 'deleteLoaded'

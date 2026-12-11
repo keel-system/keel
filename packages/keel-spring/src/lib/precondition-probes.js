@@ -64,6 +64,7 @@ export function adapterTestClass(model, { packages, document, datasource, collab
     'org.springframework.dao.OptimisticLockingFailureException',
     `${packages.errors}.PreconditionFailedException`,
     `${packages.errors}.DomainException`,
+    'static org.junit.jupiter.api.Assertions.assertDoesNotThrow',
     'static org.junit.jupiter.api.Assertions.assertEquals',
     'static org.junit.jupiter.api.Assertions.assertFalse',
     'static org.junit.jupiter.api.Assertions.assertThrows',
@@ -168,8 +169,29 @@ ${document
         assertFalse(thrown instanceof PreconditionFailedException, "CW-13: el conflicto del borrado salió como 412");
         assertTrue(concurrencyConflict(thrown), "CW-13: no es el conflicto de concurrencia (409): " + thrown);
         assertTrue(${port}.findById(saved.${id}).isPresent(), "CW-13: el borrado perdedor se llevó la versión del otro");
-        ${port}.deleteLoaded(${port}.loadExpecting(saved.${id}, null).orElseThrow());
+        assertTrue(${port}.deleteLoaded(${port}.loadExpecting(saved.${id}, null).orElseThrow()), "CW-14: borrar con la versión vigente no devolvió true");
         assertTrue(${port}.findById(saved.${id}).isEmpty(), "CW-13: con la versión vigente no borró");
+    }`);
+      // CW-14 (G127): si otra petición BORRÓ la fila entre la carga y el borrado, no es un conflicto: devuelve false y el
+      // handler responde su «no encontrado», como la petición repetida.
+      tests.push(`
+    @Test
+    void cw14_${name}_borrarLoQueOtroYaBorroDevuelveFalse() {
+${saved()}
+${document
+  ? `        ${entity.name} mine = ${port}.loadExpecting(saved.${id}, List.of(version)).orElseThrow();
+        ${port}.deleteById(saved.${id});
+        boolean deleted = assertDoesNotThrow(() -> ${port}.deleteLoaded(mine), "CW-14: la fila ya borrada salió como conflicto");`
+  : `        // Como en un handler: cargar y borrar en UNA transacción, y otra petición que la borra confirmada en medio.
+        TransactionTemplate handler = new TransactionTemplate(transactions);
+        TransactionTemplate other = new TransactionTemplate(transactions);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        boolean deleted = assertDoesNotThrow(() -> handler.execute(status -> {
+            ${entity.name} mine = ${port}.loadExpecting(saved.${id}, List.of(version)).orElseThrow();
+            other.executeWithoutResult(inner -> ${port}.deleteById(saved.${id}));
+            return ${port}.deleteLoaded(mine);
+        }), "CW-14: la fila ya borrada salió como conflicto");`}
+        assertFalse(deleted, "CW-14: devolvió true sobre una fila que ya no existía");
     }`);
     }
   }
