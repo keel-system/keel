@@ -10,6 +10,8 @@ Una sonda es un diseño CORTO (una o dos raíces, de 2 a 6 operaciones, de 6 a 1
 
 Una sonda es SINTÉTICA: cuando el método pide una decisión de negocio, la toma quien la diseña y la deja escrita en `decisions.yaml` (aceptada, con su motivo). Lo que no se hace es dejarla abierta: con `--ready` en rojo la corrida mezcla los huecos del diseño con los del generador.
 
+**El alcance va escrito.** La cabecera de `validation-scenarios.md` lleva un párrafo `> **Alcance.**` que dice que la sonda solo cubre los rechazos de entrada que nombran sus escenarios: el resto de los 400 de validación los mide la prueba emitida de la API. Sin él, un agente reporta como designGap que falta un escenario por restricción (ruido de la tanda de purchase-orders, 2026-12-10). Cambiar esa cabecera no toca el careo ni `--ready`.
+
 ## Los laterales de la sonda (`probes/<n>/`, fuera del DSL)
 
 - `probe.yaml`: `probe`, `source` (de dónde salió), `mechanisms` (ids de `keel-core/src/lib/gen/mechanisms.js`; `probe-coverage.js` avisa de uno que no exista), `scenarios`, `operations`, `target-minutes`.
