@@ -22,16 +22,61 @@ export const RACE_REDISPATCH_ATTEMPTS = 3;
  * Las líneas de la nota de un mensaje cuya operación compite con otras (`races`), con `invalid` (cómo se llama la
  * transición inválida en el lenguaje) y `conflict` (cómo se reconoce el conflicto de versión).
  */
-export function raceNoteLines({ races, invalid, conflict }) {
+export function raceNoteLines({ races, invalid, conflict, helper = null }) {
   return [
     `Compite con ${races.join(', ')}: sacan la entidad del mismo estado. Si al despachar la transición se rechaza porque otro llegó ` +
       `antes (${invalid}), es la carrera resuelta y NO un fallo: confirma el mensaje y no lo reintentes.`,
     `El conflicto de versión (${conflict}) NO es esa carrera: alguien escribió la fila entre tu lectura y tu commit —otra entrega, ` +
-      'pero también una operación que no transiciona— y la transición puede seguir siendo legal. Vuelve a DESPACHAR en el acto, ' +
-      `releyendo, hasta ${RACE_REDISPATCH_ATTEMPTS} veces: si el otro camino ya movió el estado, acabará en la transición inválida; ` +
-      'si no, se aplica. Confirmarlo como carrera pierde el mensaje.'
+      'pero también una operación que no transiciona— y la transición puede seguir siendo legal. ' +
+      redispatchSentence(helper) +
+      ': si el otro camino ya movió el estado, acabará en la transición inválida; si no, se aplica. Confirmarlo como carrera pierde el mensaje.'
   ];
 }
+
+/**
+ * G136 (comparación de agentes, 2026-12-11): la frase que manda volver a despachar. Con `helper` (la llamada que emite el
+ * generador), lo nombra y prohíbe el bucle propio: las skills pedían escribirlo y unos agentes lo hacían y otros no (4 de 4
+ * en stock-reservation, 1 de 4 en mailer-guard-mongo), así que el mismo diseño reintentaba o descartaba según el agente.
+ */
+function redispatchSentence(helper) {
+  return helper
+    ? `Vuelve a DESPACHAR en el acto con ${helper}, que relee y lo intenta hasta ${RACE_REDISPATCH_ATTEMPTS} veces en total; no escribas tu propio bucle`
+    : `Vuelve a DESPACHAR en el acto, releyendo, hasta ${RACE_REDISPATCH_ATTEMPTS} veces`;
+}
+
+/**
+ * Lo que hace el helper de cada generador, como referencia ejecutable: `dispatch()` lanza o devuelve, `isConflict(error)` dice
+ * si es el conflicto de versión. Despacha como mucho RACE_REDISPATCH_ATTEMPTS veces EN TOTAL (el primero y hasta dos más, que es
+ * lo que escribían los cuatro agentes); agotadas, o ante cualquier otro error, el error sigue su curso.
+ */
+export function redispatchOnConflict(dispatch, isConflict) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return dispatch();
+    } catch (error) {
+      if (!isConflict(error) || attempt >= RACE_REDISPATCH_ATTEMPTS) throw error;
+    }
+  }
+}
+
+/**
+ * Los casos que ejecuta la prueba del helper de cada generador: `script` es lo que hace cada despacho sucesivo (`ok`,
+ * `conflict` o `other`), `calls` cuántos despachos hace el helper y `outcome` cómo acaba (`applied`, o el error que se propaga).
+ */
+export const REDISPATCH_CASES = [
+  { id: 'RD-1', script: ['ok'], calls: 1, outcome: 'applied' },
+  { id: 'RD-2', script: ['conflict', 'ok'], calls: 2, outcome: 'applied' },
+  { id: 'RD-3', script: ['conflict', 'conflict', 'ok'], calls: 3, outcome: 'applied' },
+  { id: 'RD-4', script: ['conflict', 'conflict', 'conflict', 'ok'], calls: 3, outcome: 'conflict' },
+  { id: 'RD-5', script: ['other', 'ok'], calls: 1, outcome: 'other' },
+  { id: 'RD-6', script: ['conflict', 'other', 'ok'], calls: 2, outcome: 'other' }
+];
+
+/** Los sabotajes del helper, con el mismo id en los cuatro: verde significa que cada uno cae en exactamente sus casos. */
+export const REDISPATCH_SABOTAGES = [
+  { id: 'rd-no-redispatch', breaks: 'el conflicto se propaga al primer intento', falls: ['RD-2', 'RD-3', 'RD-4', 'RD-6'] },
+  { id: 'rd-any-error', breaks: 'reintenta también lo que no es conflicto', falls: ['RD-5', 'RD-6'] }
+];
 
 /** Lo que la nota y las skills de los cuatro tienen que decir siempre: la prueba de paridad lo busca. */
 export const RACE_NOTE_MARKERS = ['es la carrera resuelta y NO un fallo', 'NO es esa carrera', 'Vuelve a DESPACHAR en el acto'];
@@ -54,11 +99,11 @@ export function triggerWritesVersionedRoot(model, sub, rootOf) {
 }
 
 /** La línea de la nota de una suscripción `tryRecord` sobre una raíz versionada, con `conflict` en el lenguaje del generador. */
-export function claimedConflictLine({ conflict }) {
+export function claimedConflictLine({ conflict, helper = null }) {
   return (
     `El conflicto de versión (${conflict}) no es un fallo del handler: alguien escribió la misma raíz entre tu lectura y tu commit, ` +
-    'y el mensaje ya está marcado, así que ni la reentrega lo salvaría. Vuelve a DESPACHAR en el acto, releyendo, ' +
-    `hasta ${RACE_REDISPATCH_ATTEMPTS} veces; solo si se agotan, el fallo sigue su curso.`
+    `y el mensaje ya está marcado, así que ni la reentrega lo salvaría. ${redispatchSentence(helper)}; solo si se agotan, el fallo ` +
+    'sigue su curso.'
   );
 }
 
