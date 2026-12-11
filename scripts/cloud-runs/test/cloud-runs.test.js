@@ -312,3 +312,10 @@ test('el archivo del mongod embebido va a la ruta de la caché de flapdoodle', a
     fs.rmSync(design, { recursive: true, force: true });
   }
 });
+
+test('triage: los minutos son de reloj, de agent.start a agent.end', async () => {
+  const { wallMinutes } = await import('../lib/triage.js');
+  assert.equal(wallMinutes('2026-12-11T01:16:57Z\n', '2026-12-11T01:20:44Z\n'), 3.8);
+  assert.equal(wallMinutes('2026-12-11T01:16:57Z', null), null, 'sin fin, la suma de los result');
+  assert.equal(wallMinutes('basura', '2026-12-11T01:20:44Z'), null);
+});

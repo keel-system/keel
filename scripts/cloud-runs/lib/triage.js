@@ -84,6 +84,14 @@ export function scenarioVerdict(jsonlText) {
   return { verdict, scenarios: scenarios ? Number(scenarios[1]) : null, line: `RESULTADO: ${verdict}${rest}`.trim().slice(0, 240) };
 }
 
+/** Los minutos entre dos marcas ISO de `date -u`, con un decimal, o null si falta alguna o no se leen. */
+export function wallMinutes(start, end) {
+  const from = Date.parse(String(start ?? '').trim());
+  const to = Date.parse(String(end ?? '').trim());
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return null;
+  return Math.round((to - from) / 6000) / 10;
+}
+
 const readIf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
 
 /** El triage de UNA corrida traída: `runDir` es <lote>/<clave>/, con los logs y el proyecto. */
@@ -91,6 +99,11 @@ export async function triageRun(runDir, projectName) {
   const jsonl = readIf(path.join(runDir, 'agent.jsonl')) ?? '';
   const errText = readIf(path.join(runDir, 'agent.err')) ?? '';
   const usage = agentUsage(jsonl);
+  // Los minutos de RELOJ, de agent.start a agent.end: `duration_ms` de cada `result` solo cubre su vuelta del orquestador,
+  // no lo que corren los subagentes en medio, y la suma se quedaba en la mitad (control de la sonda de telemetría,
+  // 2026-12-10). Sin las dos marcas, la suma de siempre.
+  const wall = wallMinutes(readIf(path.join(runDir, 'agent.start')), readIf(path.join(runDir, 'agent.end')));
+  if (wall != null) usage.durationMinutes = wall;
   const projectDir = path.join(runDir, projectName);
   const triage = {
     project: projectName,
