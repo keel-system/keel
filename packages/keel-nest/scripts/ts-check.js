@@ -54,7 +54,15 @@ const SABOTAGES = {
   'cw-no-428': ['catalog-conditional', 'rest/conditional-requests.ts', 'if (required) throw new PreconditionRequiredException();', 'if (required) return null;'],
   'cw-weak-match': ['catalog-conditional', 'rest/conditional-requests.ts', 'const STRONG_VERSION = /^"(0|', 'const STRONG_VERSION = /^(?:W\\/)?"(0|'],
   'cw-error-map': ['catalog-conditional', 'errors/precondition-failed-exception.ts', 'static readonly STATUS = 412;', 'static readonly STATUS = 409;'],
-  'cw-cors': ['shop-conditional', 'security/cors-policy.ts', ", 'ETag'];", '];']
+  'cw-cors': ['shop-conditional', 'security/cors-policy.ts', ", 'ETag'];", '];'],
+  // G141: el dominio importa de la infraestructura (lo que hacía el puerto best-effort en domain/events). La frontera
+  // hexagonal por silueta tiene que caer en las tres de metering-digest, y solo en ellas.
+  'domain-imports-infra': [
+    'metering-digest',
+    'domain/events/domain-event.ts',
+    "import type { EventMetadata } from './event-metadata.js';",
+    "import type { EventMetadata } from './event-metadata.js';\nimport type { DailyDigestClosedIntegrationEvent } from '../../infrastructure/messaging/events/daily-digest-closed-integration-event.js';\nexport type ProbeLeak = DailyDigestClosedIntegrationEvent;"
+  ]
 };
 /** Los sabotajes del proyecto de referencia: [archivo, texto emitido, texto saboteado]. */
 const REFERENCE_SABOTAGES = {
@@ -236,7 +244,10 @@ for (const { name: fixture, derived, broker, paymentGateway, telemetry } of silh
     console.error(`--- ${name}\n${run.stdout}${run.stderr}`);
     continue;
   }
-  const architecture = spawnSync(process.execPath, [depcruise, 'src', '--config', '.dependency-cruiser.json'], { cwd: dir, encoding: 'utf8' });
+  // Solo la frontera ENTRE capas (--include-only ^src): la silueta enlaza el node_modules del proyecto de referencia, y
+  // dependency-cruiser resolvería los paquetes por su ruta real, fuera de node_modules; la regla de los paquetes ya la juzga
+  // el proyecto de referencia, arriba.
+  const architecture = spawnSync(process.execPath, [depcruise, 'src', '--include-only', '^src', '--config', '.dependency-cruiser.json'], { cwd: dir, encoding: 'utf8' });
   if (architecture.status !== 0) {
     failedArchitecture.push(name);
     console.error(`--- ${name} (frontera hexagonal)

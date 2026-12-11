@@ -33,6 +33,26 @@ export const STORAGE_SABOTAGES = [
     packages: './internal/httpapi/',
     fails: 'TestUnaSubidaVaciaEchaEnFaltaLoPrimeroQueElMensajePideComoKeelSpring'
   },
+  // G138: la lista con el tipo crudo (un tipo admitido con un parámetro da 415) y la firma con el tipo crudo (con un
+  // parámetro no encuentra la firma y acepta cualquier contenido): cada uno cae en sus casos MT-*.
+  {
+    id: 'mt-raw-type',
+    what: 'la lista del bucket se compara con el tipo declarado entero, parámetros incluidos',
+    file: 'internal/domain/bucket_policy.go',
+    find: 'slices.Contains(p.allowedContentTypes, MediaTypeBase(contentType))',
+    replace: 'slices.Contains(p.allowedContentTypes, strings.ToLower(contentType))',
+    packages: './internal/domain/',
+    fails: 'TestBucketPolicyComparaPorElTipoBase'
+  },
+  {
+    id: 'mt-raw-signature',
+    what: 'la firma se busca por el tipo declarado entero: con un parámetro no la encuentra y acepta cualquier contenido',
+    file: 'internal/domain/bucket_policy.go',
+    find: 'contentSignatures[MediaTypeBase(declaredContentType)]',
+    replace: 'contentSignatures[strings.ToLower(declaredContentType)]',
+    packages: './internal/domain/',
+    fails: 'TestBucketPolicyComparaPorElTipoBase'
+  },
   {
     id: 'signature',
     what: 'la firma del contenido no se mira: cualquier binario pasa por su tipo declarado',

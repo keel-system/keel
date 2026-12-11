@@ -21,7 +21,7 @@
 //     con el code canónico (errors.js).
 
 import { usesTelemetry } from '@keel-system/keel-core/gen/telemetry-vocabulary';
-import { CONTENT_SIGNATURES } from '@keel-system/keel-core/gen/content-signatures';
+import { CONTENT_SIGNATURES, MEDIA_TYPE_ALLOWED, MEDIA_TYPE_CASES } from '@keel-system/keel-core/gen/content-signatures';
 import { declaredErrorFor, effectiveErrorCode } from '@keel-system/keel-core/gen/declared-errors';
 import { storageYaml, multipartFileLimitBytes } from '@keel-system/keel-core/gen/storage-config';
 import { STORAGE, devtoolsContainer, storageContainer } from '@keel-system/keel-core/gen/infra-catalog';
@@ -64,7 +64,8 @@ export const UPLOAD_NOTE_NAMES_GO = {
   constant: bucketConstant,
   bucketRef: (constant) => `domain.${constant}`,
   allowsSize: 'AllowsSize',
-  allowsContent: 'AllowsContent'
+  allowsContent: 'AllowsContent',
+  baseType: 'domain.MediaTypeBase'
 };
 
 /** ¿Sube un binario la operación? Entonces su handler comprueba la política del bucket y llama al puerto. */
@@ -431,7 +432,7 @@ func (p BucketPolicy) AllowsContent(content []byte, declaredContentType string) 
 // AllowsContentType dice si el MIME DECLARADO está admitido. Sin tipos declarados no hay restricción. Comprobar solo
 // esto es confiar en lo que dice el cliente: usa AllowsContent siempre que tengas los bytes delante.
 func (p BucketPolicy) AllowsContentType(contentType string) bool {
-	return len(p.allowedContentTypes) == 0 || slices.Contains(p.allowedContentTypes, strings.ToLower(contentType))
+	return len(p.allowedContentTypes) == 0 || slices.Contains(p.allowedContentTypes, MediaTypeBase(contentType))
 }
 
 // AllowsSize dice si el tamaño cabe. Sin límite declarado, siempre.
@@ -462,6 +463,14 @@ var contentSignatures = map[string][][]signaturePart{
 ${signatureTable()}
 }
 
+// MediaTypeBase es el tipo base de un MIME declarado (RFC 9110 § 8.3.1): tipo/subtipo, sin parámetros ni espacios y en
+// minúsculas («Application/PDF; name=a.pdf» es application/pdf). Es lo que se compara con el bucket y lo que el caso de
+// uso guarda como tipo del archivo.
+func MediaTypeBase(declaredContentType string) string {
+	base, _, _ := strings.Cut(declaredContentType, ";")
+	return strings.ToLower(strings.TrimSpace(base))
+}
+
 // MatchesSignature dice si el contenido casa con el tipo declarado, mirando sus primeros bytes. El Content-Type de una
 // parte multipart lo elige el cliente, así que por sí solo no distingue una imagen de un ejecutable renombrado.
 //
@@ -469,7 +478,9 @@ ${signatureTable()}
 // porque no tiene firma que comprobar. Un contenido vacío tampoco se juzga aquí: eso es una subida rota, y su error es
 // el de la entrada (FILE_UNREADABLE).
 func MatchesSignature(content []byte, declaredContentType string) bool {
-	alternatives, known := contentSignatures[strings.ToLower(declaredContentType)]
+	// Por el tipo BASE: con el tipo crudo, un parámetro («; name=x») haría que no encontrara la firma y aceptara cualquier
+	// contenido (G138).
+	alternatives, known := contentSignatures[MediaTypeBase(declaredContentType)]
 	if !known || len(content) == 0 {
 		return true
 	}
@@ -507,6 +518,27 @@ function bucketPolicyTest(model) {
 // place copia data en content a partir de offset.
 func place(content []byte, offset int, data ...byte) {
 	copy(content[offset:], data)
+}
+
+// TestBucketPolicyComparaPorElTipoBase: los casos MT-* de keel-core (gen/content-signatures.js). El tipo declarado se
+// compara y se busca su firma por su tipo base, sin parámetros ni mayúsculas (G138).
+func TestBucketPolicyComparaPorElTipoBase(t *testing.T) {
+	policy := domain.NewBucketPolicy("files", "svc-files", false, 0, []string{${MEDIA_TYPE_ALLOWED.map((type) => goString(type)).join(', ')}}, 0)
+	cases := []struct {
+		id, declared, base string
+		content            []byte
+		admits             bool
+	}{
+${MEDIA_TYPE_CASES.map((c) => `		{${goString(c.id)}, ${goString(c.declared)}, ${goString(c.base)}, []byte{${c.content.map((b) => `0x${b.toString(16).toUpperCase().padStart(2, '0')}`).join(', ')}}, ${c.admits}},`).join('\n')}
+	}
+	for _, c := range cases {
+		if got := domain.MediaTypeBase(c.declared); got != c.base {
+			t.Errorf("%s: MediaTypeBase(%q) = %q, quiero %q", c.id, c.declared, got, c.base)
+		}
+		if got := policy.AllowsContent(c.content, c.declared); got != c.admits {
+			t.Errorf("%s: AllowsContent(%q) = %v, quiero %v", c.id, c.declared, got, c.admits)
+		}
+	}
 }
 
 // TestMatchesSignatureReconoceCadaTipoDeLaTabla: cada MIME con firma conocida casa con su firma, no con otra, y su

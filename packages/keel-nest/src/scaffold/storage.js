@@ -207,14 +207,26 @@ ${entries.join(',\n')}
  * ACEPTA, porque no tiene firma que comprobar. Para esos formatos la única comprobación posible es la del tipo
  * declarado.
  */
+/** El tipo base de un MIME declarado (RFC 9110 § 8.3.1): sin parámetros ni espacios y en minúsculas. */
+function baseType(declaredContentType: string): string {
+  return declaredContentType.split(';')[0].trim().toLowerCase();
+}
+
 export const ContentSignature = {
+  /** El tipo base de un MIME declarado (RFC 9110 § 8.3.1): sin parámetros ni espacios y en minúsculas. */
+  baseType(declaredContentType: string): string {
+    return baseType(declaredContentType);
+  },
+
   /**
    * ¿El contenido casa con el tipo declarado? true también cuando el tipo no tiene firma conocida. Un contenido
    * vacío tampoco se juzga aquí: eso es una subida rota, y su error es el del framework (FILE_UNREADABLE).
    */
   matches(content: Uint8Array | null, declaredContentType: string | null): boolean {
     if (declaredContentType == null) return true;
-    const alternatives = SIGNATURES.get(declaredContentType.toLowerCase());
+    // Por el tipo BASE: con el tipo crudo, un parámetro (\`; name=x\`) haría que no encontrara la firma y aceptara cualquier
+    // contenido (G138).
+    const alternatives = SIGNATURES.get(baseType(declaredContentType));
     if (alternatives == null) return true;
     if (content == null || content.length === 0) return true;
     return alternatives.some((parts) => parts.every((part) => startsWith(content, part)));
@@ -272,7 +284,15 @@ export class BucketPolicy {
    * lo que dice el cliente: usa \`allowsContent\` siempre que tengas los bytes delante.
    */
   allowsContentType(contentType: string | null): boolean {
-    return this.allowedContentTypes.length === 0 || (contentType != null && this.allowedContentTypes.includes(contentType.toLowerCase()));
+    return this.allowedContentTypes.length === 0 || (contentType != null && this.allowedContentTypes.includes(ContentSignature.baseType(contentType)));
+  }
+
+  /**
+   * El TIPO BASE del MIME declarado: \`tipo/subtipo\`, sin parámetros ni espacios y en minúsculas (\`Application/PDF;
+   * name=a.pdf\` es \`application/pdf\`). Es lo que se compara con el bucket y lo que el caso de uso guarda.
+   */
+  static baseType(declaredContentType: string): string {
+    return ContentSignature.baseType(declaredContentType);
   }
 
   /** ¿El tamaño cabe? Sin límite declarado, siempre. */

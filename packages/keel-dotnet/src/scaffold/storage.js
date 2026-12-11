@@ -14,13 +14,13 @@
 
 import { effectiveErrorCode } from '@keel-system/keel-core/gen/declared-errors';
 import { restrictsContentTypes } from '@keel-system/keel-core/gen/buckets';
-import { CONTENT_SIGNATURES } from '@keel-system/keel-core/gen/content-signatures';
+import { CONTENT_SIGNATURES, MEDIA_TYPE_ALLOWED, MEDIA_TYPE_CASES } from '@keel-system/keel-core/gen/content-signatures';
 import { declaredErrorFor } from '@keel-system/keel-core/gen/declared-errors';
 import { storageYaml, multipartFileLimitBytes } from '@keel-system/keel-core/gen/storage-config';
 import { STORAGE, devtoolsContainer, storageContainer } from '@keel-system/keel-core/gen/infra-catalog';
 import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { FRAMEWORK_RESPONSES as FW } from '@keel-system/keel-core/gen/api-errors';
-import { csFile, csMember, csString, located, namespaceOf } from './render.js';
+import { csFile, csMember, csString, located, namespaceOf, solution } from './render.js';
 import { configNamespace } from './config.js';
 import { observedRegistration, observedStorageFile, telemetryNamespace, usesTelemetry } from './telemetry.js';
 import { usesMultipart, usesStorage, usesStorageControl } from '@keel-system/keel-core/gen/features';
@@ -54,8 +54,39 @@ export const UPLOAD_NOTE_NAMES_CS = {
   forBucket: 'ForBucket',
   constant: bucketConstant,
   allowsSize: 'AllowsSize',
-  allowsContent: 'AllowsContent'
+  allowsContent: 'AllowsContent',
+  baseType: 'BucketPolicy.BaseType'
 };
+
+/**
+ * La prueba emitida de la política del bucket (G138, tanda 1 de file-vault): los casos MT-* de keel-core. El tipo declarado
+ * se compara y se busca su firma por su tipo base, sin parámetros ni mayúsculas. La ejecuta `dotnet test` (la puerta del
+ * proyecto) y cs-check, con los sabotajes `mt-raw-type` y `mt-raw-signature`.
+ */
+export function bucketPolicyTests(model) {
+  if (!usesStorage(model) || !restrictsContentTypes(model)) return [];
+  const sln = solution(model);
+  const bytes = (content) => `[${content.map((byte) => `0x${byte.toString(16).toUpperCase().padStart(2, '0')}`).join(', ')}]`;
+  const facts = MEDIA_TYPE_CASES.map(
+    (c) => `    [Fact]
+    public void ${c.id.replace('-', '')}_${c.admits ? 'Admite' : 'Rechaza'}${c.id.slice(3)}()
+    {
+        Assert.Equal(${csString(c.base)}, BucketPolicy.BaseType(${csString(c.declared)}));
+        Assert.${c.admits ? 'True' : 'False'}(Policy.AllowsContent(${bytes(c.content)}, ${csString(c.declared)}));
+    }`
+  );
+  const body = `/// <summary>
+/// La política del bucket compara el tipo declarado, y busca su firma, por su TIPO BASE: sin parámetros ni mayúsculas
+/// (casos MT-* de keel-core, gen/content-signatures.js; G138).
+/// </summary>
+public sealed class BucketPolicyTests
+{
+    private static readonly BucketPolicy Policy = new("files", "files", false, null, [${MEDIA_TYPE_ALLOWED.map(csString).join(', ')}], 600);
+
+${facts.join('\n\n')}
+}`;
+  return [{ path: `${sln.unitTests.dir}/BucketPolicyTests.cs`, content: csFile({ namespace: sln.unitTests.name, usings: ['Xunit', storageNamespace(model)], body }) }];
+}
 
 export function generate(model) {
   const files = [];
@@ -89,6 +120,7 @@ export function generate(model) {
   if (restrictsContentTypes(model) && !declaredErrorFor(model, FRAMEWORK_ERRORS.unsupportedContentType)) {
     files.push(file('errors', UNSUPPORTED_CONTENT_TYPE, [], unsupportedContentTypeBody()));
   }
+  files.push(...bucketPolicyTests(model));
   return files;
 }
 
@@ -220,9 +252,18 @@ ${entries.join('\n')}
     /// ¿El contenido casa con el tipo declarado? true también cuando el tipo no tiene firma conocida. Un contenido vacío
     /// tampoco se juzga aquí: eso es una subida rota, y su error es el del framework (FILE_UNREADABLE).
     /// </summary>
+    /// <summary>El tipo base de un MIME declarado (RFC 9110 § 8.3.1): sin parámetros ni espacios y en minúsculas.</summary>
+    public static string BaseType(string declaredContentType)
+    {
+        var semicolon = declaredContentType.IndexOf(';', StringComparison.Ordinal);
+        return (semicolon < 0 ? declaredContentType : declaredContentType[..semicolon]).Trim().ToLowerInvariant();
+    }
+
     public static bool Matches(ReadOnlySpan<byte> content, string? declaredContentType)
     {
-        if (declaredContentType is null || !Signatures.TryGetValue(declaredContentType.ToLowerInvariant(), out var alternatives))
+        // Por el tipo BASE: con el tipo crudo, un parámetro («; name=x») haría que no encontrara la firma y aceptara
+        // cualquier contenido (G138).
+        if (declaredContentType is null || !Signatures.TryGetValue(BaseType(declaredContentType), out var alternatives))
         {
             return true;
         }
@@ -306,7 +347,13 @@ public sealed class BucketPolicy
     /// dice el cliente: usa <see cref="AllowsContent"/> siempre que tengas los bytes delante.
     /// </summary>
     public bool AllowsContentType(string? contentType) =>
-        AllowedContentTypes.Count == 0 || (contentType is not null && AllowedContentTypes.Contains(contentType.ToLowerInvariant()));
+        AllowedContentTypes.Count == 0 || (contentType is not null && AllowedContentTypes.Contains(ContentSignature.BaseType(contentType)));
+
+    /// <summary>
+    /// El TIPO BASE del MIME declarado: tipo/subtipo, sin parámetros ni espacios y en minúsculas («Application/PDF;
+    /// name=a.pdf» es application/pdf). Es lo que se compara con el bucket y lo que el caso de uso guarda.
+    /// </summary>
+    public static string BaseType(string declaredContentType) => ContentSignature.BaseType(declaredContentType);
 
     /// <summary>¿El tamaño cabe? Sin límite declarado, siempre.</summary>
     public bool AllowsSize(long sizeBytes) => MaxSizeMb is not { } max || sizeBytes <= max * 1024L * 1024L;

@@ -142,6 +142,10 @@ const FIXTURE_SABOTAGES = {
   'rs-empty-is-all': ['vault-scoped/src/VaultScoped.Infrastructure/Security/ReadScopes.cs', 'ReadScope.Within(scope.ScopedValues())', 'ReadScope.Within(scope.ScopedValues()) is { Values.Count: 0 } ? ReadScope.Unrestricted() : ReadScope.Within(scope.ScopedValues())'],
   // G136: el helper que vuelve a despachar ante el conflicto de versión, en la prueba emitida MessagingTests (con
   // --only=stock-reservation): sin el reintento caen RD-2, RD-3, RD-4 y RD-6; reintentando cualquier error, RD-5 y RD-6.
+  // G138: el tipo base del MIME, en la prueba emitida BucketPolicyTests (con --only=asset-vault): la lista con el tipo crudo
+  // cae en MT-2 y MT-4; la firma con el tipo crudo, en MT-3 y MT-5.
+  'mt-raw-type': ['asset-vault/src/AssetVault.Domain/Storage/BucketPolicy.cs', 'AllowedContentTypes.Contains(ContentSignature.BaseType(contentType))', 'AllowedContentTypes.Contains(contentType.ToLowerInvariant())'],
+  'mt-raw-signature': ['asset-vault/src/AssetVault.Domain/Storage/ContentSignature.cs', 'Signatures.TryGetValue(BaseType(declaredContentType), out var alternatives)', 'Signatures.TryGetValue(declaredContentType.ToLowerInvariant(), out var alternatives)'],
   'rd-no-redispatch': ['stock-reservation/src/StockReservation.Infrastructure/Messaging/ConflictRedispatch.cs', 'IsVersionConflict(error) && attempt < Attempts', 'IsVersionConflict(error) && attempt < 1'],
   'rd-any-error': [
     'stock-reservation/src/StockReservation.Infrastructure/Messaging/ConflictRedispatch.cs',

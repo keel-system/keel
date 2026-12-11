@@ -60,6 +60,8 @@ const stored = await this.fileStorage.upload(StoragePolicies.ASSET_BINARIES, key
 tipo declarado, un ejecutable renombrado a `.png` y enviado como `image/png` se guarda y —en un bucket público— se
 sirve. Ningún escenario lo echa de menos: la subida responde exactamente lo mismo.
 
+**El tipo se compara por su TIPO BASE.** `allowsContent` ya quita los parámetros y las mayúsculas (`Application/PDF; name=a.pdf` es `application/pdf`): no escribas tu propia normalización. Si el agregado guarda el tipo, guarda `BucketPolicy.baseType(contentType)`.
+
 - **La clave del objeto la eliges tú, nunca el nombre del cliente**: `<entidad>/<id>/<uuid>.<ext>`. Guarda el
   `StoredObject` (al menos su `storageKey`) en el agregado.
 - **El binario sale del proceso**: si el diseño declara qué pasa con el almacén caído (un 503), traduce el fallo

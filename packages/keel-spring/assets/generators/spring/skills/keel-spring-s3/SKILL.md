@@ -96,6 +96,8 @@ público— se sirve. `allowsContent` mira además los primeros bytes (`ContentS
 genera build) para los formatos que tienen firma. No hace falta que hagas nada más: la
 tabla y la promesa acotada —un MIME sin firma conocida se acepta— están en su javadoc.
 
+**El tipo se compara por su TIPO BASE.** `allowsContent` ya quita los parámetros y las mayúsculas (`Application/PDF; name=a.pdf` es `application/pdf`): no escribas tu propia normalización. Si el agregado guarda el tipo, guarda `BucketPolicy.baseType(contentType)`.
+
 Que la aplicación pueda hacer esto sin `@Value` es justo el motivo de que el puerto
 exista: `maxSizeMb` y `allowedContentTypes` viven en `storage.keel.yaml`, y copiarlos
 como literales en el handler crea un espejo que nadie sincroniza cuando el diseño

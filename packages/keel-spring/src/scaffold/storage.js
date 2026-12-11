@@ -8,6 +8,7 @@ import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
 import { FRAMEWORK_RESPONSES as FW } from '@keel-system/keel-core/gen/api-errors';
 import { declaredErrorFor, effectiveErrorCode } from '@keel-system/keel-core/gen/declared-errors';
 import { restrictsContentTypes } from '@keel-system/keel-core/gen/buckets';
+import { MEDIA_TYPE_ALLOWED, MEDIA_TYPE_CASES } from '@keel-system/keel-core/gen/content-signatures';
 import { screamingSnake } from '../lib/naming.js';
 import { javaFile, javaPath, subPackage } from './render.js';
 
@@ -24,7 +25,45 @@ export function generate(model) {
     renderPolicyPort(model),
     renderProperties(model),
     renderPolicyConfig(model),
-    ...renderUnsupportedContentType(model)
+    ...renderUnsupportedContentType(model),
+    ...renderBucketPolicyTest(model)
+  ];
+}
+
+/**
+ * La prueba emitida de la política del bucket (G138, tanda 1 de file-vault): los casos MT-* de keel-core. El tipo declarado
+ * se compara y se busca su firma por su tipo base, sin parámetros ni mayúsculas. Solo si algún bucket de subida restringe
+ * tipos; la ejecuta `./gradlew test`, la puerta del proyecto.
+ */
+function renderBucketPolicyTest(model) {
+  if (!restrictsContentTypes(model)) return [];
+  const bytes = (content) => `new byte[] {${content.map((byte) => (byte > 0x7f ? `(byte) 0x${byte.toString(16).toUpperCase()}` : `0x${byte.toString(16).toUpperCase().padStart(2, '0')}`)).join(', ')}}`;
+  const tests = MEDIA_TYPE_CASES.map(
+    (c) => `    @Test
+    void ${c.id.replace('-', '').toLowerCase()}_${c.admits ? 'admite' : 'rechaza'}() {
+        assertEquals(${JSON.stringify(c.base)}, BucketPolicy.baseType(${JSON.stringify(c.declared)}));
+        ${c.admits ? 'assertTrue' : 'assertFalse'}(POLICY.allowsContent(${bytes(c.content)}, ${JSON.stringify(c.declared)}));
+    }`
+  );
+  const body = `/**
+ * La política del bucket compara el tipo declarado, y busca su firma, por su TIPO BASE: sin parámetros ni mayúsculas
+ * (casos MT-* de keel-core, gen/content-signatures.js; G138).
+ */
+class BucketPolicyTest {
+
+    private static final BucketPolicy POLICY = new BucketPolicy("files", "files", false, null, List.of(${MEDIA_TYPE_ALLOWED.map((type) => JSON.stringify(type)).join(', ')}), 600);
+
+${tests.join('\n\n')}
+}`;
+  return [
+    {
+      path: javaPath(model, DOMAIN_PKG, 'BucketPolicyTest', 'test'),
+      content: javaFile(
+        subPackage(model, DOMAIN_PKG),
+        ['java.util.List', 'org.junit.jupiter.api.Test', 'static org.junit.jupiter.api.Assertions.assertEquals', 'static org.junit.jupiter.api.Assertions.assertFalse', 'static org.junit.jupiter.api.Assertions.assertTrue'],
+        body
+      )
+    }
   ];
 }
 
@@ -118,7 +157,16 @@ public record BucketPolicy(String name, String bucket, boolean publicRead, Integ
      */
     public boolean allowsContentType(String contentType) {
         return allowedContentTypes.isEmpty()
-                || (contentType != null && allowedContentTypes.contains(contentType.toLowerCase(Locale.ROOT)));
+                || (contentType != null && allowedContentTypes.contains(baseType(contentType)));
+    }
+
+    /**
+     * El TIPO BASE del MIME declarado: {@code tipo/subtipo}, sin parámetros ni espacios y en minúsculas
+     * ({@code Application/PDF; name=a.pdf} es {@code application/pdf}). Es lo que se compara con el bucket y lo que
+     * el caso de uso guarda como tipo del archivo. {@code null} si no hay tipo.
+     */
+    public static String baseType(String declaredContentType) {
+        return ContentSignature.baseType(declaredContentType);
     }
 
     /** ¿El tamaño cabe? Sin límite declarado, siempre. */
@@ -146,7 +194,7 @@ public record BucketPolicy(String name, String bucket, boolean publicRead, Integ
 }`;
   return {
     path: javaPath(model, DOMAIN_PKG, 'BucketPolicy'),
-    content: javaFile(subPackage(model, DOMAIN_PKG), ['java.time.Duration', 'java.util.List', 'java.util.Locale'], body)
+    content: javaFile(subPackage(model, DOMAIN_PKG), ['java.time.Duration', 'java.util.List'], body)
   };
 }
 
@@ -210,6 +258,16 @@ public final class ContentSignature {
     private ContentSignature() {
     }
 
+    /** El tipo base de un MIME declarado (RFC 9110 § 8.3.1): sin parámetros ni espacios y en minúsculas. */
+    static String baseType(String declaredContentType) {
+        if (declaredContentType == null) {
+            return null;
+        }
+        int semicolon = declaredContentType.indexOf(';');
+        String type = semicolon < 0 ? declaredContentType : declaredContentType.substring(0, semicolon);
+        return type.strip().toLowerCase(Locale.ROOT);
+    }
+
     /**
      * ¿El contenido casa con el tipo declarado? {@code true} también cuando el tipo no tiene
      * firma conocida: lo que no se puede comprobar no se rechaza.
@@ -221,7 +279,9 @@ public final class ContentSignature {
         if (declaredContentType == null) {
             return true;
         }
-        List<List<Magic>> alternatives = SIGNATURES.get(declaredContentType.toLowerCase(Locale.ROOT));
+        // Por el tipo BASE: con el tipo crudo, un parámetro («; name=x») haría que no encontrara la firma y aceptara
+        // cualquier contenido (G138).
+        List<List<Magic>> alternatives = SIGNATURES.get(baseType(declaredContentType));
         if (alternatives == null) {
             return true;
         }

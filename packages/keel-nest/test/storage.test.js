@@ -233,3 +233,30 @@ test('un cuerpo que no es multipart en una subida es el MISMO 415 en los dos: si
     assert.match(block, /new ErrorResponse\(HttpStatus\.UNSUPPORTED_MEDIA_TYPE\.value\(\), "Unsupported Media Type", message\)/, name);
   }
 });
+
+// ─── G138: el tipo base del MIME ──────────────────────────────────────────────
+
+test('G138: la política emitida compara y busca la firma por el tipo base (casos MT-* de keel-core), y cada sabotaje cae en sus casos', async () => {
+  const { MEDIA_TYPE_CASES, MEDIA_TYPE_ALLOWED, MEDIA_TYPE_SABOTAGES } = await import('@keel-system/keel-core/gen/content-signatures');
+  const run = (Policy) => {
+    const policy = new Policy('files', 'files', false, null, [...MEDIA_TYPE_ALLOWED], 600);
+    return MEDIA_TYPE_CASES.filter((c) => policy.allowsContent(Uint8Array.from(c.content), c.declared) !== c.admits).map((c) => c.id);
+  };
+  assert.deepEqual(run(BucketPolicy), []);
+  for (const c of MEDIA_TYPE_CASES) assert.equal(BucketPolicy.baseType(c.declared), c.base, c.id);
+  // Los sabotajes, sobre el TEXTO emitido: misma forma, la pieza rota.
+  const sabotages = {
+    'mt-raw-type': ['src/domain/storage/bucket-policy.ts', 'this.allowedContentTypes.includes(ContentSignature.baseType(contentType))', 'this.allowedContentTypes.includes(contentType.toLowerCase())'],
+    'mt-raw-signature': ['src/domain/storage/content-signature.ts', 'SIGNATURES.get(baseType(declaredContentType))', 'SIGNATURES.get(declaredContentType.toLowerCase())']
+  };
+  for (const [id, [file, from, to]] of Object.entries(sabotages)) {
+    const files = plans['asset-vault'].files.map((candidate) => {
+      if (candidate.path !== file) return candidate;
+      assert.ok(candidate.content.includes(from), `${id}: el sabotaje ya no se aplica a ${file}`);
+      return { ...candidate, content: candidate.content.replace(from, to) };
+    });
+    const sabotaged = transpileTree(files, { stubs: { '@nestjs/common': NEST_STUB } });
+    const { BucketPolicy: Sabotaged } = await sabotaged.load('src/domain/storage/bucket-policy.ts');
+    assert.deepEqual(run(Sabotaged), MEDIA_TYPE_SABOTAGES[id].breaks, id);
+  }
+});

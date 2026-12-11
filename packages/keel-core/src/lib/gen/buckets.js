@@ -41,6 +41,8 @@ export const UPLOAD_NOTE_NAMES = {
   constant: (name) => screamingSnake(name),
   allowsSize: 'allowsSize',
   allowsContent: 'allowsContent',
+  /** El tipo base del MIME declarado (G138): lo que se guarda como tipo del archivo. */
+  baseType: 'BucketPolicy.baseType',
   /** Cómo se nombra el bucket en la llamada: la constante de StoragePolicies (en Go, una constante del paquete domain). */
   bucketRef: (constant) => `StoragePolicies.${constant}`
 };
@@ -93,7 +95,8 @@ export function uploadNotes(model, operation, { sizeCode, contentCode = '', cont
           : 'El bucket no declara tamaño máximo. ') +
         (types
           ? `Después ${names.allowsContent}(bytes, tipo declarado) —el tipo (${types}) y la firma del contenido—; nunca solo el tipo declarado` +
-            (contentCode ? ` → ${contentCode} (415) si no lo admite${contentError ? `, con ${contentError}` : ''}. ` : '. ')
+            (contentCode ? ` → ${contentCode} (415) si no lo admite${contentError ? `, con ${contentError}` : ''}. ` : '. ') +
+            `Compara por el TIPO BASE (sin parámetros ni mayúsculas: \`Application/PDF; name=a.pdf\` es application/pdf); si guardas el tipo, guarda ese: ${names.baseType ?? UPLOAD_NOTE_NAMES.baseType}(tipo declarado). `
           : '') +
         'Y la subida al almacenamiento, al final: lo que se rechaza antes no deja un objeto huérfano.'
     );

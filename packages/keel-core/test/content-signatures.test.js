@@ -41,3 +41,29 @@ test('la promesa acotada: sin firma conocida, sin tipo o sin contenido, no se ju
   assert.equal(contentMatches(new Uint8Array(), 'image/png'), true);
   assert.equal(contentMatches(exe, 'IMAGE/PNG'), false, 'el tipo se compara sin mayúsculas');
 });
+
+// G138: el tipo base del MIME, la regla de los cuatro generadores.
+test('G138: mediaTypeBase y bucketAdmits cumplen los casos MT-*', async () => {
+  const { mediaTypeBase, bucketAdmits, MEDIA_TYPE_CASES, MEDIA_TYPE_ALLOWED } = await import('../src/lib/gen/content-signatures.js');
+  for (const c of MEDIA_TYPE_CASES) {
+    assert.equal(mediaTypeBase(c.declared), c.base, c.id);
+    assert.equal(bucketAdmits(MEDIA_TYPE_ALLOWED, c.declared, c.content), c.admits, c.id);
+  }
+  assert.equal(mediaTypeBase(null), null);
+});
+
+test('G138: cada sabotaje de la referencia cae en exactamente sus casos', async () => {
+  const { contentMatches, CONTENT_SIGNATURES, MEDIA_TYPE_CASES, MEDIA_TYPE_ALLOWED, MEDIA_TYPE_SABOTAGES } = await import('../src/lib/gen/content-signatures.js');
+  const rawMatches = (content, declared) => {
+    const alternatives = CONTENT_SIGNATURES[String(declared).toLowerCase()];
+    return !alternatives ? true : contentMatches(content, String(declared).toLowerCase());
+  };
+  const variants = {
+    'mt-raw-type': (declared, content) => MEDIA_TYPE_ALLOWED.includes(String(declared).toLowerCase()) && contentMatches(content, declared),
+    'mt-raw-signature': (declared, content) => MEDIA_TYPE_ALLOWED.includes(String(declared).split(';')[0].trim().toLowerCase()) && rawMatches(content, declared)
+  };
+  for (const [id, { breaks }] of Object.entries(MEDIA_TYPE_SABOTAGES)) {
+    const fell = MEDIA_TYPE_CASES.filter((c) => variants[id](c.declared, c.content) !== c.admits).map((c) => c.id);
+    assert.deepEqual(fell, breaks, id);
+  }
+});

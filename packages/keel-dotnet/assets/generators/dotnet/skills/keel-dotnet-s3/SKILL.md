@@ -63,6 +63,8 @@ var stored = await fileStorage.Upload(StoragePolicies.AssetBinaries, key, comman
 declarado, un ejecutable renombrado a `.png` y enviado como `image/png` se guarda y —en un bucket público— se sirve.
 Ningún escenario lo echa de menos: la subida responde exactamente lo mismo.
 
+**El tipo se compara por su TIPO BASE.** `AllowsContent` ya quita los parámetros y las mayúsculas (`Application/PDF; name=a.pdf` es `application/pdf`): no escribas tu propia normalización. Si el agregado guarda el tipo, guarda `BucketPolicy.BaseType(contentType)`.
+
 - **La clave del objeto la eliges tú, nunca el nombre del cliente**: `<entidad>/<id>/<uuid>.<ext>`. Guarda el
   `StoredObject` (al menos su `StorageKey`) en el agregado.
 - **La subida va al final**: lo que se rechaza antes no deja un objeto huérfano.
