@@ -30,7 +30,9 @@ import { acknowledgeNote } from '@keel-system/keel-core/gen/rejection-notes';
 import { storedInNote } from '@keel-system/keel-core/gen/natural-key-guard';
 import { credentialFinderName } from './repositories.js';
 import { entryGateValue } from './services.js';
-import { raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
+import { RACE_REDISPATCH_ATTEMPTS, REDISPATCH_CASES, raceNoteLines } from '@keel-system/keel-core/gen/race-notes';
+import { FRAMEWORK_ERRORS } from '@keel-system/keel-core';
+import { declaredConcurrencyError } from '@keel-system/keel-core/gen/constraint-errors';
 import { claimedConflictLine, triggerWritesVersionedRoot } from '@keel-system/keel-core/gen/race-notes';
 import { repositoryOf as triggerRootOf } from '@keel-system/keel-core/gen/features';
 
@@ -51,6 +53,8 @@ export function generate(model) {
   // violación de contrato, como EventEnvelope.parse de keel-nest y keel-dotnet. Sin él, el agente lo escribía a mano y
   // un mensaje sin eventId se confirmaba y se perdía, en vez de ir al descarte.
   if (readsKeelEnvelope(model)) files.push(renderContractViolation(model), renderEnvelopeParseTest(model));
+  // G136: el helper que vuelve a despachar ante el conflicto de versión, con una suscripción que escribe por la persistencia.
+  if (usesConflictRedispatch(model)) files.push(renderConflictRedispatch(model), renderConflictRedispatchTest(model));
   const outbox = usesOutbox(model);
   for (const event of model.events) {
     files.push(renderIntegrationEvent(model, event));
@@ -65,6 +69,104 @@ export function generate(model) {
     if (sub.envelopeRecord) files.push(renderSubscriptionEnvelope(model, sub));
   }
   return files;
+}
+
+/** G136: ¿emite build el helper que vuelve a despachar ante el conflicto de versión? Con suscripciones y persistencia. */
+export function usesConflictRedispatch(model) {
+  return Boolean(model.layersPresent?.persistence) && (model.subscriptions ?? []).length > 0;
+}
+
+const REDISPATCH_CALL = 'ConflictRedispatch.run(() -> …) (infrastructure.messaging)';
+
+function renderConflictRedispatch(model) {
+  const code = declaredConcurrencyError(model)?.code ?? FRAMEWORK_ERRORS.concurrency.code;
+  const body = `/**
+ * Despacha y, ante el conflicto de versión, vuelve a despachar en el acto, releyendo, hasta {@link #ATTEMPTS} veces en total;
+ * agotadas, o ante cualquier otro error, el error sigue su curso (el reintento y el descarte del broker). La transición ya
+ * inválida NO es el conflicto: esa es la carrera resuelta, y la decide el listener con la nota de su mensaje. Lo emite build
+ * para que ningún listener escriba su propio bucle (G136: unos agentes lo hacían y otros no).
+ */
+public final class ConflictRedispatch {
+
+    /** Despachos como mucho, el primero incluido. */
+    public static final int ATTEMPTS = ${RACE_REDISPATCH_ATTEMPTS};
+
+    private ConflictRedispatch() {
+    }
+
+    /**
+     * ¿Es el conflicto de versión? El bloqueo optimista de Spring (la base de org.springframework.dao, no la de JPA ni la de
+     * Mongo) o el error del diseño en que lo traduce el guardado que abre su transacción (${code}).
+     */
+    public static boolean isVersionConflict(RuntimeException error) {
+        return error instanceof OptimisticLockingFailureException
+                || (error instanceof DomainException domain && ${JSON.stringify(code)}.equals(domain.getCode()));
+    }
+
+    /** Despacha con el reintento del conflicto de versión. */
+    public static void run(Runnable dispatch) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                dispatch.run();
+                return;
+            } catch (RuntimeException error) {
+                if (!isVersionConflict(error) || attempt >= ATTEMPTS) {
+                    throw error;
+                }
+            }
+        }
+    }
+}`;
+  return {
+    path: javaPath(model, MESSAGING_PKG, 'ConflictRedispatch'),
+    content: javaFile(subPackage(model, MESSAGING_PKG), ['org.springframework.dao.OptimisticLockingFailureException', `${subPackage(model, 'domain.errors')}.DomainException`], body)
+  };
+}
+
+/** El helper EJECUTADO contra los casos RD-* de keel-core (keel-core/gen/race-notes.js), con el conflicto de Spring. */
+function renderConflictRedispatchTest(model) {
+  const className = 'ConflictRedispatchTest';
+  const cases = REDISPATCH_CASES.map(
+    (entry) => `    @Test
+    void ${entry.id.replace('-', '').toLowerCase()}() {
+        assertRedispatch(new String[] {${entry.script.map((step) => JSON.stringify(step)).join(', ')}}, ${entry.calls}, ${JSON.stringify(entry.outcome)});
+    }`
+  );
+  const body = `/** G136: ConflictRedispatch contra los casos RD-* de keel-core: tres despachos en total, y solo ante el conflicto. */
+class ${className} {
+
+    private static void assertRedispatch(String[] script, int calls, String outcome) {
+        int[] made = {0};
+        String result = "applied";
+        try {
+            ConflictRedispatch.run(() -> {
+                String step = script[made[0]++];
+                if (step.equals("conflict")) {
+                    throw new OptimisticLockingFailureException("conflicto de versión");
+                }
+                if (step.equals("other")) {
+                    throw new IllegalStateException("otro");
+                }
+            });
+        } catch (OptimisticLockingFailureException conflict) {
+            result = "conflict";
+        } catch (IllegalStateException other) {
+            result = "other";
+        }
+        assertEquals(calls, made[0]);
+        assertEquals(outcome, result);
+    }
+
+${cases.join('\n\n')}
+}`;
+  return {
+    path: javaPath(model, MESSAGING_PKG, className, 'test'),
+    content: javaFile(
+      subPackage(model, MESSAGING_PKG),
+      ['org.junit.jupiter.api.Test', 'org.springframework.dao.OptimisticLockingFailureException', 'static org.junit.jupiter.api.Assertions.assertEquals'],
+      body
+    )
+  };
 }
 
 /** ¿Alguna suscripción recibe la envoltura estándar de Keel? Entonces la envoltura se LEE del cable (G132). */
@@ -737,7 +839,7 @@ function contractJavadoc(sub, model) {
         : `Orden: IdempotencyGuard.tryRecord(...) antes de despachar — la operación no declara ninguna guarda de dominio (ni transiciones, ni una clave de idempotencia sobre la clave natural) que frene la repetición, así que la ventana se cierra reclamando antes. Ojo: un fallo del handler deja el mensaje marcado y perdido; si eso no es tolerable, lo que falta es la guarda de dominio en el diseño.`
     );
     // G73: bajo tryRecord, el conflicto de versión pierde el mensaje marcado: se vuelve a despachar (keel-core/gen/race-notes.js).
-    if (!sub.triggerHasDomainGuard && triggerWritesVersionedRoot(model, sub, triggerRootOf)) lines.push(claimedConflictLine({ conflict: 'OptimisticLockingFailureException, la base de org.springframework.dao' }));
+    if (!sub.triggerHasDomainGuard && triggerWritesVersionedRoot(model, sub, triggerRootOf)) lines.push(claimedConflictLine({ conflict: 'OptimisticLockingFailureException, la base de org.springframework.dao', helper: REDISPATCH_CALL }));
     // Con storedIn (DSL 2.24) la clave del mensaje no es el campo de la clave natural: se dice cuál
     // es, o el agente busca por uno que la entidad no tiene. La frase es neutral y común a los cuatro.
     const storedIn = storedInNote(sub.triggerNaturalKeyGuard);
@@ -798,7 +900,8 @@ function contractJavadoc(sub, model) {
       ...raceNoteLines({
         races: sub.triggerRaces,
         invalid: 'InvalidStateTransitionException',
-        conflict: 'OptimisticLockingFailureException, la base de org.springframework.dao, no la de JPA ni la de Mongo'
+        conflict: 'OptimisticLockingFailureException, la base de org.springframework.dao, no la de JPA ni la de Mongo',
+        helper: REDISPATCH_CALL
       })
     );
     if (sub.triggerHasDomainGuard) {

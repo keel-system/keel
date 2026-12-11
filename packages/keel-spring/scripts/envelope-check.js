@@ -22,7 +22,10 @@ const sabotage = process.argv.slice(2).find((arg) => arg.startsWith('--sabotage=
 
 const SABOTAGES = {
   'event-id-optional': ['EventEnvelope.java', 'text(metadata, "eventId", true)', 'text(metadata, "eventId", false)'],
-  'not-retryable': ['MessageContractViolation.java', 'extends IllegalArgumentException', 'extends RuntimeException']
+  'not-retryable': ['MessageContractViolation.java', 'extends IllegalArgumentException', 'extends RuntimeException'],
+  // G136: el helper que vuelve a despachar ante el conflicto de versión (ConflictRedispatchTest, casos RD-* de keel-core).
+  'rd-no-redispatch': ['ConflictRedispatch.java', 'attempt >= ATTEMPTS', 'attempt >= 1'],
+  'rd-any-error': ['ConflictRedispatch.java', '!isVersionConflict(error) || attempt >= ATTEMPTS', 'attempt >= ATTEMPTS']
 };
 if (sabotage && !SABOTAGES[sabotage]) {
   console.error(`No hay ningún sabotaje '${sabotage}'. Los hay: ${Object.keys(SABOTAGES).join(', ')}.`);
@@ -51,12 +54,12 @@ if (sabotage) {
 }
 
 process.stdout.write(`envelope-check${sabotage ? ` (sabotaje: ${sabotage})` : ''}: `);
-const result = spawnSync('sh', ['gradlew', 'test', '--tests', '*EventEnvelopeParseTest', '--console=plain', '--no-daemon'], { cwd: projectDir, encoding: 'utf8' });
+const result = spawnSync('sh', ['gradlew', 'test', '--tests', '*EventEnvelopeParseTest', '--tests', '*ConflictRedispatchTest', '--console=plain', '--no-daemon'], { cwd: projectDir, encoding: 'utf8' });
 const passed = result.status === 0;
 if (sabotage) {
   console.log(passed ? 'VERDE — el sabotaje no cayó: la prueba no mide el lector' : 'rojo, como debe (falsado)');
   process.exit(passed ? 1 : 0);
 }
-console.log(passed ? 'EventEnvelopeParseTest en verde' : 'ROJO');
+console.log(passed ? 'EventEnvelopeParseTest y ConflictRedispatchTest en verde' : 'ROJO');
 if (!passed) console.log(`${result.stdout}\n${result.stderr}`.split('\n').filter((line) => /FAILED|Exception|error:|expected/.test(line)).slice(0, 30).join('\n'));
 process.exit(passed ? 0 : 1);
