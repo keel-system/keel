@@ -54,8 +54,9 @@ export const MODULES = {
   // [16]byte en big-endian, así que el binary(16) de MySQL sale igual que en keel-spring. La v1.6.0 es de
   // 2024-01-23 y sigue siendo la última.
   'github.com/google/uuid': { version: 'v1.6.0', license: 'BSD-3-Clause', kind: 'require', use: 'uuid (v7 y forma del cable)' },
-  // El ciclo de vida: errgroup para que ninguna goroutine quede sin dueño (§ 3.5). La v0.24.0 es de 2026-09-23.
-  'golang.org/x/sync': { version: 'v0.24.0', license: 'BSD-3-Clause', kind: 'require', use: 'errgroup: servidores y trabajos con dueño' },
+  // El ciclo de vida: errgroup para que ninguna goroutine quede sin dueño (§ 3.5). La v0.25.0 es de 2026-10-15: la pide
+  // golang.org/x/text v0.44.0, y un directo por debajo de lo que pide el grafo lo movería tidy (G123).
+  'golang.org/x/sync': { version: 'v0.25.0', license: 'BSD-3-Clause', kind: 'require', use: 'errgroup: servidores y trabajos con dueño' },
   // El driver de PostgreSQL, por su adaptador de database/sql (`pgx/v5/stdlib`): los repositorios escriben SQL sobre
   // la interfaz estándar y el error del motor llega como `*pgconn.PgError`, con el NOMBRE de la constraint aparte. La
   // v5.11.0 es de 2026-09-07.
@@ -69,8 +70,9 @@ export const MODULES = {
   // no entran en el binario. La v3.29.0 es de 2026-10-11.
   'github.com/pressly/goose/v3': { version: 'v3.29.0', license: 'MIT', kind: 'require', use: 'migraciones del esquema al arrancar' },
   // La descomposición de Unicode (NFD) para plegar los acentos de una sombra (`compare: ignore-case-accents`). Es la
-  // misma versión que piden pgx y goose en el grafo, así que tidy no la mueve. La v0.43.0 es de 2026-10-09.
-  'golang.org/x/text': { version: 'v0.43.0', license: 'BSD-3-Clause', kind: 'require', use: 'pliegue de acentos (NFD)' },
+  // misma o mayor que la que piden pgx, goose y golang.org/x/net en el grafo, así que tidy no la mueve. La v0.44.0 es de
+  // 2026-11-09: la pide golang.org/x/net v0.64.0, el fijado de la telemetría (G123).
+  'golang.org/x/text': { version: 'v0.44.0', license: 'BSD-3-Clause', kind: 'require', use: 'pliegue de acentos (NFD)' },
   // El driver oficial de MongoDB (incremento 12), sin su mapeo por reflexión: los adaptadores escriben bson.D y leen
   // bson.Raw campo a campo. Trae klauspost/compress (BSD-3-Clause), xdg-go/scram, xdg-go/stringprep y xdg-go/pbkdf2
   // (Apache-2.0), youmark/pkcs8 (MIT) y golang.org/x/crypto (BSD-3-Clause). La v2.9.2 es de 2026-10-06.
@@ -150,6 +152,11 @@ export const MODULES = {
   // por su snappy, y v1.20.2 lo corrige (corrida asset-vault 2.27 con Cognito). franz-go ya pide v1.20.3, así que con
   // Kafka no hace falta. La v1.20.2 es de 2026-10-12.
   'github.com/klauspost/compress': { version: 'v1.20.2', license: 'BSD-3-Clause', kind: 'pin', use: 'compress sin GO-2026-6865 (lo trae el driver de MongoDB)' },
+  // Otro, con la telemetría: el SDK de OpenTelemetry trae golang.org/x/net v0.61.0, con GO-2026-7051 (el IDNA de net/http)
+  // alcanzable desde el subcomando healthcheck, y v0.64.0 lo corrige (G123, control de purchase-orders). Es de 2026-12-08,
+  // sin las dos semanas: es la única versión que lo corrige, la misma excepción que go1.27.4. Pide golang.org/x/text
+  // v0.44.0, y por eso ese directo es la v0.44.0.
+  'golang.org/x/net': { version: 'v0.64.0', license: 'BSD-3-Clause', kind: 'pin', use: 'x/net sin GO-2026-7051 (lo trae OpenTelemetry)' },
 
   // Herramientas, por la directiva `tool` de go.mod (`go tool <nombre>`): el proyecto no exige nada instalado
   // aparte de Go.
@@ -208,6 +215,7 @@ export const PINS = Object.freeze(
 /** El driver de la persistencia documental (incremento 12). */
 export const DOCUMENT_REQUIRES = ['go.mongodb.org/mongo-driver/v2'];
 export const DOCUMENT_PINS = ['github.com/klauspost/compress'];
+export const TELEMETRY_PINS = ['golang.org/x/net'];
 
 /** La validación de tokens de la capa security (incremento 8). */
 export const JWT_REQUIRES = ['github.com/golang-jwt/jwt/v5'];

@@ -11,7 +11,7 @@
 import { GO_MIN_VERSION, GO_TOOLCHAIN } from '../lib/assets.js';
 import { usesDocument, usesJwt, usesRelational } from '@keel-system/keel-core/gen/features';
 import { usesGoMail, usesTemplating } from './mail.js';
-import { CACHE_REQUIRES, DOCUMENT_PINS, MAIL_REQUIRES, STORAGE_REQUIRES, TEMPLATING_PINS, TEMPLATING_REQUIRES } from '../lib/go-stack.js';
+import { CACHE_REQUIRES, DOCUMENT_PINS, MAIL_REQUIRES, STORAGE_REQUIRES, TELEMETRY_PINS, TEMPLATING_PINS, TEMPLATING_REQUIRES } from '../lib/go-stack.js';
 import { usesStorageAdapter } from './storage.js';
 import { usesCache } from './cache.js';
 import { BROKER_REQUIRES, DOCUMENT_REQUIRES, JWT_REQUIRES, MODULES, RELATIONAL_REQUIRES, SCHEDULING_REQUIRES, SKELETON_REQUIRES, TELEMETRY_REQUIRES, TEXT_FOLD_REQUIRES, TOOLS } from '../lib/go-stack.js';
@@ -51,7 +51,12 @@ export function requiresFor(model = null) {
  * huella contaba `go.mod` como sellado y reescrito (G99, sonda notification-mailer-mongo con Kafka, 2026-12-09).
  */
 export function pinsFor(model = null) {
-  return [...(model && usesTemplating(model) && model.mail.templating.syntax !== 'markers' ? TEMPLATING_PINS : []), ...(model && usesDocument(model) && model.stack?.broker !== 'kafka' ? DOCUMENT_PINS : [])].sort();
+  return [
+    ...(model && usesTemplating(model) && model.mail.templating.syntax !== 'markers' ? TEMPLATING_PINS : []),
+    ...(model && usesDocument(model) && model.stack?.broker !== 'kafka' ? DOCUMENT_PINS : []),
+    // G123: el SDK de OpenTelemetry trae x/net con GO-2026-7051.
+    ...(model && usesTelemetry(model) ? TELEMETRY_PINS : [])
+  ].sort();
 }
 
 /** Las herramientas (`go tool <nombre>`): todas, siempre. */

@@ -25,7 +25,7 @@ test('go.mod: módulo, versión mínima, toolchain, requisitos directos exactos 
   assert.match(goMod, new RegExp(`^go ${GO_MIN_VERSION.replaceAll('.', '\\.')}$`, 'm'));
   assert.match(goMod, new RegExp(`^toolchain ${GO_TOOLCHAIN.replaceAll('.', '\\.')}$`, 'm'));
   assert.match(goMod, /^\tgo\.yaml\.in\/yaml\/v3 v3\.0\.5$/m);
-  assert.match(goMod, /^\tgolang\.org\/x\/sync v0\.24\.0$/m);
+  assert.match(goMod, /^\tgolang\.org\/x\/sync v0\.25\.0$/m);
   // Una herramienta va también en require, fijada: si no, tidy la resolvería a la última versión publicada.
   for (const [path, module] of Object.entries(MODULES).filter(([, m]) => m.kind === 'tool')) {
     assert.match(goMod, new RegExp(`^\\t${path.replaceAll('.', '\\.')} ${module.version.replaceAll('.', '\\.')} // indirect$`, 'm'), path);
