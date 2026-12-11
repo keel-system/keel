@@ -30,6 +30,18 @@ export function declaredConcurrencyError(model) {
 }
 
 /**
+ * El `code` con que el servicio contesta un conflicto de versión: el que declara el diseño, o el canónico. Es también el
+ * DESENLACE con que el mediator de los cuatro generadores registra ese conflicto: `rejected` con este código, a nivel INFO
+ * y sin marcar el span como error, como cualquier rechazo del dominio. Por HTTP ya es un 409, y en un listener el
+ * redespacho lo suele absorber (el «ok» siguiente, con la misma correlación, lo dice). keel-dotnet y keel-go lo recibían ya
+ * traducido; keel-spring y keel-nest lo contaban como `error` y lo registraban como ERROR: una alerta de la tasa de error
+ * saltaba por conflictos resueltos (tanda 1 de la sonda version-contention, 2026-12-11).
+ */
+export function concurrencyErrorCode(model) {
+  return declaredConcurrencyError(model)?.code ?? FRAMEWORK_ERRORS.concurrency.code;
+}
+
+/**
  * Cada constraint con nombre que el servidor sabe traducir, en el orden del esquema, con:
  *   · `declared`  el error del diseño (con su `exceptionClass`), o null;
  *   · `code`      el que viaja si el diseño no declara ninguno (el de concurrencia en una carrera,

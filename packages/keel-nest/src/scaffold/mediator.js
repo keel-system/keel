@@ -34,6 +34,7 @@ import { usesStorage } from './storage.js';
 import { TELEMETRY_TS, usesTelemetry } from './telemetry.js';
 import { CORRELATION_TS, usesCorrelation } from './rest-support.js';
 import { WRITE_CONFLICT_ATTEMPTS } from '@keel-system/keel-core/gen/transactions';
+import { concurrencyErrorCode } from '@keel-system/keel-core/gen/constraint-errors';
 import { usesMediator } from '@keel-system/keel-core/gen/features';
 import { usesDeadlines } from '@keel-system/keel-core/gen/deadlines';
 export { usesMediator };
@@ -93,7 +94,8 @@ export function generate(model, { mappers = [], payments = [], projections = [] 
             { symbol: 'Query', from: MESSAGES_TS },
             { symbol: 'TransactionContext', from: TRANSACTION_CONTEXT_TS },
             { symbol: 'isTransientWriteConflict', from: PERSISTENCE_ERRORS_TS },
-            { symbol: 'WriteConflictExhausted', from: PERSISTENCE_ERRORS_TS }
+            { symbol: 'WriteConflictExhausted', from: PERSISTENCE_ERRORS_TS },
+            { symbol: 'OptimisticLockConflict', from: PERSISTENCE_ERRORS_TS }
           ]
         : []),
       ...mediatorCacheImports(model),
@@ -105,7 +107,7 @@ export function generate(model, { mappers = [], payments = [], projections = [] 
             ...(usesCorrelation(model) ? [{ symbol: 'CorrelationContext', from: CORRELATION_TS }] : [])
           ]
         : [])
-    ], mediatorBody(transactional, usesCache(model), usesTelemetry(model) ? { correlation: usesCorrelation(model) } : null)) }
+    ], mediatorBody(transactional, usesCache(model), usesTelemetry(model) ? { correlation: usesCorrelation(model) } : null, transactional ? concurrencyErrorCode(model) : null)) }
   ];
   files.push(...commandDispatcher(model));
   files.push(...applicationLog());
@@ -368,7 +370,10 @@ export class UseCaseContainer {
 }`;
 }
 
-function mediatorBody(transactional, cache = false, telemetry = null) {
+function mediatorBody(transactional, cache = false, telemetry = null, conflictCode = null) {
+  // El conflicto de versión es un rechazo con su code (el 409), no un fallo: como en keel-dotnet y keel-go, que lo reciben
+  // ya traducido. Contado como error, la alerta de la tasa de error saltaba por conflictos que el redespacho absorbe.
+  const isConflict = conflictCode ? 'error instanceof OptimisticLockConflict || error instanceof WriteConflictExhausted' : null;
   const transactionDoc = transactional
     ? ` * La frontera transaccional del diseño también vive aquí: cada Query corre en una transacción de
  * SOLO LECTURA y cada Command en una de escritura (TransactionContext), y los adaptadores de
@@ -449,7 +454,7 @@ function mediatorBody(transactional, cache = false, telemetry = null) {
         name: operation,
         labels: { [ATTRIBUTES.operation]: operation },${correlationAttribute}
         // Un rechazo del dominio es un desenlace esperado (un 4xx): rejected, sin marcar el span como error.
-        isRejection: (error) => error instanceof DomainException
+        isRejection: (error) => error instanceof DomainException${isConflict ? ` || ${isConflict}` : ''}
       },
       () => this.logged(message, ${transactional ? 'transactional' : '_transactional'})
     );
@@ -518,7 +523,9 @@ ${without}
     } catch (error) {
       if (error instanceof DomainException) {
         this.log.log(\`Caso de uso \${operation}: rechazado (\${error.code ?? error.name}, \${elapsed(start)} ms)\`);
-      } else {
+      }${isConflict ? ` else if (${isConflict}) {
+        this.log.log(\`Caso de uso \${operation}: rechazado (${conflictCode}, \${elapsed(start)} ms)\`);
+      }` : ''} else {
         const type = error instanceof Error ? error.name : typeof error;
         this.log.error(\`Caso de uso \${operation}: falló con \${type} (\${elapsed(start)} ms)\`);
       }

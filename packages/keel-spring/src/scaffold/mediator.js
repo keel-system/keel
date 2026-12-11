@@ -15,6 +15,7 @@ import { usesTelemetry, OBSERVATIONS } from './telemetry.js';
 import { ATTRIBUTES } from '../lib/telemetry-probes.js';
 import { WRITE_CONFLICT_ATTEMPTS } from '@keel-system/keel-core/gen/transactions';
 import { usesPersonalData } from '@keel-system/keel-core/gen/personal-data';
+import { concurrencyErrorCode } from '@keel-system/keel-core/gen/constraint-errors';
 import { usesPersistenceErrors, persistenceErrorsImport } from './persistence-errors.js';
 
 export const INTERFACES_PKG = 'application.interfaces';
@@ -311,7 +312,7 @@ ${rows});
   );
 }
 
-function useCaseHelpers(telemetry, personal = false) {
+function useCaseHelpers(telemetry, personal = false, conflictCode = null) {
   // El desenlace va en la OBSERVACIÓN y no solo en el log, y no es simetría: sin la etiqueta
   // `keel.outcome` no hay PromQL que separe los fallos del resto, así que la alerta de tasa de
   // error consultaría una etiqueta inexistente — no dispararía nunca y nadie se enteraría.
@@ -326,7 +327,11 @@ function useCaseHelpers(telemetry, personal = false) {
             // Marcarlo como error llenaría de rojo el muestreo por cola justo con lo que funciona.
             observation.lowCardinalityKeyValue("${ATTRIBUTES.outcome}", "rejected");
             throw ex;
-        } catch (RuntimeException | Error ex) {
+        }${conflictCode ? ` catch (OptimisticLockingFailureException ex) {
+            // El conflicto de versión es el 409 ${conflictCode}, no un fallo del servicio: un rechazo, como en los otros tres.
+            observation.lowCardinalityKeyValue("${ATTRIBUTES.outcome}", "rejected");
+            throw ex;
+        }` : ''} catch (RuntimeException | Error ex) {
             observation.lowCardinalityKeyValue("${ATTRIBUTES.outcome}", "error");${personal ? `
             // Con datos personales (DSL 2.28, PD-3) el span lleva solo la CLASE de una excepción de acceso a datos: su
             // mensaje es el del motor, y al violar una unicidad lleva el valor que chocó («Duplicate entry 'ana@…'»).
@@ -389,7 +394,17 @@ function useCaseHelpers(telemetry, personal = false) {
                     .addKeyValue("keel.duration_ms", elapsedMillis(start))
                     .log("Caso de uso {}: rechazado ({})", operation, ex.getCode());
             throw ex;
-        } catch (RuntimeException | Error ex) {
+        }${conflictCode ? ` catch (OptimisticLockingFailureException ex) {
+            // El conflicto de versión: un rechazo con su code, no un ERROR. En un listener lo absorbe el redespacho, y el
+            // «ok» siguiente con la misma correlación lo dice; contado como error, la alerta saltaba por algo resuelto.
+            log.atInfo()
+                    .addKeyValue("keel.operation", operation)
+                    .addKeyValue("keel.outcome", "rejected")
+                    .addKeyValue("keel.error_code", "${conflictCode}")
+                    .addKeyValue("keel.duration_ms", elapsedMillis(start))
+                    .log("Caso de uso {}: rechazado (${conflictCode})", operation);
+            throw ex;
+        }` : ''} catch (RuntimeException | Error ex) {
             log.atError()
                     .addKeyValue("keel.operation", operation)
                     .addKeyValue("keel.outcome", "error")
@@ -557,7 +572,8 @@ function renderMediator(model) {
   const registryAssign =
     (telemetry ? '\n        this.observationRegistry = observationRegistry;' : '') +
     (cache ? '\n        this.operationCache = operationCache;' : '');
-  const helpers = cache ? withCacheInvalidation(useCaseHelpers(telemetry, telemetry && usesPersonalData(model)), invalidations) : useCaseHelpers(telemetry, telemetry && usesPersonalData(model));
+  const conflictCode = transactional ? concurrencyErrorCode(model) : null;
+  const helpers = cache ? withCacheInvalidation(useCaseHelpers(telemetry, telemetry && usesPersonalData(model), conflictCode), invalidations) : useCaseHelpers(telemetry, telemetry && usesPersonalData(model), conflictCode);
 
   let members;
   let dispatchers;
@@ -671,6 +687,8 @@ ${dispatchers}
           ])
     );
   }
+
+  if (transactional && !imports.includes('org.springframework.dao.OptimisticLockingFailureException')) imports.push('org.springframework.dao.OptimisticLockingFailureException');
 
   return {
     path: javaPath(model, CONFIG_PKG, 'UseCaseMediator'),
