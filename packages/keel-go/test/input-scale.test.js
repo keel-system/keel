@@ -17,10 +17,10 @@ import { FIXTURES_DIR } from './helpers/workspace.js';
 
 /** Por generador: el mensaje de una operación y la línea que pone `productPrice` a escala 2. */
 const GENERATORS = {
-  'keel-spring': { plan: planSpring, file: (op) => new RegExp(`/application/commands/${op}Command\\.java$`), adjust: /productPrice = productPrice\.setScale\(2, RoundingMode\.HALF_UP\)/ },
+  'keel-spring': { plan: planSpring, file: (op) => new RegExp(`/application/commands/${op}Command\\.java$`), adjust: /productPrice\.stripTrailingZeros\(\)\.scale\(\) <= 2\) \{\s*productPrice = productPrice\.setScale\(2, RoundingMode\.UNNECESSARY\)/ }, // G154: reject solo rellena, antes de Bean Validation
   'keel-nest': { plan: planNest, file: (op) => new RegExp(`/application/commands/${kebab(op)}-command\\.ts$`), adjust: /productPrice[^\n]*\.setScale\(2, 'HALF_UP'\)/ },
   'keel-dotnet': { plan: planDotnet, file: (op) => new RegExp(`/Commands/${op}Command\\.cs$`), adjust: /ProductPrice\s*\{[^}]*Decimals\.SetScale\(value, 2\)/ },
-  'keel-go': { plan: planGo, file: (op) => new RegExp(`/application/${snake(op)}_command\\.go$`), adjust: /m\.ProductPrice = m\.ProductPrice\.Rescale\(2, wire\.RoundHalfUp\)/ }
+  'keel-go': { plan: planGo, file: (op) => new RegExp(`/application/${snake(op)}_command\\.go$`), adjust: /if m\.ProductPrice\.Rescale\(2, wire\.RoundDown\)\.Cmp\(m\.ProductPrice\) == 0 \{\s*m\.ProductPrice = m\.ProductPrice\.Rescale\(2, wire\.RoundDown\)/ } // G154
 };
 
 const kebab = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
@@ -51,5 +51,7 @@ test('keel-go: el lector de la API ajusta la escala igual que el mensaje', () =>
   const service = loadService(path.join(FIXTURES_DIR, 'shop-api'));
   const { files } = planGo({ ...service, workspace: FIXTURES_DIR, stack: { database: 'postgresql' } });
   const endpoints = files.find((file) => file.path === 'internal/httpapi/product_info_endpoints.go');
-  assert.equal((endpoints.content.match(/ProductPrice\.Rescale\(2, wire\.RoundHalfUp\)/g) ?? []).length, 2);
+  // G154: con reject el lector solo rellena (RoundDown si no cambia el valor), ANTES de sus comprobaciones.
+  assert.equal((endpoints.content.match(/if msg\.ProductPrice\.Rescale\(2, wire\.RoundDown\)\.Cmp\(msg\.ProductPrice\) == 0/g) ?? []).length, 2);
+  assert.doesNotMatch(endpoints.content, /ProductPrice\.Rescale\(2, wire\.RoundHalfUp\)/);
 });

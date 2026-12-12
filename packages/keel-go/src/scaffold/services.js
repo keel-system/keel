@@ -324,6 +324,15 @@ export function scaleRounding(operation, component, target = 'm') {
   if (component.kind === 'composite' || component.list || !adjustsInputScale(numeric)) return null;
   if (isThreeState(operation, component) || !fromBody(component)) return null;
   const field = `${target}.${goExported(component.name)}`;
+  if (numeric.scalePolicy === 'reject') {
+    // G154 (sonda card-charges, 2026-12-12): con reject NO se redondea. El lector del borde ajusta la escala ANTES de sus
+    // comprobaciones, así que redondear aquí hacía pasar un importe con decimales de más. Solo se rellena cuando no
+    // cambia el valor; el exceso llega intacto a la comprobación de dígitos, que lo rechaza.
+    const padded = (value) => `${value}.Rescale(${numeric.scale}, wire.RoundDown)`;
+    return componentType(operation, component).startsWith('*')
+      ? `\tif ${field} != nil && ${padded(`(*${field})`)}.Cmp(*${field}) == 0 {\n\t\tpadded := ${padded(`(*${field})`)}\n\t\t${field} = &padded\n\t}`
+      : `\tif ${padded(field)}.Cmp(${field}) == 0 {\n\t\t${field} = ${padded(field)}\n\t}`;
+  }
   const rescale = (value) => `${value}.Rescale(${numeric.scale}, wire.RoundHalfUp)`;
   return componentType(operation, component).startsWith('*')
     ? `\tif ${field} != nil {\n\t\trounded := ${rescale(`(*${field})`)}\n\t\t${field} = &rounded\n\t}`
