@@ -253,8 +253,12 @@ test('un decimal escalar de entrada se pone a su escala al leer el mensaje: roun
   const required = { name: 'amount', kind: 'base', base: 'decimal', goType: 'wire.Decimal', required: true, numeric: { decimal: true, scale: 2, scalePolicy: 'round' } };
   assert.equal(scaleRounding(operation, required), '\tm.Amount = m.Amount.Rescale(2, wire.RoundHalfUp)');
   assert.match(scaleRounding(operation, { ...required, required: false }), /if m\.Amount != nil \{\n\t\trounded := \(\*m\.Amount\)\.Rescale\(2, wire\.RoundHalfUp\)\n\t\tm\.Amount = &rounded/);
-  // Con reject el borde ya rechazó los decimales de más: la misma línea solo rellena (un 30 sale 30.00, shop-api).
-  assert.equal(scaleRounding(operation, { ...required, numeric: { ...required.numeric, scalePolicy: 'reject' } }), '	m.Amount = m.Amount.Rescale(2, wire.RoundHalfUp)');
+  // Con reject solo se rellena (un 30 sale 30.00, shop-api), y nunca se redondea: el lector del borde ajusta ANTES de
+  // sus comprobaciones, así que redondear aquí dejaba pasar los decimales de más (G154).
+  assert.equal(
+    scaleRounding(operation, { ...required, numeric: { ...required.numeric, scalePolicy: 'reject' } }),
+    '\tif m.Amount.Rescale(2, wire.RoundDown).Cmp(m.Amount) == 0 {\n\t\tm.Amount = m.Amount.Rescale(2, wire.RoundDown)\n\t}'
+  );
   assert.equal(scaleRounding(operation, { ...required, numeric: { ...required.numeric, scalePolicy: null } }), null, 'sin política no se toca');
   assert.equal(scaleRounding({ route: { method: 'PATCH' } }, { ...required, required: false }), null, 'un opcional de PATCH lo redondea el handler');
 });
