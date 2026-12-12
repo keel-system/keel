@@ -503,8 +503,9 @@ test('el arnés permite fijar la Idempotency-Key también en una subida multipar
   assert.ok(harness.includes('Map<String, ?> fields) {\n        return multipartTo('));
   // Un campo `list` viaja como parte repetida, una por elemento: el helper con
   // Map<String, String> no podía mandarlo y el agente lo unía con comas (asset-vault, R8).
-  assert.ok(harness.includes('if (value instanceof java.util.Collection<?> values) {'), harness);
-  assert.ok(harness.includes('values.forEach(item -> form.add(name, String.valueOf(item)));'), harness);
+  // Desde G139 el cuerpo se escribe a mano: cada elemento de la colección es su propia parte.
+  assert.ok(harness.includes('value instanceof java.util.Collection<?> many ? many : java.util.List.of(value)'), harness);
+  assert.ok(harness.includes('for (Object item : values) {'), harness);
   // El header ya no se estampa incondicionalmente: sale de la clave recibida.
   assert.ok(!harness.includes('headers.set("Idempotency-Key", idempotencyKey());'));
   assert.ok(harness.includes('headers.set("Idempotency-Key", idempotencyKey);'));

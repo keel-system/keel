@@ -263,13 +263,6 @@ export interface UploadPart {
   readonly content: Uint8Array | string;
 }
 
-/** El cuerpo multipart ya escrito: los bytes, su frontera y cómo se cuenta en la evidencia. */
-export interface MultipartBody {
-  readonly multipart: Uint8Array;
-  readonly boundary: string;
-  readonly described: string;
-}
-
 /**
  * El formulario de una subida, escrito a mano: \`FormData\` con \`Blob\` pasa el tipo declarado a minúsculas, y un
  * escenario que manda \`Application/PDF; name=a.pdf\` tiene que llegar así al servidor (G139, tanda 1 de file-vault).
@@ -441,7 +434,14 @@ async function startServer(): Promise<NestFastifyApplication> {
   return app;
 }
 
-${replica ? replicaSection(model) : ''}/**
+${replica ? replicaSection(model) : ''}/** El cuerpo multipart ya escrito (una subida): los bytes, su frontera y cómo se cuenta en la evidencia. */
+export interface MultipartBody {
+  readonly multipart: Uint8Array<ArrayBuffer>;
+  readonly boundary: string;
+  readonly described: string;
+}
+
+/**
  * Una petición HTTP de verdad. Nunca lanza por un 4xx/5xx: el status es una aserción del escenario,
  * no un error. Registra el intercambio para la evidencia.
  */
