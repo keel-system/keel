@@ -35,6 +35,8 @@ export function apiCases(model) {
   return neutralApiCases(served, { components: (operation) => messageComponents(operation, model) });
 }
 
+const ruleTitle = (kind) => kind.charAt(0).toUpperCase() + kind.slice(1);
+
 /** La llamada a Send para un caso. */
 function send(entry, json = null) {
   return `await Send(${csString(entry.method)}, ${csString(entry.url)}${json != null ? `, json: ${csString(json)}` : ''})`;
@@ -85,6 +87,16 @@ function apiTestsCs(model) {
         using var response = ${send(cases.invalidBody, payload)};
         var body = await ExpectError(response, ${expected('invalidBody', validation)});
         Assert.Contains(${csString(`${cases.invalidBody.field} ${cases.invalidBody.message}`)}, body.GetProperty("details").EnumerateArray().Select(detail => detail.GetString()));
+    }`);
+  }
+  // G149: una regla de entrada de cada tipo (patrón, longitud, cotas de un entero), con su detalle de Bean Validation.
+  for (const entry of cases.invalidRules ?? []) {
+    tests.push(`    [Fact]
+    public async Task LaReglaDeEntrada${ruleTitle(entry.kind)}Es400ConSuDetalle()
+    {
+        using var response = ${send(entry, entry.payload)};
+        var body = await ExpectError(response, ${expected('invalidBody', validation)});
+        Assert.Contains(${csString(entry.detail)}, body.GetProperty("details").EnumerateArray().Select(detail => detail.GetString()));
     }`);
   }
   if (cases.malformedPath) {

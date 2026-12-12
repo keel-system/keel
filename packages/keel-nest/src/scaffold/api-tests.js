@@ -82,6 +82,14 @@ function apiTest(model) {
     expect(body(response).details).toContain(${tsString(`${cases.invalidBody.field} ${cases.invalidBody.message}`)});
   });`);
   }
+  // G149: una regla de entrada de cada tipo (patrón, longitud, cotas de un entero), con su detalle de Bean Validation.
+  for (const entry of cases.invalidRules ?? []) {
+    tests.push(`  it(${tsString(`la regla de entrada ${entry.kind} de ${entry.field} es 400 con su detalle`)}, async () => {
+    const response = await app.inject(${request(entry, { json: entry.payload, secured })});
+    expectError(response, 400, '${FW.invalidBody.error}', '${validation}', '${FW.invalidBody.message}');
+    expect(body(response).details).toContain(${tsString(entry.detail)});
+  });`);
+  }
   if (cases.malformedPath) {
     tests.push(`  it('un uuid de ruta mal formado es 400 «Petición malformada»', async () => {
     const response = await app.inject(${request(cases.malformedPath, { json: '{}', secured })});

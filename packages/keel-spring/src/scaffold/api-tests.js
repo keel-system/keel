@@ -83,6 +83,8 @@ function javaValue(value) {
   return java(value);
 }
 
+const ruleTitle = (kind) => kind.charAt(0).toUpperCase() + kind.slice(1);
+
 const VERB = { GET: 'get', POST: 'post', PUT: 'put', PATCH: 'patch', DELETE: 'delete' };
 
 /** La petición de un caso, con la credencial. */
@@ -147,7 +149,16 @@ export function generate(model) {
     void unCuerpoQueIncumpleLoDeclaradoEs400ValidationErrorConElCampoEnDetails() throws Exception {
         MvcResult response = send(${request(cases.invalidBody, { json: payload })});
         JsonNode body = expectError(response, 400, ${java(FW.invalidBody.error)}, ${java(validation)}, ${java(FW.invalidBody.message)});
-        Assertions.assertTrue(body.get("details").toString().contains(${java(`${cases.invalidBody.field} ${cases.invalidBody.message}`)}), "details: " + body.get("details"));
+        Assertions.assertTrue(hasDetail(body, ${java(`${cases.invalidBody.field} ${cases.invalidBody.message}`)}), "details: " + body.get("details"));
+    }`);
+  }
+  // G149: una regla de entrada de cada tipo (patrón, longitud, cotas de un entero), con su detalle de Bean Validation.
+  for (const entry of cases.invalidRules ?? []) {
+    tests.push(`    @Test
+    void laReglaDeEntrada${ruleTitle(entry.kind)}Es400ConSuDetalle() throws Exception {
+        MvcResult response = send(${request(entry, { json: entry.payload })});
+        JsonNode body = expectError(response, 400, ${java(FW.invalidBody.error)}, ${java(validation)}, ${java(FW.invalidBody.message)});
+        Assertions.assertTrue(hasDetail(body, ${java(entry.detail)}), "details: " + body.get("details"));
     }`);
   }
   if (cases.malformedPath) {
@@ -271,6 +282,14 @@ ${agentPorts}${credential}
 
     private static JsonNode body(MvcResult response) throws Exception {
         return JSON.readTree(response.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    /** ¿Lleva «details» exactamente ese texto? Cada detalle es «<campo> <mensaje>». */
+    private static boolean hasDetail(JsonNode body, String detail) {
+        for (JsonNode entry : body.get("details")) {
+            if (detail.equals(entry.asString())) return true;
+        }
+        return false;
     }
 
     private static List<String> keys(JsonNode node) {

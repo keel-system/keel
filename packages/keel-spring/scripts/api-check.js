@@ -32,9 +32,11 @@ const fixtures = named.length > 0 ? named : fs.readdirSync(fixturesDir).filter((
 // Los sabotajes cambian lo que emitió build ANTES de compilar, conservando la forma: la prueba tiene que caer.
 const SABOTAGES = {
   // El 404 con otro mensaje: cae unaRutaQueNoExisteEs404ConErrorResponse.
-  'not-found': { file: /ApiExceptionHandler\.java$/, from: FW.notFound.message, to: 'Otro recurso' },
+  'not-found': { file: /ApiExceptionHandler\.java$/, from: FW.notFound.message, to: 'Otro recurso', test: 'unaRutaQueNoExisteEs404ConErrorResponse' },
   // El 405 con otro mensaje: cae unCaminoQueExisteConOtroMetodoEs405 (donde el diseño tiene ese caso).
-  'method-not-allowed': { file: /ApiExceptionHandler\.java$/, from: FW.methodNotAllowed.message, to: 'Otro método' }
+  'method-not-allowed': { file: /ApiExceptionHandler\.java$/, from: FW.methodNotAllowed.message, to: 'Otro método', test: 'unCaminoQueExisteConOtroMetodoEs405' },
+  // G149: sin los @Pattern de la entrada, cae laReglaDeEntradaPatternEs400ConSuDetalle (donde el diseño la tiene).
+  'rule-pattern': { files: /\.java$/, pattern: /@Pattern\(regexp = "(?:[^"\\]|\\.)*"\)\s*/g, test: 'laReglaDeEntradaPatternEs400ConSuDetalle' }
 };
 if (sabotage && !SABOTAGES[sabotage]) {
   console.error(`Sabotaje desconocido: ${sabotage}. Conocidos: ${Object.keys(SABOTAGES).join(', ')}`);
@@ -46,7 +48,16 @@ function walk(dir) {
 }
 
 function applySabotage(projectDir) {
-  const { file, from, to } = SABOTAGES[sabotage];
+  const { file, from, to, files, pattern } = SABOTAGES[sabotage];
+  if (files) {
+    // Sobre todo el main: puede no tocar nada (un diseño sin la regla), y entonces la prueba no tiene el caso.
+    for (const target of walk(path.join(projectDir, 'src', 'main')).filter((candidate) => files.test(candidate))) {
+      const text = fs.readFileSync(target, 'utf8');
+      const changed = text.replace(pattern, '');
+      if (changed !== text) fs.writeFileSync(target, changed);
+    }
+    return;
+  }
   const target = walk(path.join(projectDir, 'src', 'main')).find((candidate) => file.test(candidate.replaceAll('\\', '/')));
   if (!target) throw new Error(`sabotaje ${sabotage}: no hay archivo ${file}`);
   const text = fs.readFileSync(target, 'utf8');
@@ -122,7 +133,7 @@ if (!sabotage) {
   process.exit(red.length === 0 ? 0 : 1);
 }
 // Con sabotaje, verde es que en cada fixture cae EXACTAMENTE el caso del sabotaje (o ninguno, si el diseño no lo tiene).
-const expectedTest = sabotage === 'not-found' ? 'unaRutaQueNoExisteEs404ConErrorResponse' : 'unCaminoQueExisteConOtroMetodoEs405';
+const expectedTest = SABOTAGES[sabotage].test;
 const wrong = [];
 for (const result of ran) {
   const expected = result.declared?.includes(expectedTest) ? [expectedTest] : [];

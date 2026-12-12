@@ -51,6 +51,8 @@ export function apiCases(model) {
 const send = (entry, body = '""') => `send(t, server, ${goString(entry.method)}, ${goString(entry.url)}, ${body}, nil)`;
 
 /** Los argumentos de expectError para un fallo del framework (code "" es null). */
+const ruleTitle = (kind) => kind.charAt(0).toUpperCase() + kind.slice(1);
+
 function expected(key, code = '') {
   return `${FW[key].status}, ${goString(FW[key].error)}, ${goString(code)}, ${goString(FW[key].message)}`;
 }
@@ -118,6 +120,18 @@ function apiTestGo(model) {
 	var details []string
 	if err := json.Unmarshal(body.Details, &details); err != nil || !slices.Contains(details, ${goString(`${nullComposite.field} must not be null`)}) {
 		t.Errorf("details = %s, quiero que incluya %q", body.Details, ${goString(`${nullComposite.field} must not be null`)})
+	}
+}`);
+  }
+  // G149: una regla de entrada de cada tipo (patrón, longitud, cotas de un entero), con su detalle de Bean Validation.
+  for (const entry of cases.invalidRules ?? []) {
+    tests.push(`func TestLaReglaDeEntrada${ruleTitle(entry.kind)}Es400ConSuDetalle(t *testing.T) {
+	server := newServer(t)
+	got := ${send(entry, goString(entry.payload))}
+	body := expectError(t, got, ${expected('invalidBody', validation)})
+	var details []string
+	if err := json.Unmarshal(body.Details, &details); err != nil || !slices.Contains(details, ${goString(entry.detail)}) {
+		t.Errorf("details = %s, quiero que incluya %q", body.Details, ${goString(entry.detail)})
 	}
 }`);
   }

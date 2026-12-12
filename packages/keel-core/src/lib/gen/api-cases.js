@@ -79,6 +79,8 @@ export function apiCases(model, { components }) {
       break;
     }
   }
+  cases.invalidRules = ruleCases(model, operations);
+  if (cases.invalidRules.length === 0) delete cases.invalidRules;
   for (const operation of operations) {
     const param = (operation.pathParams ?? []).find((p) => p.base === 'uuid' && !p.list);
     if (!param) continue;
@@ -128,6 +130,64 @@ export function apiCases(model, { components }) {
     const idempotencyKey = operation.idempotency?.keySource === 'client-key' ? { name: IDEMPOTENCY_HEADER, value: SAMPLE_IDEMPOTENCY_KEY } : null;
     cases.upload = { url, part: file.name, fields: sampled ? fields : null, firstMissing: first.file ? { part: first.name } : { parameter: first.name }, idempotencyKey };
     break;
+  }
+  return cases;
+}
+
+/**
+ * G149 (barrido de regresión del 2026-12-12): un caso por cada TIPO de regla de entrada que declara el diseño —el patrón,
+ * la longitud máxima de un texto y las cotas de un entero—, sobre el primer campo del cuerpo que la tenga. El cuerpo
+ * lleva SOLO ese campo con un valor que la incumple, y la prueba de los cuatro generadores afirma el 400 de validación y
+ * el detalle `<campo> <mensaje>`, con el mensaje de Bean Validation que escriben los cuatro (`RULE_MESSAGES`). Las sondas
+ * dicen que «las restricciones de los inputs las mide la prueba emitida de la API», y hasta aquí solo medía un campo
+ * `notBlank`. Fuera: un campo de un value object (su guarda es otra pieza, con su mensaje) y las listas.
+ */
+export const RULE_MESSAGES = Object.freeze({
+  pattern: (rule) => `must match "${rule.regexp}"`,
+  size: (rule) => `size must be between ${rule.min ?? 0} and ${rule.max ?? 2147483647}`,
+  min: (rule) => `must be greater than or equal to ${rule.value}`,
+  max: (rule) => `must be less than or equal to ${rule.value}`
+});
+
+/** Textos con los que se intenta incumplir un patrón: el primero que no casa. */
+const PATTERN_BREAKERS = ['#', '!!', '~ ~', '¿?'];
+
+/** Un valor que incumple la regla, o undefined si no hay uno seguro. */
+export function breakingValue(field, rule) {
+  if (rule.rule === 'pattern') {
+    const pattern = new RegExp(`^(?:${rule.regexp})$`, 'u');
+    return PATTERN_BREAKERS.find((candidate) => !pattern.test(candidate));
+  }
+  if (rule.rule === 'size') return rule.max != null && rule.max < 10000 ? 'a'.repeat(rule.max + 1) : undefined;
+  if (rule.rule === 'min' && !rule.decimal) return Number(rule.value) - 1;
+  if (rule.rule === 'max' && !rule.decimal) return Number(rule.value) + 1;
+  return undefined;
+}
+
+const RULE_KINDS = [
+  { kind: 'pattern', rule: 'pattern', bases: ['string', 'text'] },
+  { kind: 'maxLength', rule: 'size', bases: ['string', 'text'] },
+  { kind: 'min', rule: 'min', bases: ['int', 'long'] },
+  { kind: 'max', rule: 'max', bases: ['int', 'long'] }
+];
+
+function ruleCases(model, operations) {
+  const cases = [];
+  for (const { kind, rule: ruleName, bases } of RULE_KINDS) {
+    found: for (const operation of operations) {
+      const { asBody, bodyRequired } = requestShape(operation);
+      const url = concretePath(model, operation);
+      if (!asBody || !bodyRequired || !url || (operation.bodyFields ?? []).some((f) => f.resolvedIdentity)) continue;
+      for (const field of operation.bodyFields ?? []) {
+        if (field.kind !== 'base' || field.list || !bases.includes(field.base)) continue;
+        const rule = (field.inputValidation ?? []).find((entry) => entry.rule === ruleName);
+        if (!rule) continue;
+        const value = breakingValue(field, rule);
+        if (value === undefined) continue;
+        cases.push({ kind, method: operation.route.method, url, field: field.name, payload: JSON.stringify({ [field.name]: value }), detail: `${field.name} ${RULE_MESSAGES[ruleName](rule)}` });
+        break found;
+      }
+    }
   }
   return cases;
 }
