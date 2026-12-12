@@ -53,3 +53,12 @@ casos de patrón y de longitud máxima pasan en las cuatro pruebas emitidas, que
 (patrón y longitud; las cotas de purchase-orders son decimales, fuera a propósito). **G152 (keel-nest)**: el import de
 `PagedResponse` era solo de tipo y la nota manda `PagedResponse.of(...)`; el agente quitó el `type` sin declararlo. El
 designGap de go en mailer-guard-mongo es falso (FL-TPL-010 dice `INVALID_STATE_TRANSITION`).
+
+## Barrido con los stacks ROTADOS (cada generador con el stack que antes tuvo otro)
+
+profile-directory 4×37, title-search 4×16, job-dispatch-cycles 4×12 (con y sin telemetría), notification-mailer-mongo
+4×23, stock-reservation-events 4×14 y version-contention 4×16: todas con la matriz en OK y sin nada sin declarar. Los
+clasificadores no encontraron rodeos ligados al motor ni al broker; el de job-dispatch-cycles destapó **G156**
+(`awaitTimerTick`, hecho). Cuatro sandboxes cayeron en `setup-failed` por el límite de sandboxes y se relanzaron.
+version-contention terminó con salida 1 en las cuatro corridas (matriz en OK): pendiente de clasificar; puede ser el
+límite de uso de la suscripción.
