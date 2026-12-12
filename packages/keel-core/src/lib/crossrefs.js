@@ -5286,6 +5286,20 @@ export function checkCrossRefs({ layers, wip = false, scenarios = null, manifest
           `payments: refund.reference: '${refundReference}' tiene que ser obligatorio (required: true) en el input de '${payments.refund.operation}': sin ella la clave de la devolución ante la pasarela no distingue nada`);
       }
     }
+    // G153 (sonda card-charges, 2026-12-12): con refund.reference el barrido consulta la devolución EN VUELO por su
+    // referencia (refundStatus), así que alguien tiene que haberla guardado: un campo con ese nombre en la entidad del
+    // registro, o en una hija suya (las devoluciones como entidad, como el diseño de pagos del registry). Sin él, los
+    // agentes la guardaban en una columna inventada o en un mapa en memoria que no sobrevive a un reinicio.
+    if (refundReference && recordEntity && domain.entities?.[recordEntity] && inputFieldsOf(payments.refund.operation)[refundReference]) {
+      const holds = (entityName) => Boolean(domain.entities?.[entityName]?.fields?.[refundReference]);
+      const children = Object.values(domain.entities[recordEntity].relations ?? {}).map((relation) => relation?.entity).filter(Boolean);
+      if (!holds(recordEntity) && !children.some(holds)) {
+        warn('CHK-PAYMENTS-REFUND-REFERENCE-UNSTORED',
+          `payments: refund.reference: '${refundReference}' no se guarda en ${recordEntity} ni en ninguna hija suya: el barrido ` +
+            `consulta la devolución en vuelo por esa referencia y no tendría de dónde leerla. Declara el campo '${refundReference}' ` +
+            `en ${recordEntity} (la devolución en curso o la última) o en la entidad hija de las devoluciones`);
+      }
+    }
     for (const action of ['capture', 'void']) {
       if (payments[action]?.reference) {
         error('CHK-PAYMENTS-FIELD-UNKNOWN',

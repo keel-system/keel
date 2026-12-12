@@ -1418,8 +1418,15 @@ function scaleRoundingLines(components, imports) {
       component.kind !== 'composite' && adjustsInputScale(component.numeric)
   );
   if (rounded.length > 0) imports.add('java.math.RoundingMode');
-  return rounded.map(
-    (component) => `        if (${component.name} != null) {
+  return rounded.map((component) =>
+    component.numeric.scalePolicy === 'reject'
+      ? // G154 (sonda card-charges, 2026-12-12): con reject NO se redondea. Este constructor corre ANTES que Bean
+        // Validation, así que redondear aquí hacía pasar a @Digits un importe con decimales de más. Solo se rellena
+        // (o se quitan ceros a la derecha); el exceso lo rechaza @Digits con su 400.
+        `        if (${component.name} != null && ${component.name}.stripTrailingZeros().scale() <= ${component.numeric.scale}) {
+            ${component.name} = ${component.name}.setScale(${component.numeric.scale}, RoundingMode.UNNECESSARY);
+        }`
+      : `        if (${component.name} != null) {
             ${component.name} = ${component.name}.setScale(${component.numeric.scale}, RoundingMode.HALF_UP);
         }`
   );

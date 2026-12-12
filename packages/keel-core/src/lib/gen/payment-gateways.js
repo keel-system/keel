@@ -444,7 +444,9 @@ export function refundSweepNote(payments, call) {
   const inFlight = payments.refund.inFlight;
   return (
     `Un candidato en ${inFlight} NO se consulta con la llamada de arriba sino con ${call}: la referencia de su devolución ` +
-    `pendiente (${payments.refund.reference}) y lo que el registro ya cuenta como devuelto (sin esa devolución). La consulta ` +
+    `pendiente (${payments.refund.reference}, la que la devolución guardó en el registro al pasar a ${inFlight}: ` +
+    'CHK-PAYMENTS-REFUND-REFERENCE-UNSTORED exige que el diseño tenga dónde) y lo que el registro ya cuenta como devuelto ' +
+    '(sin esa devolución). La consulta ' +
     'del cobro solo sabe el acumulado devuelto, y con una devolución anterior daría por hecha una que no llegó. ' +
     `Devuelve REFUNDED (ya aplicado, con el importe de ESA devolución), PENDING (sigue en ${inFlight}) o CAPTURED: la ` +
     'devolución no llegó a la pasarela o la rechazó, y el cobro vuelve al estado del que salió.'

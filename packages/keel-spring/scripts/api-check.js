@@ -36,7 +36,15 @@ const SABOTAGES = {
   // El 405 con otro mensaje: cae unCaminoQueExisteConOtroMetodoEs405 (donde el diseño tiene ese caso).
   'method-not-allowed': { file: /ApiExceptionHandler\.java$/, from: FW.methodNotAllowed.message, to: 'Otro método', test: 'unCaminoQueExisteConOtroMetodoEs405' },
   // G149: sin los @Pattern de la entrada, cae laReglaDeEntradaPatternEs400ConSuDetalle (donde el diseño la tiene).
-  'rule-pattern': { files: /\.java$/, pattern: /@Pattern\(regexp = "(?:[^"\\]|\\.)*"\)\s*/g, test: 'laReglaDeEntradaPatternEs400ConSuDetalle' }
+  'rule-pattern': { files: /\.java$/, pattern: /@Pattern\(regexp = "(?:[^"\\]|\\.)*"\)\s*/g, test: 'laReglaDeEntradaPatternEs400ConSuDetalle' },
+  // G154: el constructor del mensaje vuelve a redondear con reject (HALF_UP antes de @Digits): cae
+  // laReglaDeEntradaScaleEs400ConSuDetalle (donde el diseño tiene un decimal con scalePolicy: reject).
+  'scale-round': {
+    files: /\.java$/,
+    pattern: /if \((\w+) != null && \1\.stripTrailingZeros\(\)\.scale\(\) <= (\d+)\) \{\s*\1 = \1\.setScale\(\2, RoundingMode\.UNNECESSARY\);/g,
+    replacement: 'if ($1 != null) {\n            $1 = $1.setScale($2, RoundingMode.HALF_UP);',
+    test: 'laReglaDeEntradaScaleEs400ConSuDetalle'
+  }
 };
 if (sabotage && !SABOTAGES[sabotage]) {
   console.error(`Sabotaje desconocido: ${sabotage}. Conocidos: ${Object.keys(SABOTAGES).join(', ')}`);
@@ -48,12 +56,12 @@ function walk(dir) {
 }
 
 function applySabotage(projectDir) {
-  const { file, from, to, files, pattern } = SABOTAGES[sabotage];
+  const { file, from, to, files, pattern, replacement = '' } = SABOTAGES[sabotage];
   if (files) {
     // Sobre todo el main: puede no tocar nada (un diseño sin la regla), y entonces la prueba no tiene el caso.
     for (const target of walk(path.join(projectDir, 'src', 'main')).filter((candidate) => files.test(candidate))) {
       const text = fs.readFileSync(target, 'utf8');
-      const changed = text.replace(pattern, '');
+      const changed = text.replace(pattern, replacement);
       if (changed !== text) fs.writeFileSync(target, changed);
     }
     return;

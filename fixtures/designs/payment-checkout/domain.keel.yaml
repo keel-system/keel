@@ -58,6 +58,12 @@ entities:
         type: decimal
         constraints: { min: 0.01, scale: 2 }
         description: Lo devuelto, cuando hubo devolución.
+      refundRequestId:
+        type: string
+        constraints: { maxLength: 64 }
+        description: >-
+          La referencia de la devolución en curso o de la última (payments.refund.reference): la guarda refundPayment al
+          pasar a refunding, y el barrido consulta por ella la devolución en vuelo (G153).
       status: { type: PaymentStatus, required: true, default: pending }
       gatewayPaymentId:
         type: string

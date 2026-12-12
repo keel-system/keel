@@ -413,6 +413,7 @@ function withPayments(d) {
       gatewayPaymentId: { type: 'string', constraints: { maxLength: 128 } },
       failureReason: { type: 'PaymentFailureReason' },
       customerAction: { type: 'json' },
+      refundRequestId: { type: 'string', constraints: { maxLength: 64 } },
       requestedAt: { type: 'timestamp', required: true }
     },
     lifecycle: {
@@ -3883,6 +3884,15 @@ export const MUTATIONS = [
       delete d.layers.payments.refund.reference;
     },
     expect: ['OBL-PAYMENTS-REFUND-REFERENCE']
+  },
+  {
+    id: 'M-PAYMENTS-REFUND-REFERENCE-UNSTORED',
+    title: 'la referencia de la devolución no se guarda: el barrido no puede consultar la devolución en vuelo',
+    extends: 'payments',
+    mutate: (d) => {
+      delete d.layers.domain.entities.Payment.fields.refundRequestId;
+    },
+    expect: ['CHK-PAYMENTS-REFUND-REFERENCE-UNSTORED']
   },
   {
     id: 'M-PAYMENTS-REFUND-REFERENCE-OPTIONAL',

@@ -146,7 +146,10 @@ export const RULE_MESSAGES = Object.freeze({
   pattern: (rule) => `must match "${rule.regexp}"`,
   size: (rule) => `size must be between ${rule.min ?? 0} and ${rule.max ?? 2147483647}`,
   min: (rule) => `must be greater than or equal to ${rule.value}`,
-  max: (rule) => `must be less than or equal to ${rule.value}`
+  max: (rule) => `must be less than or equal to ${rule.value}`,
+  // G154 (sonda card-charges, 2026-12-12): la escala de un decimal con `scalePolicy: reject`. keel-spring lo redondeaba
+  // en el constructor del mensaje ANTES de validar, y un importe con un decimal de más entraba redondeado.
+  digits: (rule) => `numeric value out of bounds (<${rule.integer} digits>.<${rule.fraction} digits> expected)`
 });
 
 /** Textos con los que se intenta incumplir un patrón: el primero que no casa. */
@@ -161,6 +164,8 @@ export function breakingValue(field, rule) {
   if (rule.rule === 'size') return rule.max != null && rule.max < 10000 ? 'a'.repeat(rule.max + 1) : undefined;
   if (rule.rule === 'min' && !rule.decimal) return Number(rule.value) - 1;
   if (rule.rule === 'max' && !rule.decimal) return Number(rule.value) + 1;
+  // Un decimal de más sobre la escala, positivo y pequeño: no cae en otra cota (salvo un máximo por debajo de 2).
+  if (rule.rule === 'digits') return Number(`1.${'5'.repeat(rule.fraction + 1)}`);
   return undefined;
 }
 
@@ -168,7 +173,8 @@ const RULE_KINDS = [
   { kind: 'pattern', rule: 'pattern', bases: ['string', 'text'] },
   { kind: 'maxLength', rule: 'size', bases: ['string', 'text'] },
   { kind: 'min', rule: 'min', bases: ['int', 'long'] },
-  { kind: 'max', rule: 'max', bases: ['int', 'long'] }
+  { kind: 'max', rule: 'max', bases: ['int', 'long'] },
+  { kind: 'scale', rule: 'digits', bases: ['decimal'] }
 ];
 
 function ruleCases(model, operations) {

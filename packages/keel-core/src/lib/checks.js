@@ -1873,6 +1873,13 @@ export const CHECKS = {
     title: 'onRejected responde con un error que la operación de la acción no declara',
     closes: 'añadir el code a los errors de la operación, o nombrar en onRejected.error uno que ya declare'
   },
+  'CHK-PAYMENTS-REFUND-REFERENCE-UNSTORED': {
+    layer: 'payments',
+    severity: 'warning',
+    nature: 'incoherence',
+    title: 'la referencia de la devolución no se guarda en ninguna parte: el barrido no puede consultar la devolución en vuelo',
+    closes: "declarar el campo de refund.reference en la entidad del registro o en la hija de las devoluciones"
+  },
   'CHK-PAYMENTS-SWEEP-INVALID': {
     layer: 'payments',
     severity: 'error',
