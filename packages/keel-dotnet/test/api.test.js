@@ -84,7 +84,7 @@ for (const name of fixtureNames()) {
 
 test('la prueba emitida de la referencia ejercita los cinco caminos del contrato, además del 404 y la correlación', async () => {
   const { model, files } = await planFixture('product-catalog', { mutate: (manifest) => delete manifest.layers.persistence });
-  assert.deepEqual(Object.keys(apiCases(model)).sort(), ['invalidBody', 'malformedBody', 'malformedPath', 'reachesHandler', 'wrongMethod']);
+  assert.deepEqual(Object.keys(apiCases(model)).sort(), ['invalidBody', 'invalidRules', 'malformedBody', 'malformedPath', 'reachesHandler', 'wrongMethod']);
   const emitted = file(files, '/ApiTests.cs');
-  assert.equal((emitted.match(/^ {4}\[Fact\]/gm) ?? []).length, 7);
+  assert.equal((emitted.match(/^ {4}\[Fact\]/gm) ?? []).length, 8); // 7 + la regla de entrada de G149
 });

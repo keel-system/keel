@@ -115,7 +115,7 @@ test('un value object del cuerpo que su constructor rechaza es una petición mal
 test('la prueba emitida de la API ejercita, con el diseño de referencia, los cinco caminos del contrato', async () => {
   const { apiCases } = await import('../src/scaffold/api-tests.js');
   const { model, files } = planFixture('product-catalog', { withoutLayers: ['persistence'] });
-  assert.deepEqual(Object.keys(apiCases(model)).sort(), ['invalidBody', 'malformedBody', 'malformedPath', 'reachesHandler', 'wrongMethod']);
+  assert.deepEqual(Object.keys(apiCases(model)).sort(), ['invalidBody', 'invalidRules', 'malformedBody', 'malformedPath', 'reachesHandler', 'wrongMethod']);
   const emitted = files.find((file) => file.path === 'test/api.test.ts').content;
-  assert.equal((emitted.match(/^ {2}it\(/gm) ?? []).length, 7);
+  assert.equal((emitted.match(/^ {2}it\(/gm) ?? []).length, 8); // 7 + la regla de entrada de G149
 });

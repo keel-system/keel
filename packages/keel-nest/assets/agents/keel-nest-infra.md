@@ -22,6 +22,7 @@ generado. Todo lo que hagas ocurre dentro de esa raíz.
    —reejecútalo tras cada `up.sh`: LocalStack la sirve de memoria— y no se edita: es del generador. Sin él,
    `validate-infra.sh` falla con razón (comprueba que cada topic y cada cola EXISTEN, que es lo que separa
    «LocalStack responde» de «la topología está sembrada»).
+3b. Si existe `infra/init-keycloak.sh`, ejecútalo **antes del primer sondeo** (es idempotente): con alcance por recurso `validate-infra.sh` comprueba el claim en el token, y sin el realm sembrado falla siempre en ese check (G150: las cuatro corridas del barrido de case-files gastaron un ciclo en ello).
 4. Sondea con `bash infra/validate-infra.sh` (ya reintenta: levantar no es estar listo). Si sigue
    fallando, diagnostica con `$RT ps` y `$RT logs <contenedor>` y corrige **solo causas operativas**
    (puerto ocupado, contenedor viejo → `bash infra/down.sh` + `bash infra/up.sh`). **Nunca edites código

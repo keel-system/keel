@@ -338,7 +338,7 @@ ${table(entry.staleTimestamp)}
     };`,
     `    /// <summary>
     /// Deja la marca de espera de <paramref name="activation"/> infinitamente rancia para la fila <paramref name="id"/>, de modo
-    /// que el barrido la tome en SU PRÓXIMA PASADA. No dispara el barrido —lo dispara su cron, como en producción—: crea la
+    /// que el barrido la tome en SU PRÓXIMA PASADA. ${fireAgedCall(model, 'x') ? 'Adelanta además el barrido en el cronómetro (FireTimer): vence ya y lo ejecuta UNA réplica en su próxima pasada; para varias filas antes de un solo tick, envejécelas con SetField y dispara una vez' : 'No dispara el barrido —lo dispara su cron, como en producción—'}: crea la
     /// condición que busca («lleva esperando más de lo tolerado») sin esperar el plazo real, y solo para esta fila. Bajar el
     /// umbral por configuración sería global y se llevaría las filas de los demás escenarios.
     /// </summary>

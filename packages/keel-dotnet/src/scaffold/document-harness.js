@@ -74,8 +74,7 @@ ${rows.join('\n')}
     };`,
     `    /// <summary>
     /// Deja el documento <paramref name="id"/> EN VUELO con el reloj infinitamente rancio: el estado exacto en el que queda
-    /// una réplica que murió con él en la mano, que es lo que el rescate busca. No dispara el barrido —lo dispara su cron,
-    /// como en producción— y no siembra el documento: mueve uno creado por la API.
+    /// una réplica que murió con él en la mano, que es lo que el rescate busca. ${fireScheduleCall(model, 'operation') ? 'Adelanta además el barrido en el\n    /// cronómetro (FireTimer): vence ya y lo ejecuta UNA réplica en su próxima pasada' : 'No dispara el barrido —lo dispara su cron,\n    /// como en producción—'}; y no siembra el documento: mueve uno creado por la API.
     /// </summary>
     protected static void StallInFlight(string operation, string id)
     {
@@ -126,7 +125,7 @@ ${table(ageClockScript)}
     };`,
     `    /// <summary>
     /// Deja la marca de espera de <paramref name="activation"/> infinitamente rancia para el documento <paramref name="id"/>, de
-    /// modo que el barrido lo tome en SU PRÓXIMA PASADA. No dispara el barrido —lo dispara su cron—, y no toca el estado: el
+    /// modo que el barrido lo tome en SU PRÓXIMA PASADA. ${fireAgedCall(model, 'x') ? 'Adelanta además el barrido en el cronómetro (FireTimer): vence ya y lo ejecuta UNA réplica en su próxima pasada; para varias filas antes de un solo tick, envejécelas con SetField y dispara una vez' : 'No dispara el barrido —lo dispara su cron—'}; y no toca el estado: el
     /// documento ya está donde el barrido lo busca. Bajar el umbral por configuración sería global.
     /// </summary>
     /// <example>

@@ -389,7 +389,7 @@ export function reconciliationAgingMembers(model) {
 ${table('reconciliationAging', entry.staleTimestamp)}
 
 // AgeForReconciliation deja la marca de espera de activation infinitamente rancia para la fila id, de modo que el
-// barrido la tome en SU PRÓXIMA PASADA. No dispara el barrido —lo dispara su cron, como en producción—: crea la
+// barrido la tome en SU PRÓXIMA PASADA. ${fireAgedCall(model, 'x') ? 'Adelanta además el barrido en el cronómetro (FireTimer): vence ya y lo ejecuta UNA réplica en su próxima pasada; para varias filas antes de un solo tick, envejécelas con SetField y dispara una vez' : 'No dispara el barrido —lo dispara su cron, como en producción—'}: crea la
 // condición que busca («lleva esperando más de lo tolerado») sin esperar el plazo real, y solo para esta fila. Bajar el
 // umbral por configuración sería global y se llevaría las filas de los demás escenarios. Deja margen para un tick del
 // cron:

@@ -265,6 +265,8 @@ const ALLOWED_DIFFERENCES = {
   spring: [
     /^src\/main\/java\/.+\/infrastructure\/configurations\/security\/(AudienceAuthorizationFilter|JwtAuthConverter|SecurityConfig|JwtCallerScope|CallerIdentity|ServiceClientIds)\.java$/,
     /^src\/test\/java\/.+\/infrastructure\/configurations\/security\/TokenContractTest\.java$/,
+    // La credencial de la prueba de la API lleva los claims del token de ese proveedor (G148).
+    /^src\/test\/java\/.+\/ApiTests\.java$/,
     /^src\/main\/resources\/parameters\/(develop|local)\/oauth2\.yaml$/,
     /^src\/main\/resources\/parameters\/(develop|local|production|test)\/security\.yaml$/,
     /^src\/main\/resources\/application-test\.yaml$/,

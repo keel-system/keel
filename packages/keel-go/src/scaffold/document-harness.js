@@ -223,7 +223,7 @@ function agingMembers(model) {
 ${table('reconciliationAging', ageClockScript)}
 
 // AgeForReconciliation deja la marca de espera de activation infinitamente rancia para el documento id, de modo que el
-// barrido lo tome en SU PRÓXIMA PASADA. No dispara el barrido —lo dispara su cron, como en producción— y no toca el estado:
+// barrido lo tome en SU PRÓXIMA PASADA. ${fireAgedCall(model, 'x') ? 'Adelanta además el barrido en el cronómetro (FireTimer): vence ya y lo ejecuta UNA réplica en su próxima pasada; para varias filas antes de un solo tick, envejécelas con SetField y dispara una vez' : 'No dispara el barrido —lo dispara su cron, como en producción—'}; y no toca el estado:
 // el documento ya está donde el barrido lo busca. Bajar el umbral por configuración sería global.
 //
 //	s.AgeForReconciliation(${goString(first)}, id)

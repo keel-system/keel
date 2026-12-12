@@ -23,6 +23,7 @@ raíz de un proyecto generado. Todo lo que hagas ocurre dentro de esa raíz.
    responder `version` sin ser capaz de hablar con el motor de podman — entonces el
    `up` muere con un error de socket o de named pipe que no menciona compose por
    ningún lado. `infra/up.sh` lo detecta con `compose ls` y cae a `podman-compose`.
+3b. Si existe `infra/init-keycloak.sh`, ejecútalo **antes del primer sondeo** (es idempotente): con alcance por recurso `validate-infra.sh` comprueba el claim en el token, y sin el realm sembrado falla siempre en ese check (G150: las cuatro corridas del barrido de case-files gastaron un ciclo en ello).
 4. Sondea: `bash infra/validate-infra.sh` (respeta el mismo `$CONTAINER_RUNTIME`).
    Levantar no es estar listo, y por eso son dos pasos.
    Si falla, espera ~10s y reintenta hasta 3 veces (los contenedores tardan en estar
