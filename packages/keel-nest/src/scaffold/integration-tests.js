@@ -16,6 +16,7 @@
 // Aquí NO se genera ninguna prueba de flujo: eso es derivado del diseño y lo escribe el agente.
 
 import { contentionSection } from './version-contention.js';
+import { setFieldSection } from './set-field.js';
 import { orphanPollDrainMs } from '@keel-system/keel-core/gen/messaging-plan';
 import path from 'node:path';
 import { DATABASES, selectedInfra } from '@keel-system/keel-core/gen/infra-catalog';
@@ -609,7 +610,7 @@ const DB_QUERY_ARGV: readonly string[] = ${JSON.stringify(probe.argv)};
 export function db(sql: string): Promise<string> {
   return runAsync(containerRuntime(), ['exec', DB_CONTAINER, ...DB_QUERY_ARGV, sql], '¿Está la base arriba (bash infra/up.sh)?');
 }
-${rescueSection(model)}${httpStubHarness.reconciliationAgingSection(model, { idLiteralDeclared: rescueSection(model) !== '' })}${deadlineAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${deletionAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${contentionSection(model)}${idempotencyExpirySection(model, { relational: true })}${timerFireSection(model, { relational: true })}` : ''}${statementCountSection(model)}${documentHarnessSection(model)}${documentProbe(model) ? deadlineAgingSection(model, { document: true, ageDeadlineScript }) + deletionAgingSection(model, { document: true }) + idempotencyExpirySection(model, { document: true }) + timerFireSection(model, { document: true, fireTimerScript }) : ''}${identitySection(model)}${messagingHarnessSection(model)}${cacheHarnessSection(model)}${storageHarnessSection(model)}${infraLeverSection(model, { relationalProbe: probe, documentProbe: documentProbe(model) })}${absenceInFlow ? `
+${rescueSection(model)}${httpStubHarness.reconciliationAgingSection(model, { idLiteralDeclared: rescueSection(model) !== '' })}${deadlineAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${deletionAgingSection(model, { relational: true, uuidLiteral: DATABASES[engineOf(model)]?.uuidLiteral })}${contentionSection(model)}${setFieldSection(model)}${idempotencyExpirySection(model, { relational: true })}${timerFireSection(model, { relational: true })}` : ''}${statementCountSection(model)}${documentHarnessSection(model)}${documentProbe(model) ? deadlineAgingSection(model, { document: true, ageDeadlineScript }) + deletionAgingSection(model, { document: true }) + idempotencyExpirySection(model, { document: true }) + timerFireSection(model, { document: true, fireTimerScript }) : ''}${identitySection(model)}${messagingHarnessSection(model)}${cacheHarnessSection(model)}${storageHarnessSection(model)}${infraLeverSection(model, { relationalProbe: probe, documentProbe: documentProbe(model) })}${absenceInFlow ? `
 /**
  * Que NO salió ningún correo para esa dirección: el Then de los rechazos. Adelanta antes los barridos del servicio (lo
  * mismo que si su cron tocara ahora) en ${absence.rounds} rondas, y con eso basta la ventana corta: si el correo tuviera que salir,

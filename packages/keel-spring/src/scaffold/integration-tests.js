@@ -31,6 +31,7 @@ import {
 import { needsMessagingProvisioning } from './messaging-provisioning.js';
 import { modelDeadlines } from '@keel-system/keel-core/gen/deadlines';
 import { AGE_DELETION_ENGINES, AGE_DELETION_MISS, ageDeletionStatement, deletionAgingTargets } from '@keel-system/keel-core/gen/data-lifecycle';
+import { SET_FIELD_ENGINES, SET_FIELD_MISS, setFieldStatement, settableFields } from '@keel-system/keel-core/gen/set-field';
 import { CONTENTION_ENGINES, CONTENTION_HELD_FILE, CONTENTION_HELD_TIMEOUT_MS, CONTENTION_NOT_HELD, CONTENTION_SCRIPT_FILE, CONTENTION_WAIT_SECONDS, contentionScript, contentionShell, contentionTargets, heldProbe } from '@keel-system/keel-core/gen/version-contention';
 import {
   EXPIRABLE_IDEMPOTENCY_KEY,
@@ -2138,7 +2139,7 @@ ${hasIdempotency(model) ? `
     }
 
     // ── Estado e infraestructura ─────────────────────────────────────────────
-${resetSection(model)}${inMemoryResetSection(model)}${bashExecutableSection(model)}${httpStubSection(model)}${paymentHarnessSection(model)}${mailSection(model, { firesTimer: firesTimer(model) })}${usesMailRelayControl(model) ? mailRelayControlSection(model, mailContainer(model.service.name)) : ''}${devtoolsSection(model)}${brokerControlSection(model)}${storageControlSection(model)}${databaseControlSection(model)}${replicaSection(model)}${kafkaGroupsSection(model)}${dbSection(model)}${timerFireSection(model)}${deadlineAgingSection(model)}${deletionAgingSection(model)}${contentionSection(model)}${idempotencyExpirySection(model)}${containerExecSection(model)}${securitySection(model)}}`;
+${resetSection(model)}${inMemoryResetSection(model)}${bashExecutableSection(model)}${httpStubSection(model)}${paymentHarnessSection(model)}${mailSection(model, { firesTimer: firesTimer(model) })}${usesMailRelayControl(model) ? mailRelayControlSection(model, mailContainer(model.service.name)) : ''}${devtoolsSection(model)}${brokerControlSection(model)}${storageControlSection(model)}${databaseControlSection(model)}${replicaSection(model)}${kafkaGroupsSection(model)}${dbSection(model)}${timerFireSection(model)}${deadlineAgingSection(model)}${deletionAgingSection(model)}${setFieldSection(model)}${contentionSection(model)}${idempotencyExpirySection(model)}${containerExecSection(model)}${securitySection(model)}}`;
 }
 
 // Proveedor de prueba de las integraciones salientes. Es infraestructura, no un
@@ -5503,6 +5504,57 @@ ${exitCheck}        } catch (InterruptedException e) {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("contendVersion: interrumpido", e);
+        }
+    }
+`;
+}
+
+/**
+ * `setField(entidad, id, campo, valor)` (G142): cambia un campo de una fila POR DETRÁS del servicio, lo que pide un escenario
+ * de caché. La tabla y la columna salen del modelo (keel-core/gen/set-field.js), no de un SQL a mano: con él, los agentes
+ * adivinaban la tabla y el literal del id.
+ */
+export function setFieldSection(model) {
+  const entry = dbEntry(model);
+  const engine = model.stack?.database;
+  const targets = settableFields(model);
+  if (!entry?.cliQueryArgv || !entry.uuidLiteral || !SET_FIELD_ENGINES.includes(engine) || targets.length === 0) return '';
+  const dbName = model.service.name.replaceAll('-', '_');
+  const argv = entry
+    .cliQueryArgv({ user: entry.user ? entry.user(dbName) : '', pass: entry.password ?? '', db: dbName })
+    .map((part) => javaString(part))
+    .join(', ');
+  const arms = targets
+    .flatMap((target) =>
+      target.fields.map((field) => {
+        const sql = setFieldStatement(engine, target, field.column).replaceAll(':entityId', '" + uuidLiteral(id) + "').replace(':value', '" + literal + "');
+        return `            case ${javaString(`${target.entity}.${field.name}`)} -> ${statementCall(entry, argv, `"${sql}"`)};`;
+      })
+    )
+    .join('\n');
+  const known = targets.map((target) => `${target.entity} (${target.fields.map((field) => field.name).join(', ')})`).join('; ');
+  return `
+    /**
+     * Cambia el campo {@code field} de la fila {@code id} de {@code entity} a {@code value}, POR DETRÁS del servicio: sin
+     * sus reglas ni su caché. Es la precondición de un escenario que tiene que distinguir lo que el servicio sirve de lo que
+     * hay en la base («la ficha se sirve de la caché aunque la base cambie»). El valor viaja como literal de texto, que la
+     * base convierte a la columna. Falla si la fila no existe.
+     *
+     * <pre>{@code
+     * setField("${targets[0].entity}", id, "${targets[0].fields[0].name}", "Cambiado por detrás");
+     * }</pre>
+     *
+     * <p>Campos que se pueden cambiar en este diseño: ${known}.
+     */
+    protected static void setField(String entity, String id, String field, Object value) {
+        String literal = "'" + String.valueOf(value).replace("'", "''") + "'";
+        String output = switch (entity + "." + field) {
+${arms}
+            default -> throw new IllegalArgumentException("No se puede cambiar '" + entity + "." + field + "'. Se pueden: ${known}");
+        };
+        String[] lines = output.strip().split("\\n");
+        if (!"1".equals(lines[lines.length - 1].strip())) {
+            throw new IllegalStateException("setField: " + entity + " " + id + " ${SET_FIELD_MISS}.");
         }
     }
 `;

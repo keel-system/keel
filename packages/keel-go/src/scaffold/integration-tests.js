@@ -38,6 +38,7 @@ import { STORAGE_HARNESS_FILE, storageHarnessBody, usesStorageControl } from './
 import { INFRA_LEVERS_FILE, infraLeverBody, infraLeverImports, restoreInfrastructureCall } from './infra-levers.js';
 import { alignRows, goString } from '../lib/go-source.js';
 import { CONTENTION_FILE, CONTENTION_IMPORTS, contentionHarnessBody } from './version-contention.js';
+import { setFieldMembers } from './set-field.js';
 import { missingClockCountSql, rescueProbes, stallSql } from '@keel-system/keel-core/gen';
 import { GO_INFRA } from './infra.js';
 import { layout, packageFile } from './render.js';
@@ -360,7 +361,10 @@ func (s *Scenario) Db(sql string) string {
   helpers.push(...rescue, ...aging, ...deadlineAging, ...deletionAging);
   // La clave de idempotencia caducada (G74): ExpireIdempotencyKey, con la sentencia de keel-core.
   helpers.push(...relationalIdempotencyExpiryMembers(model));
-  if (rescue.length > 0 || aging.length > 0 || deadlineAging.length > 0 || deletionAging.length > 0) helpers.push(idLiteralMember(model));
+  // El campo cambiado por detrás del servicio (G142): SetField, con la sentencia de keel-core.
+  const settable = setFieldMembers(model);
+  helpers.push(...settable);
+  if (rescue.length > 0 || aging.length > 0 || deadlineAging.length > 0 || deletionAging.length > 0 || settable.length > 0) helpers.push(idLiteralMember(model));
   if (inMemoryState(model)) helpers.push(restartMember());
   if (usesReplica(model)) helpers.push(...replicaMembers(model));
   helpers.push(...statementCountMembers(model));

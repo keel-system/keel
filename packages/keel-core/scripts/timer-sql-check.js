@@ -20,7 +20,7 @@
 // Y las de los LOTES ASÍNCRONOS (DSL 2.30, fase B, gen/batch-store.js): el alta con su clave y su ventana (D13), la valla
 // del cursor (D9), la página de resultados, el final de una sola vez y la purga de lo terminado (D10).
 //
-// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=collation-pad|no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease|contention-no-wait|contention-no-lock]
+// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=collation-pad|no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease|contention-no-wait|contention-no-lock|set-field-row-count|set-field-all-rows]
 //   (podman o docker; ~1 min). Con sabotaje, verde = el sabotaje cae en exactamente sus casos.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -34,6 +34,7 @@ import { expireIdempotencyKeyStatement } from '../src/lib/gen/request-idempotenc
 import { historyCountSql, historyFieldRows, historyPageSql, historyStatements } from '../src/lib/gen/history-store.js';
 import { batchStatements, batchSyncStatements } from '../src/lib/gen/batch-store.js';
 import { contentionScript, heldProbe, CONTENTION_SABOTAGES, sabotageContention } from '../src/lib/gen/version-contention.js';
+import { setFieldStatement, sqlTextLiteral, SET_FIELD_SABOTAGES } from '../src/lib/gen/set-field.js';
 
 const only = process.argv.find((arg) => arg.startsWith('--database='))?.slice('--database='.length);
 const sabotage = process.argv.find((arg) => arg.startsWith('--sabotage='))?.slice('--sabotage='.length) ?? null;
@@ -90,6 +91,7 @@ const SABOTAGES = {
   }
 };
 for (const [id, { breaks }] of Object.entries(CONTENTION_SABOTAGES)) SABOTAGES[id] = { breaks, apply: (s) => s };
+for (const [id, { breaks, onlyIn }] of Object.entries(SET_FIELD_SABOTAGES)) SABOTAGES[id] = { breaks, onlyIn, apply: (s) => s };
 if (sabotage && !SABOTAGES[sabotage]) {
   console.error(`No hay sabotaje '${sabotage}'. Los hay: ${Object.keys(SABOTAGES).join(', ')}.`);
   process.exit(2);
@@ -611,6 +613,30 @@ async function check(engine) {
       sql(engine, name, `INSERT INTO contended (id, lock_version) VALUES (${literal(engine, b)}, 0);`);
       const alone = await sqlAsync(engine, name, script(1, b)).then(() => 'subió sin esperante', (error) => (error.message.includes('keel-contention') ? 'falló en el plazo' : error.message.slice(0, 200)));
       step(engine, 'sin-esperante', alone === 'falló en el plazo' && version(b) === 0, `guion ${alone}, versión ${version(b)}`);
+    }
+    // setField del arnés (G142, gen/set-field.js): cambia un campo de una fila por detrás del servicio y cuenta si la fila
+    // está (1), también cuando el valor no cambia; con un id que no existe, 0 y nada tocado.
+    {
+      const idType = engine === 'postgresql' ? 'uuid' : 'binary(16)';
+      sql(engine, name, `CREATE TABLE sf_docs (id ${idType} PRIMARY KEY, title varchar(200) NOT NULL, hits int NOT NULL);`);
+      const [one, two] = [uuid(), uuid()];
+      sql(engine, name, `INSERT INTO sf_docs (id, title, hits) VALUES (${literal(engine, one)}, 'Plan', 1), (${literal(engine, two)}, 'Otro', 7);`);
+      const target = { table: 'sf_docs', idColumn: 'id' };
+      let statement = (column) => setFieldStatement(engine, target, column);
+      if (sabotage === 'set-field-row-count' && engine === 'mysql') statement = (column) => setFieldStatement(engine, target, column).replace(/SELECT count\(\*\) FROM \S+ WHERE \S+ = :entityId$/, 'SELECT ROW_COUNT()');
+      if (sabotage === 'set-field-all-rows') statement = (column) => setFieldStatement(engine, target, column).replace(/ WHERE id = :entityId;/, ';');
+      const set = (id, column, value) => Number(sql(engine, name, render(engine, statement(column).replace(':value', sqlTextLiteral(value)), { entityId: id })).pop()?.[0]);
+      const read = (id, column) => sql(engine, name, `SELECT ${column} FROM sf_docs WHERE id = ${literal(engine, id)};`)[0]?.[0];
+      const sf1 = set(one, 'title', 'Cambiado por detrás');
+      step(engine, 'SF-1', sf1 === 1 && read(one, 'title') === 'Cambiado por detrás', `devolvió ${sf1}, título ${read(one, 'title')}`);
+      const sf2 = set(one, 'hits', 42);
+      step(engine, 'SF-2', sf2 === 1 && read(one, 'hits') === '42', `devolvió ${sf2}, hits ${read(one, 'hits')}`);
+      const sf3 = set(one, 'hits', 42);
+      step(engine, 'SF-3', sf3 === 1, `devolvió ${sf3} con el mismo valor`);
+      const sf4 = set(uuid(), 'title', 'Nadie');
+      step(engine, 'SF-4', sf4 === 0 && read(two, 'title') === 'Otro', `devolvió ${sf4}, la otra fila dice ${read(two, 'title')}`);
+      const sf5 = set(two, 'title', "Acta d'enero");
+      step(engine, 'SF-5', sf5 === 1 && read(two, 'title') === "Acta d'enero", `devolvió ${sf5}, título ${read(two, 'title')}`);
     }
   } catch (error) {
     step(engine, 'sentencias', false, error.message.replace(/\s+/g, ' ').slice(0, 600));

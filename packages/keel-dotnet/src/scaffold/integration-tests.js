@@ -37,6 +37,7 @@ import { relationalDeletionAgingMembers } from './data-lifecycle.js';
 import { relationalIdempotencyExpiryMembers } from './idempotency-expiry.js';
 import { csFile, csString, solution } from './render.js';
 import { contentionFlowMembers, contentionHarnessSection } from './version-contention.js';
+import { setFieldMembers } from './set-field.js';
 import { messagingHarnessCs, messagingSmokeCase, usesMessagingHarness } from './messaging-harness.js';
 import { usesKafka } from './messaging.js';
 import { closingCredentialExpression, credentialsCs, flowTestCredentialMembers, smokeCredentialsCase } from './identity-harness.js';
@@ -158,8 +159,11 @@ function flowTestCs(model) {
     helpers.push(...rescue, ...aging, ...deadlines, ...deletions, ...relationalIdempotencyExpiryMembers(model), ...fireTimerMembers(model, fireTimerScript));
     // La contención de versión (G136 de extremo a extremo): ContendVersion, con el guion de keel-core.
     helpers.push(...contentionFlowMembers(model));
+    // El campo cambiado por detrás del servicio (G142): SetField, con la sentencia de keel-core.
+    const settable = setFieldMembers(model);
+    helpers.push(...settable);
     // El id como literal del motor: lo comparten el rescate, la reconciliación, los plazos y el borrado.
-    if (rescue.length > 0 || aging.length > 0 || deadlines.length > 0 || deletions.length > 0) helpers.push(idLiteralMember(model));
+    if (rescue.length > 0 || aging.length > 0 || deadlines.length > 0 || deletions.length > 0 || settable.length > 0) helpers.push(idLiteralMember(model));
   }
   // Sobre documentos (incremento 12d): MongoEval y los mismos ayudantes con los scripts de keel-core/gen/mongo-probes.js.
   const mongo = documentProbe(model);
