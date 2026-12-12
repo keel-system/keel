@@ -92,7 +92,9 @@ for (const fixture of fixtures) {
       continue;
     }
     if (sabotage) applySabotage(projectDir);
-    const pkg = fs.readFileSync(testFile, 'utf8').match(/^package ([\w.]+);/m)[1];
+    const source = fs.readFileSync(testFile, 'utf8');
+    const pkg = source.match(/^package ([\w.]+);/m)[1];
+    const declared = [...source.matchAll(/void (\w+)\(\) throws/g)].map((match) => match[1]);
     process.stdout.write(`${fixture}: ${API_TESTS_CLASS}… `);
     const run = spawnSync('sh', ['gradlew', 'test', '--tests', `${pkg}.${API_TESTS_CLASS}`, '--console=plain', '--no-daemon'], { cwd: projectDir, encoding: 'utf8' });
     const failed = failedCases(projectDir);
@@ -102,7 +104,8 @@ for (const fixture of fixtures) {
       for (const entry of failed) console.log(`    ${entry.test}: ${entry.message}`);
       if (failed.length === 0) console.log(`${run.stdout ?? ''}${run.stderr ?? ''}`.slice(-4000));
     }
-    results.push({ fixture, ok, failed: failed.map((entry) => entry.test) });
+    // JUnit escribe el nombre con sus paréntesis: `caso()`.
+    results.push({ fixture, ok, declared, failed: failed.map((entry) => entry.test.replace(/\(\)$/, '')) });
     if (keep) console.log(`    proyecto en ${projectDir}`);
   } catch (error) {
     console.log(`${fixture}: ERROR ${error.message}`);
@@ -118,8 +121,14 @@ if (!sabotage) {
   console.log(`\n${red.length === 0 ? 'Verde' : 'Rojo'}: ${ran.length - red.length} de ${ran.length} fixtures con ${API_TESTS_CLASS} en verde.`);
   process.exit(red.length === 0 ? 0 : 1);
 }
-// Con sabotaje, verde es que la prueba cae en TODAS las fixtures donde el caso existe.
+// Con sabotaje, verde es que en cada fixture cae EXACTAMENTE el caso del sabotaje (o ninguno, si el diseño no lo tiene).
 const expectedTest = sabotage === 'not-found' ? 'unaRutaQueNoExisteEs404ConErrorResponse' : 'unCaminoQueExisteConOtroMetodoEs405';
-const missed = ran.filter((result) => result.ok);
-console.log(`\nSabotaje ${sabotage}: ${missed.length === 0 ? 'cae en todas' : `NO cae en ${missed.map((result) => result.fixture).join(', ')}`}; cae ${expectedTest} en ${ran.filter((result) => result.failed?.includes(expectedTest)).length} de ${ran.length}.`);
-process.exit(missed.length === 0 ? 0 : 1);
+const wrong = [];
+for (const result of ran) {
+  const expected = result.declared?.includes(expectedTest) ? [expectedTest] : [];
+  const actual = [...(result.failed ?? [])].sort();
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) wrong.push(`${result.fixture} (cayó: ${actual.join(', ') || 'nada'}; se esperaba: ${expected.join(', ') || 'nada'})`);
+}
+const withCase = ran.filter((result) => result.declared?.includes(expectedTest)).length;
+console.log(`\nSabotaje ${sabotage}: ${wrong.length === 0 ? `cae exactamente ${expectedTest} en las ${withCase} fixtures que lo tienen, y nada en las demás` : `NO cae como se espera en ${wrong.join('; ')}`}.`);
+process.exit(wrong.length === 0 ? 0 : 1);
