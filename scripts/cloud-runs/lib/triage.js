@@ -72,12 +72,46 @@ export function hitQuota(usage, errText = '') {
   return QUOTA_PATTERN.test(errText) || (usage.isError === true && QUOTA_PATTERN.test(usage.resultText ?? ''));
 }
 
-/** La última línea `RESULTADO: OK|KO …` de score-scenarios.sh que pasó por la salida del agente. */
+/**
+ * Lo que IMPRIMIERON las órdenes de shell (los `tool_result` de una llamada a Bash), no lo que escribió el agente: su
+ * texto final, o el informe de un subagente, pueden citar una matriz que el script no dio (control de file-vault,
+ * 2026-12-11: el triage leyó «100%».» del resumen del agente). Si el texto no es un jsonl de eventos, se devuelve tal cual.
+ */
+export function shellOutputs(jsonlText) {
+  const events = [];
+  for (const line of String(jsonlText).split('\n')) {
+    if (!line.trim().startsWith('{')) continue;
+    try {
+      events.push(JSON.parse(line));
+    } catch {
+      // una línea cortada: no es un evento
+    }
+  }
+  if (events.length === 0) return String(jsonlText);
+  const shellCalls = new Set();
+  for (const event of events) {
+    for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
+      if (block?.type === 'tool_use' && /^(Bash|PowerShell)$/.test(block.name ?? '')) shellCalls.add(block.id);
+    }
+  }
+  const textOf = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((part) => (typeof part === 'string' ? part : part?.text ?? '')).join('\n') : '');
+  const outputs = [];
+  for (const event of events) {
+    if (event.type !== 'user') continue;
+    for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
+      if (block?.type === 'tool_result' && shellCalls.has(block.tool_use_id)) outputs.push(textOf(block.content));
+    }
+  }
+  return outputs.join('\n');
+}
+
+/** La última línea `RESULTADO: OK|KO …` que imprimió score-scenarios.sh en una orden de shell del agente. */
 export function scenarioVerdict(jsonlText) {
+  const text = shellOutputs(jsonlText);
   // Hasta el primer punto: la línea que imprime el script acaba en él, y lo que sigue es prosa del agente.
   // Solo las de score-scenarios.sh: check-footprint.sh imprime también un «RESULTADO: OK — N archivos sellados», y
   // cuando el agente lo ejecutaba al final, el triage daba la matriz por esa línea y sin escenarios (2026-12-09).
-  const matches = [...jsonlText.matchAll(/RESULTADO: (OK|KO)\b((?:[^."\\]|\\[^n"])*\.?)/g)].filter(([, , rest]) => !/archivos sellados/.test(rest));
+  const matches = [...text.matchAll(/RESULTADO: (OK|KO)\b((?:[^."\\]|\\[^n"])*\.?)/g)].filter(([, , rest]) => !/archivos sellados/.test(rest));
   if (!matches.length) return null;
   const [, verdict, rest] = matches.at(-1);
   const scenarios = rest.match(/(\d+) escenario/);

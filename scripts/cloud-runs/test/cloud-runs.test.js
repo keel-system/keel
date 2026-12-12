@@ -194,9 +194,13 @@ test('el límite de uso se reconoce en agent.err o en el result con error, no en
 
 test('la matriz de escenarios es la ÚLTIMA línea RESULTADO de score-scenarios en la salida del agente', async () => {
   const { scenarioVerdict } = await import('../lib/triage.js');
+  const call = (id) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'bash infra/score-scenarios.sh' } }] } });
+  const output = (id, content) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } });
   const jsonl = [
-    JSON.stringify({ type: 'user', content: 'RESULTADO: KO — 3 escenario(s) en FALLO.\nMATRIZ' }),
-    JSON.stringify({ type: 'user', content: 'MATRIZ\n  OK FL-1\nRESULTADO: OK — 40 escenario(s) al 100%.», y el esquema sigue igual' }),
+    call('a'),
+    output('a', 'RESULTADO: KO — 3 escenario(s) en FALLO.\nMATRIZ'),
+    call('b'),
+    output('b', [{ type: 'text', text: 'MATRIZ\n  OK FL-1\nRESULTADO: OK — 40 escenario(s) al 100%.\n' }]),
   ].join('\n');
   assert.deepEqual(scenarioVerdict(jsonl), { verdict: 'OK', scenarios: 40, line: 'RESULTADO: OK — 40 escenario(s) al 100%.' });
   assert.equal(scenarioVerdict('{"type":"result"}'), null);
@@ -277,6 +281,19 @@ test('liveRunBatches cuenta solo las corridas en marcha de ESA sonda, no las det
   // El nombre que pone sandboxName se reconoce.
   const name = sandboxName('product-catalog', 'go-mysql', '20261209-1119');
   assert.ok(liveRunBatches(`H\n${name}  x  ● running`, 'product-catalog').has('1119'));
+});
+
+// Lo que el agente ESCRIBE no es la matriz: solo lo que imprimió una orden de shell (control de file-vault, 2026-12-11).
+test('scenarioVerdict no lee la matriz del texto del agente ni del informe de un subagente', async () => {
+  const { scenarioVerdict } = await import('../lib/triage.js');
+  const jsonl = [
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 's', name: 'Bash', input: {} }] } }),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 's', content: 'RESULTADO: KO — 2 escenario(s) en FALLO.\n' }] } }),
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'g', name: 'Agent', input: {} }] } }),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'g', content: 'RESULTADO: OK — 13 escenario(s) al 100%.' }] } }),
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Todo en verde: RESULTADO: OK — 13 escenario(s) al 100%.»' }] } }),
+  ].join('\n');
+  assert.equal(scenarioVerdict(jsonl).verdict, 'KO');
 });
 
 // El veredicto de la matriz no es la línea de la puerta de la huella (2026-12-09).
