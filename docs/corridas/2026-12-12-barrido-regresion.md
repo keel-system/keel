@@ -1,0 +1,43 @@
+# Barrido de regresión tras G136-G148 (2026-12-12)
+
+Cuatro sondas ya cerradas, con los generadores en `d1f54ef6`/`588a0f1b` (el segundo solo cambia `api-check`, que no
+emite nada), cuatro corridas cada una (`claude-sonnet-5-5`, small). Un `corrida-classifier` por sonda. La pregunta: si
+los arreglos de ayer (G136 a G148, con la prueba de la API de keel-spring recién estrenada) rompieron algo.
+
+| Sonda (lote) | Mecanismo | Matriz | Huella (spring / nest / dotnet / go) | audit sin declarar | Min |
+|---|---|---|---|---|---|
+| product-catalog (`20261212-0001`) | lotes, orden del cliente, guarda del agregado | 4×37/37 | 8 / 9 / 9 / 9 | 0 | 4,2-5,7 |
+| policy-drafts (`20261212-0003`) | escritura condicional (G127) | 4×12/12 | 5 / 6 / 6 / 6 | 0 | 2-3,5 |
+| stock-reservation (`20261212-0020`) | reconciliación, cliente saliente, compensación, plazos | 4×23/23 | 9 / 11 / 11 / 11 | 0 | 11,3-16,5 |
+| case-files (`20261212-0022`) | lectura acotada (`scoping`, `reads`, `readMiss`) | 4×13/13 | 6 / 7 / 7 / 7 | 0 | 7,9-9,2 |
+
+**Ninguna regresión.** Los cuatro clasificadores: ningún reescrito rodea un defecto del generador salvo el de G151 (abajo).
+Se ven funcionando G136 (los listeners de stock-reservation usan el redespacho generado), G127 (`deleteLoaded` y su 404)
+y G142 (`SetField`). **G148** pasa en las cuatro sondas sin que el agente de spring la toque: 9/9 en product-catalog, 7/7
+en policy-drafts, 7/7 en stock-reservation y 9/9 en case-files (esta con la credencial `jwt()`, después de que el agente
+escribiera los handlers).
+
+## Huecos del generador
+
+- **G149 (los cuatro, neutral)**: el preámbulo de las sondas dice que «las restricciones declaradas en los inputs las
+  mide la prueba emitida de la API», y `api-cases` solo elegía un campo `notBlank`/`notNull`: el patrón y la longitud
+  máxima no los medía nadie (lo vio el clasificador de policy-drafts a partir del designGap del agente de spring). Ahora
+  `invalidRules`: una regla de cada tipo con el detalle de Bean Validation (`RULE_MESSAGES`), en las cuatro pruebas.
+- **G150 (instrucciones de los cuatro)**: el agente de infraestructura sondeaba antes de sembrar el realm, y con alcance
+  por recurso `validate-infra.sh` cae siempre en el claim: un ciclo por corrida en las cuatro de case-files.
+- **G151 (keel-go y keel-dotnet, documentación del arnés)**: el comentario de `AgeForReconciliation` decía «no dispara el
+  barrido» y el helper lo adelanta; el agente de go envejeció cinco filas con `SetField` para un solo tick, sin anotarlo.
+
+## designGaps
+
+- `importCatalog` (product-catalog, spring): fijar el status del 202. El diseño ya lo implica (`queued`); la prueba del
+  agente aceptaba cualquiera. De la sonda, sin hueco.
+- `input-constraint-scenarios` (policy-drafts, spring): es G149.
+
+## Apuntes sin G
+
+- En go, el agente quita todos los `//lint:ignore U1000` de un handler relleno, también los de campos que no usa; sin
+  queja de staticcheck en el informe. Sin medir.
+- El 404 de `CASE_NOT_FOUND` repite el id en `message` en tres generadores y en go es fijo; los dos cumplen el escenario.
+- En nest, dos corridas usaron `jsonExact()` esperando números (su documentación dice que devuelve texto); el árbitro lo
+  atribuyó a las pruebas, con razón.
