@@ -737,7 +737,15 @@ export function storageFlowMembers(model) {
     /// de keel-spring y el <c>flow.upload</c> de keel-nest.
     /// </summary>
     protected static Task<FlowResponse> Upload(string path, UploadPart file, IReadOnlyDictionary<string, object?>? fields = null, Dictionary<string, string>? headers = null) =>
-        Harness.UploadAsync(path, file, fields, headers, TestContext.Current.CancellationToken);`);
+        Harness.UploadAsync(path, file, fields, headers, TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// <see cref="Upload(string, UploadPart, IReadOnlyDictionary{string, object?}?, Dictionary{string, string}?)"/> con varias
+    /// partes binarias, para una operación con más de un campo file (G139): cada una con su nombre de parte y su tipo
+    /// DECLARADO tal cual, mayúsculas y parámetros incluidos.
+    /// </summary>
+    protected static Task<FlowResponse> Upload(string path, IReadOnlyList<UploadPart> files, IReadOnlyDictionary<string, object?>? fields = null, Dictionary<string, string>? headers = null) =>
+        Harness.UploadAsync(path, files, fields, headers, TestContext.Current.CancellationToken);`);
   }
   if (usesStorageControl(model)) {
     const storage = STORAGE[model.stack.storage];
@@ -803,9 +811,16 @@ public sealed record UploadPart(string Part, string Filename, string ContentType
 export function uploadHarnessSection(model) {
   if (!usesMultipart(model)) return null;
   return `    /// <summary>Una subida multipart/form-data al servidor del flujo. Nunca lanza por un 4xx/5xx: el status es una aserción.</summary>
-    public static async Task<FlowResponse> UploadAsync(string path, UploadPart file, IReadOnlyDictionary<string, object?>? fields, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken, string? baseUrl = null)
+    public static Task<FlowResponse> UploadAsync(string path, UploadPart file, IReadOnlyDictionary<string, object?>? fields, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken, string? baseUrl = null)
     {
         ArgumentNullException.ThrowIfNull(file);
+        return UploadAsync(path, [file], fields, headers, cancellationToken, baseUrl);
+    }
+
+    /// <summary>La subida con varias partes binarias, cada una con su tipo declarado tal cual (G139).</summary>
+    public static async Task<FlowResponse> UploadAsync(string path, IReadOnlyList<UploadPart> files, IReadOnlyDictionary<string, object?>? fields, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken, string? baseUrl = null)
+    {
+        ArgumentNullException.ThrowIfNull(files);
         var target = baseUrl ?? FlowServer.BaseUrl;
         if (string.IsNullOrEmpty(target)) throw new InvalidOperationException("El servidor no está arrancado: la prueba de flujo hereda de FlowTest.");
         using var form = new MultipartFormDataContent();
@@ -818,10 +833,13 @@ export function uploadHarnessSection(model) {
                 described.Add(name + "=" + field);
             }
         }
-        var binary = new ByteArrayContent(file.Content);
-        if (!string.IsNullOrEmpty(file.ContentType)) binary.Headers.TryAddWithoutValidation("Content-Type", file.ContentType);
-        form.Add(binary, file.Part, file.Filename);
-        described.Add($"{file.Part}=<{file.Content.Length} bytes, {file.ContentType}>");
+        foreach (var file in files)
+        {
+            var binary = new ByteArrayContent(file.Content);
+            if (!string.IsNullOrEmpty(file.ContentType)) binary.Headers.TryAddWithoutValidation("Content-Type", file.ContentType);
+            form.Add(binary, file.Part, file.Filename);
+            described.Add($"{file.Part}=<{file.Content.Length} bytes, {file.ContentType}>");
+        }
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(target), path)) { Content = form };
         var sent = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Accept"] = "application/json" };
         foreach (var (name, value) in headers ?? new Dictionary<string, string>())

@@ -1282,12 +1282,8 @@ function abstractImports(model) {
     );
   }
   if (hasMultipart(model)) {
-    imports.push(
-      'java.util.Map',
-      'org.springframework.core.io.ByteArrayResource',
-      'org.springframework.util.LinkedMultiValueMap',
-      'org.springframework.util.MultiValueMap'
-    );
+    // El cuerpo multipart se escribe a mano (G139): sin ByteArrayResource ni MultiValueMap.
+    imports.push('java.util.Map');
   }
   if (oidc) {
     imports.push(
@@ -1753,6 +1749,18 @@ ${hasIdempotency(model) ? `
         return UUID.randomUUID().toString();
     }
 ` : ''}${hasMultipart(model) ? `
+    /** Una parte binaria de una subida: su nombre de parte, el del archivo, el tipo DECLARADO (viaja tal cual) y los bytes. */
+    protected record FilePart(String name, String filename, String contentType, byte[] content) {
+    }
+
+    /**
+     * Subida multipart con VARIAS partes binarias, para una operación con más de un campo file (G139): cada una con su
+     * nombre de parte y su tipo declarado tal cual, más los campos simples del formulario.
+     */
+    protected Response multipart(String path, java.util.List<FilePart> parts, Map<String, ?> fields${security ? ', String token' : ''}) {
+        return multipartPartsTo(path, parts, fields${security ? ', token' : ''}, ${hasIdempotency(model) ? 'idempotencyKey()' : 'null'});
+    }
+
     /** Subida multipart: la parte binaria más los campos simples del formulario. */
     protected Response multipart(String path, String partName, String filename, String contentType, byte[] content, Map<String, ?> fields${security ? ', String token' : ''}) {
         return multipartTo(path, partName, filename, contentType, content, fields${security ? ', token' : ''}, ${hasIdempotency(model) ? 'idempotencyKey()' : 'null'});
@@ -1782,40 +1790,53 @@ ${hasIdempotency(model) ? `
      * existe para cerrar.
      */
     private Response multipartTo(String url, String partName, String filename, String contentType, byte[] content, Map<String, ?> fields${security ? ', String token' : ''}, String idempotencyKey) {
-        ByteArrayResource part = new ByteArrayResource(content) {
-            @Override
-            public String getFilename() {
-                return filename;
-            }
-        };
-        HttpHeaders partHeaders = new HttpHeaders();
-        partHeaders.setContentType(MediaType.parseMediaType(contentType));
+        return multipartPartsTo(url, java.util.List.of(new FilePart(partName, filename, contentType, content)), fields${security ? ', token' : ''}, idempotencyKey);
+    }
 
-        MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
-        form.add(partName, new HttpEntity<>(part, partHeaders));
+    /**
+     * El cuerpo multipart, escrito a mano: el {@code Content-Type} de cada parte viaja TAL CUAL lo declara el escenario
+     * (mayúsculas y parámetros incluidos). Con {@code MediaType.parseMediaType} se pasaba a minúsculas, y un escenario que
+     * manda {@code Application/PDF; name=a.pdf} no llegaba así al servidor (G139, tanda 1 de file-vault).
+     */
+    private Response multipartPartsTo(String url, java.util.List<FilePart> parts, Map<String, ?> fields${security ? ', String token' : ''}, String idempotencyKey) {
+        String boundary = "keel-" + java.util.UUID.randomUUID();
+        java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+        java.util.List<String> described = new java.util.ArrayList<>();
         // Un campo \`list\` del diseño viaja como parte REPETIDA con el mismo nombre (una por
         // elemento), que es lo que el controller recibe como @RequestParam List<T>
         // (conventions/mapping.md § Subidas). Unirlos con comas lo decidía cada agente.
         fields.forEach((name, value) -> {
-            if (value instanceof java.util.Collection<?> values) {
-                values.forEach(item -> form.add(name, String.valueOf(item)));
-            } else {
-                form.add(name, value);
+            java.util.Collection<?> values = value == null ? java.util.List.of() : value instanceof java.util.Collection<?> many ? many : java.util.List.of(value);
+            for (Object item : values) {
+                multipartText(body, "--" + boundary + "\\r\\nContent-Disposition: form-data; name=\\"" + name + "\\"\\r\\n\\r\\n" + item + "\\r\\n");
+                described.add(name + "=" + item);
             }
         });
+        for (FilePart part : parts) {
+            multipartText(body, "--" + boundary + "\\r\\nContent-Disposition: form-data; name=\\"" + part.name() + "\\"; filename=\\"" + part.filename()
+                    + "\\"\\r\\nContent-Type: " + part.contentType() + "\\r\\n\\r\\n");
+            body.writeBytes(part.content());
+            multipartText(body, "\\r\\n");
+            described.add(part.name() + "=<" + part.content().length + " bytes, " + part.contentType() + ">");
+        }
+        multipartText(body, "--" + boundary + "--\\r\\n");
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        headers.set(HttpHeaders.CONTENT_TYPE, "multipart/form-data; boundary=" + boundary);
         if (idempotencyKey != null) {
             headers.set("Idempotency-Key", idempotencyKey);
         }${security ? `
         if (token != null) {
             headers.setBearerAuth(token);
         }` : ''}
-        ResponseEntity<String> entity = rest.exchange(uriOf(url), HttpMethod.POST, new HttpEntity<>(form, headers), String.class);
+        ResponseEntity<String> entity = rest.exchange(uriOf(url), HttpMethod.POST, new HttpEntity<>(body.toByteArray(), headers), String.class);
         Response response = new Response(entity.getStatusCode().value(), entity.getHeaders(), entity.getBody());
-        FailureCapture.record("POST (multipart)", url, headers, "<" + content.length + " bytes>", response);
+        FailureCapture.record("POST (multipart)", url, headers, "multipart: " + String.join("; ", described), response);
         return response;
+    }
+
+    private static void multipartText(java.io.ByteArrayOutputStream body, String text) {
+        body.writeBytes(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 ` : ''}
     // ── Aserciones ───────────────────────────────────────────────────────────

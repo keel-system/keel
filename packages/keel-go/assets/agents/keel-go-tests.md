@@ -60,6 +60,7 @@ independencia no cambia: sigues sin leer `internal/`.
    `StubRequests`, `AgeForReconciliation`…: § El proveedor de prueba de la convención, y la skill
    `keel-go-httpclient`); y con escenarios de clúster, `StartReplica`/`StopReplica`/`OnReplica` (§ Dos réplicas).
    **Una llamada al proveedor que sale DESPUÉS del commit o con reintento** (la compensación de un barrido, un retry con espera) se cuenta con `s.Eventually(...)` hasta el número esperado: contarla al instante mide antes de que llegue (FL-REC-002, control de stock-reservation del 2026-12-11).
+   **Una operación con más de un campo `file`** se sube con `s.UploadParts(path, []UploadPart{{…}, {…}}, campos, nil)`: cada parte con su tipo DECLARADO tal cual (mayúsculas y parámetros incluidos). No escribas el multipart a mano (G139, file-vault del 2026-12-11).
    Un escenario cuyo efecto sale de un barrido (una operación con `schedule`), con cronómetro, no espera a su cron (de un minuto, de una hora): lo adelanta con `s.FireTimer("schedule:<operación>")` y después afirma con `s.Eventually`. Y no hace falta adelantarlo para afirmar que NO salió un correo: `s.AssertNoMailTo` ya lo hace. Medido en el control final de mailer-guard-mongo (2026-12-10): el agente que esperó al cron tardó el triple.
    **Úsalo, no lo reimplementes**, y en esta fase es de **solo lectura**
    (lleva la cabecera de código generado): si le falta una pieza transversal, va a `blockers` con la firma que

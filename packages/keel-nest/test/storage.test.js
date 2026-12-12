@@ -266,3 +266,41 @@ test('G138: la política emitida compara y busca la firma por el tipo base (caso
     assert.deepEqual(run(Sabotaged), MEDIA_TYPE_SABOTAGES[id].breaks, id);
   }
 });
+
+// ─── G139: la subida del arnés, con varias partes y el tipo tal cual ─────────
+
+test('G139: la subida del arnés escribe cada parte con su tipo DECLARADO tal cual, y un lector multipart las separa', async () => {
+  const ts = (await import('typescript')).default;
+  const { randomUUID } = await import('node:crypto');
+  const flow = plans['asset-vault'].files.find((file) => file.path.endsWith('test/integration/support/flow.ts')).content;
+  // La función emitida, sola: el resto de flow.ts arranca el servidor.
+  const start = flow.indexOf('function uploadForm(');
+  const end = flow.indexOf('\n}\n', start) + 2;
+  const js = ts.transpileModule(flow.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2023 } }).outputText;
+  const uploadForm = new Function('randomUUID', `${js}; return uploadForm;`)(randomUUID);
+  const pdf = new TextEncoder().encode('%PDF-1.7 acta');
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const body = uploadForm(
+    [
+      { part: 'file', filename: 'acta.pdf', contentType: 'Application/PDF; name=acta.pdf', content: pdf },
+      { part: 'cover', filename: 'portada.png', contentType: 'image/png', content: png }
+    ],
+    { slug: 'acta-enero', labels: ['a', 'b'] }
+  );
+  const raw = Buffer.from(body.multipart).toString('latin1');
+  assert.match(raw, /\r\nContent-Type: Application\/PDF; name=acta\.pdf\r\n/, 'el tipo viaja tal cual, con mayúsculas y parámetros');
+  assert.match(body.described, /file=<13 bytes, Application\/PDF; name=acta\.pdf>; cover=<8 bytes, image\/png>/);
+  const app = Fastify();
+  await app.register(multipart);
+  const seen = [];
+  app.post('/u', async (request) => {
+    for await (const part of request.parts()) {
+      seen.push(part.type === 'file' ? `${part.fieldname}:${part.filename}:${(await part.toBuffer()).length}` : `${part.fieldname}=${part.value}`);
+    }
+    return { ok: true };
+  });
+  const response = await app.inject({ method: 'POST', url: '/u', headers: { 'content-type': `multipart/form-data; boundary=${body.boundary}` }, payload: Buffer.from(body.multipart) });
+  await app.close();
+  assert.equal(response.statusCode, 200, response.body);
+  assert.deepEqual(seen, ['slug=acta-enero', 'labels=a', 'labels=b', 'file:acta.pdf:13', 'cover:portada.png:8']);
+});

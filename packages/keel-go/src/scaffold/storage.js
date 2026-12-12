@@ -1077,7 +1077,14 @@ type UploadPart struct {
 // multipart(...) de keel-spring. Nunca falla por un 4xx o un 5xx: el status es una aserción del escenario.
 func (s *Scenario) Upload(path string, file UploadPart, fields map[string]any, headers http.Header) *Response {
 	s.Helper()
-	return s.upload(server.url(), path, file, fields, headers)
+	return s.upload(server.url(), path, []UploadPart{file}, fields, headers)
+}
+
+// UploadParts es Upload con varias partes binarias, para una operación con más de un campo file (G139): cada una con su
+// nombre de parte y su tipo DECLARADO tal cual, mayúsculas y parámetros incluidos.
+func (s *Scenario) UploadParts(path string, files []UploadPart, fields map[string]any, headers http.Header) *Response {
+	s.Helper()
+	return s.upload(server.url(), path, files, fields, headers)
 }
 ${replica ? `
 // UploadOnReplica es Upload contra la SEGUNDA réplica (s.StartReplica).
@@ -1086,12 +1093,12 @@ func (s *Scenario) UploadOnReplica(path string, file UploadPart, fields map[stri
 	if replica.url() == "" {
 		s.Fatal("la réplica no está arrancada: llama antes a s.StartReplica()")
 	}
-	return s.upload(replica.url(), path, file, fields, headers)
+	return s.upload(replica.url(), path, []UploadPart{file}, fields, headers)
 }
 ` : ''}
 // upload arma la subida y la manda a baseURL, con su evidencia: los campos con su valor y el binario por tamaño, nunca
 // sus bytes.
-func (s *Scenario) upload(baseURL, path string, file UploadPart, fields map[string]any, headers http.Header) *Response {
+func (s *Scenario) upload(baseURL, path string, files []UploadPart, fields map[string]any, headers http.Header) *Response {
 	s.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -1104,22 +1111,24 @@ func (s *Scenario) upload(baseURL, path string, file UploadPart, fields map[stri
 			described = append(described, name+"="+value)
 		}
 	}
-	header := textproto.MIMEHeader{}
-	header.Set("Content-Disposition", fmt.Sprintf("form-data; name=%q; filename=%q", file.Part, file.Filename))
-	if file.ContentType != "" {
-		header.Set("Content-Type", file.ContentType)
+	for _, file := range files {
+		header := textproto.MIMEHeader{}
+		header.Set("Content-Disposition", fmt.Sprintf("form-data; name=%q; filename=%q", file.Part, file.Filename))
+		if file.ContentType != "" {
+			header.Set("Content-Type", file.ContentType)
+		}
+		part, err := writer.CreatePart(header)
+		if err == nil {
+			_, err = part.Write(file.Content)
+		}
+		if err != nil {
+			s.Fatal(err)
+		}
+		described = append(described, fmt.Sprintf("%s=<%d bytes, %s>", file.Part, len(file.Content), file.ContentType))
 	}
-	part, err := writer.CreatePart(header)
-	if err == nil {
-		_, err = part.Write(file.Content)
-	}
-	if err == nil {
-		err = writer.Close()
-	}
-	if err != nil {
+	if err := writer.Close(); err != nil {
 		s.Fatal(err)
 	}
-	described = append(described, fmt.Sprintf("%s=<%d bytes, %s>", file.Part, len(file.Content), file.ContentType))
 	request, err := http.NewRequestWithContext(s.Context(), http.MethodPost, baseURL+path, &body)
 	if err != nil {
 		s.Fatal(err)

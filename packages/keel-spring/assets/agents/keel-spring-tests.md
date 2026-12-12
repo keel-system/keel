@@ -99,6 +99,7 @@ puntuación las ejecuta todas. La independencia no cambia: sigues sin leer `src/
    - Después de entregar, el efecto es **asíncrono**: se afirma con `await(...)` sobre una
      lectura por la API, nunca inmediatamente después de la llamada.
    - **Una llamada al proveedor que sale DESPUÉS del commit o con reintento** (la compensación de un barrido, un retry con espera) se cuenta con `await(Duration, () -> …)` hasta el número esperado: contarla al instante mide antes de que llegue (FL-REC-002, control de stock-reservation del 2026-12-11).
+   - **Una operación con más de un campo `file`** se sube con `multipart(path, List.of(new FilePart(parte, archivo, tipo, bytes), …), campos)`: cada parte con su tipo DECLARADO tal cual (mayúsculas y parámetros incluidos). No escribas el multipart a mano (G139, file-vault del 2026-12-11).
    - **Un escenario cuyo efecto sale de un barrido** (una operación con `schedule`), con cronómetro, no espera a su cron (de un minuto, de una hora): lo adelanta con `fireTimer("schedule:<operación>")` y después afirma con `await(...)`. Y no hace falta adelantarlo para afirmar que NO salió un correo: `assertNoMailTo` ya lo hace. Medido en el control final de mailer-guard-mongo (2026-12-10): el agente que esperó al cron tardó el triple.
    - **Son de solo lectura para ti en esta fase.** Sin infraestructura levantada no puedes
      saber si están rotas, así que no se parchean a ciegas: si falta una pieza transversal,

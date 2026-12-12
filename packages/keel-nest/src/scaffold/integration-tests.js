@@ -178,6 +178,7 @@ function flowSupportTs(model) {
  * propio archivo del flujo.
  */
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -246,11 +247,12 @@ export interface Flow {
   delete(path: string, headers?: Headers): Promise<Response>;
   exchange(method: string, path: string, body?: unknown, headers?: Headers): Promise<Response>;${multipart ? `
   /**
-   * Una subida multipart/form-data (POST): el binario como la parte \`file.part\` y el resto de la entrada como
-   * campos del formulario (una lista, como el campo repetido). El mismo contrato que el \`multipart(...)\` del
+   * Una subida multipart/form-data (POST): cada binario como su parte (\`file.part\`), con el tipo DECLARADO tal cual
+   * (mayúsculas y parámetros incluidos), y el resto de la entrada como campos del formulario (una lista, como el campo
+   * repetido). Una operación con dos \`file\` recibe la lista de sus partes. El mismo contrato que el \`multipart(...)\` del
    * AbstractFlowIT de keel-spring.
    */
-  upload(path: string, file: UploadPart, fields?: Readonly<Record<string, unknown>>, headers?: Headers): Promise<Response>;` : ''}
+  upload(path: string, file: UploadPart | readonly UploadPart[], fields?: Readonly<Record<string, unknown>>, headers?: Headers): Promise<Response>;` : ''}
 }${multipart ? `
 
 /** La parte binaria de una subida: su nombre de parte, el del archivo, el tipo DECLARADO y los bytes. */
@@ -261,16 +263,43 @@ export interface UploadPart {
   readonly content: Uint8Array | string;
 }
 
-/** El formulario de una subida, tal como lo manda un cliente. */
-function uploadForm(file: UploadPart, fields: Readonly<Record<string, unknown>>): FormData {
-  const form = new FormData();
+/** El cuerpo multipart ya escrito: los bytes, su frontera y cómo se cuenta en la evidencia. */
+export interface MultipartBody {
+  readonly multipart: Uint8Array;
+  readonly boundary: string;
+  readonly described: string;
+}
+
+/**
+ * El formulario de una subida, escrito a mano: \`FormData\` con \`Blob\` pasa el tipo declarado a minúsculas, y un
+ * escenario que manda \`Application/PDF; name=a.pdf\` tiene que llegar así al servidor (G139, tanda 1 de file-vault).
+ */
+function uploadForm(files: readonly UploadPart[], fields: Readonly<Record<string, unknown>>): MultipartBody {
+  const boundary = \`keel-\${randomUUID()}\`;
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const described: string[] = [];
   for (const [name, value] of Object.entries(fields)) {
     if (value === undefined || value === null) continue;
-    for (const item of Array.isArray(value) ? value : [value]) form.append(name, String(item));
+    for (const item of Array.isArray(value) ? value : [value]) {
+      chunks.push(encoder.encode(\`--\${boundary}\\r\\nContent-Disposition: form-data; name="\${name}"\\r\\n\\r\\n\${String(item)}\\r\\n\`));
+      described.push(\`\${name}=\${String(item)}\`);
+    }
   }
-  const bytes = typeof file.content === 'string' ? new TextEncoder().encode(file.content) : file.content;
-  form.append(file.part, new Blob([new Uint8Array(bytes)], { type: file.contentType }), file.filename);
-  return form;
+  for (const file of files) {
+    const bytes = typeof file.content === 'string' ? encoder.encode(file.content) : file.content;
+    chunks.push(encoder.encode(\`--\${boundary}\\r\\nContent-Disposition: form-data; name="\${file.part}"; filename="\${file.filename}"\\r\\nContent-Type: \${file.contentType}\\r\\n\\r\\n\`));
+    chunks.push(bytes, encoder.encode('\\r\\n'));
+    described.push(\`\${file.part}=<\${bytes.length} bytes, \${file.contentType}>\`);
+  }
+  chunks.push(encoder.encode(\`--\${boundary}--\\r\\n\`));
+  const multipart = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    multipart.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return { multipart, boundary, described: \`multipart: \${described.join('; ')}\` };
 }` : ''}
 
 // ── Evidencia ────────────────────────────────────────────────────────────────
@@ -395,7 +424,7 @@ export function useFlow(): Flow {
     patch: (route, body, headers) => exchange('PATCH', route, body, headers),
     delete: (route, headers) => exchange('DELETE', route, undefined, headers),
     exchange${multipart ? `,
-    upload: (route, file, fields = {}, headers) => exchange('POST', route, uploadForm(file, fields), headers)` : ''}
+    upload: (route, file, fields = {}, headers) => exchange('POST', route, uploadForm(Array.isArray(file) ? file : [file as UploadPart], fields), headers)` : ''}
   };
 }
 
@@ -419,21 +448,24 @@ ${replica ? replicaSection(model) : ''}/**
 async function send(baseUrl: string, method: string, route: string, body?: unknown, headers: Headers = {}): Promise<Response> {
   if (!baseUrl) throw new Error('El servidor no está arrancado: useFlow() se llama dentro del describe del flujo.');
   assertNoPendingProbe(\`\${method} \${route}\`);
-  // Un formulario (una subida) lo escribe fetch con su frontera; todo lo demás viaja como JSON.
-  const form = typeof FormData !== 'undefined' && body instanceof FormData ? body : null;
+  // Una subida viaja con el cuerpo multipart ya escrito y su frontera; todo lo demás, como JSON.
+  const form = body != null && typeof body === 'object' && 'multipart' in body ? (body as MultipartBody) : null;
   const payload = form ? null : body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body);
   const requestHeaders: Record<string, string> = { accept: 'application/json', ...headers };
-  if (payload !== null && !Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'content-type')) {
+  if (form) {
+    for (const name of Object.keys(requestHeaders)) if (name.toLowerCase() === 'content-type') delete requestHeaders[name];
+    requestHeaders['content-type'] = \`multipart/form-data; boundary=\${form.boundary}\`;
+  } else if (payload !== null && !Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'content-type')) {
     requestHeaders['content-type'] = 'application/json';
   }
-  const response = await fetch(new URL(route, baseUrl), { method, headers: requestHeaders, body: form ?? payload });
+  const response = await fetch(new URL(route, baseUrl), { method, headers: requestHeaders, body: form ? form.multipart : payload });
   const text = await response.text();
   const received: Record<string, string> = {};
   response.headers.forEach((value, name) => {
     received[name] = value;
   });
   lastExchange = {
-    request: { method, path: route, headers: requestHeaders, body: form ? describeForm(form) : payload },
+    request: { method, path: route, headers: requestHeaders, body: form ? form.described : payload },
     response: { status: response.status, headers: received, body: text }
   };
   return {
@@ -444,15 +476,6 @@ async function send(baseUrl: string, method: string, route: string, body?: unkno
     json: () => parseJson(text, response.status, false),
     jsonExact: () => parseJson(text, response.status, true)
   };
-}
-
-/** Un formulario en la evidencia: los campos con su valor y las partes binarias por tamaño, nunca los bytes. */
-function describeForm(form: FormData): string {
-  const parts: string[] = [];
-  form.forEach((value, name) => {
-    parts.push(typeof value === 'string' ? \`\${name}=\${value}\` : \`\${name}=<\${value.size} bytes, \${value.type}>\`);
-  });
-  return \`multipart: \${parts.join('; ')}\`;
 }
 
 function parseJson(text: string, status: number, exact: boolean): any {
