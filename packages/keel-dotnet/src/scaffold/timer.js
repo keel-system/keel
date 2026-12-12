@@ -27,6 +27,7 @@
 // no se aparca: se rearma. El relay sigue en OutboxRelay: migra en el incremento 9. El modo POR RÉPLICA no se emite: su
 // único usuario es el relay, y un modo sin sujeto sería código que ninguna red ejecuta.
 
+import { timerTickPendingScript } from '@keel-system/keel-core/gen/mongo-probes';
 import { towardsClocked as towards } from '@keel-system/keel-core/gen/deadlines';
 import { modelDeadlines, usesDeadlines, lateGuards, CLOCK_PORT, deadlineOwner, childDeadlineMessage, rootByChildFinder } from '@keel-system/keel-core/gen/deadlines';
 import { TIMER_DATABASES, claimDrains, clusterRecurrings, scheduledByTimer, timerPurges, timerSchedules, usesTimer } from '@keel-system/keel-core/gen/timer-plan';
@@ -2213,6 +2214,14 @@ export function fireTimerMembers(model, fireTimerScript) {
         return `MongoEval(${csString(prefix)} + kind + ${csString(suffix)})`;
       })()
     : `Db(${csString(timerStatements(usesMySql(model) ? 'mysql' : 'postgresql').fire.split(':kind')[0])} + "'" + kind.Replace("'", "''", StringComparison.Ordinal) + "'")`;
+  // G156: lo que queda por terminar del disparo (tickPending de keel-core, o su script documental).
+  const tick = timerStatements(usesMySql(model) ? 'mysql' : 'postgresql').tickPending.split(':kind');
+  const tickStatement = usesDocument(model)
+    ? (() => {
+        const [prefix, suffix] = timerTickPendingScript('{kind}').split('{kind}');
+        return `MongoEval(${csString(prefix)} + kind + ${csString(suffix)})`;
+      })()
+    : `Db(${csString(tick[0])} + "'" + kind.Replace("'", "''", StringComparison.Ordinal) + "'" + ${csString(tick[1])})`;
   const schedules = timerSchedules(model).map((schedule) => `        [${csString(schedule.operation)}] = ${csString(schedule.kind)},`);
   const aged = [...agingSweeps(model)]
     .map(([key, operations]) => [key, operations.filter((operation) => scheduledByTimer(model, operation))])
@@ -2232,6 +2241,24 @@ export function fireTimerMembers(model, fireTimerScript) {
     {
         ArgumentNullException.ThrowIfNull(kind);
         ${statement};
+    }`,
+    `    /// <summary>
+    /// Espera a que TERMINE el disparo de <paramref name="kind"/>: que el sondeador lo haya recogido, ejecutado y rearmado
+    /// (o borrado), sin nada vencido ni arrendado de ese kind (G156). Es la mitad que faltaba a FireTimer para afirmar lo
+    /// que un disparo NO hizo («tras una pasada completa, la fila sigue en vuelo»). Falla a los 60 s.
+    /// </summary>
+    protected static void AwaitTimerTick(string kind)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            var output = ${tickStatement};
+            if (output.Trim().Split('\\n')[^1].Trim() == "0") return;
+            if (DateTime.UtcNow > deadline)
+                throw new InvalidOperationException($"AwaitTimerTick: el disparo de {kind} no terminó en 60 s (sigue vencido o arrendado)");
+            System.Threading.Thread.Sleep(250);
+        }
     }`,
     `    /// <summary>El schedule de cada operación que dispara el cronómetro.</summary>
     private static readonly Dictionary<string, string> ScheduleTimers = new(StringComparer.Ordinal)

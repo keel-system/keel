@@ -20,7 +20,7 @@
 // Y las de los LOTES ASÍNCRONOS (DSL 2.30, fase B, gen/batch-store.js): el alta con su clave y su ventana (D13), la valla
 // del cursor (D9), la página de resultados, el final de una sola vez y la purga de lo terminado (D10).
 //
-// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=collation-pad|no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease|contention-no-wait|contention-no-lock|set-field-row-count|set-field-all-rows|cli-charset]
+// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=collation-pad|no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease|contention-no-wait|contention-no-lock|set-field-row-count|set-field-all-rows|cli-charset|tick-no-lease]
 //   (podman o docker; ~1 min). Con sabotaje, verde = el sabotaje cae en exactamente sus casos.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -92,6 +92,8 @@ const SABOTAGES = {
 };
 for (const [id, { breaks }] of Object.entries(CONTENTION_SABOTAGES)) SABOTAGES[id] = { breaks, apply: (s) => s };
 for (const [id, { breaks, onlyIn }] of Object.entries(SET_FIELD_SABOTAGES)) SABOTAGES[id] = { breaks, onlyIn, apply: (s) => s };
+// G156: awaitTimerTick sin el arriendo da el disparo por terminado mientras el sondeador lo tiene en la mano.
+SABOTAGES['tick-no-lease'] = { breaks: ['TT-2'], apply: (s) => s };
 if (sabotage && !SABOTAGES[sabotage]) {
   console.error(`No hay sabotaje '${sabotage}'. Los hay: ${Object.keys(SABOTAGES).join(', ')}.`);
   process.exit(2);
@@ -360,6 +362,30 @@ async function check(engine) {
     run(S.arm, { id: uuid(), kind: KIND, entityId: ids[0], spec: null, dueAt: ahead(3600) });
     run(S.fire, { kind: KIND });
     step(engine, 'arnés (age y fire)', aged && claim(uuid()).length === 1);
+
+    // awaitTimerTick del arnés (G156): tras un fire, el disparo está pendiente mientras el recurrente esté vencido o
+    // arrendado, y termina al rearmarse en el futuro sin arriendo. Lo aparcado no cuenta, ni otro kind.
+    {
+      reset();
+      const tick = sabotage === 'tick-no-lease' ? S.tickPending.replace(' OR claimed_until IS NOT NULL', '') : S.tickPending;
+      const pending = (kind) => Number(run(tick, { kind })[0][0]);
+      const rowId = uuid();
+      run(S.arm, { id: rowId, kind: 'schedule:tick', entityId: NIL_ENTITY_ID, spec: '* * * * *', dueAt: ahead(3600) });
+      run(S.arm, { id: uuid(), kind: 'schedule:other', entityId: NIL_ENTITY_ID, spec: '* * * * *', dueAt: ago(5) });
+      const idle = pending('schedule:tick');
+      run(S.fire, { kind: 'schedule:tick' });
+      const fired = pending('schedule:tick');
+      // El sondeador lo arrienda y lo adelanta (como un claim): sigue pendiente aunque su due_at ya sea futuro.
+      sql(engine, name, `UPDATE keel_timer SET claimed_until = ${literal(engine, ahead(30))}, due_at = ${literal(engine, ahead(60))} WHERE kind = 'schedule:tick';`);
+      const leased = pending('schedule:tick');
+      sql(engine, name, `UPDATE keel_timer SET claimed_until = NULL WHERE kind = 'schedule:tick';`);
+      const done = pending('schedule:tick');
+      sql(engine, name, `UPDATE keel_timer SET parked_at = ${literal(engine, ago(1))}, due_at = ${literal(engine, ago(1))} WHERE kind = 'schedule:other';`);
+      const parked = pending('schedule:other');
+      step(engine, 'TT-1', idle === 0 && fired === 1, `sin disparar ${idle}, disparado ${fired}`);
+      step(engine, 'TT-2', leased === 1, `arrendado ${leased}`);
+      step(engine, 'TT-3', done === 0 && parked === 0, `rearmado ${done}, aparcado ${parked}`);
+    }
 
     // El disparo manual (G53): el recurrente libre vence ya; el arrendado (corre una pasada) y el aparcado, no.
     reset();

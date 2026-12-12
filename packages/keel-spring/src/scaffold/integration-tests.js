@@ -51,6 +51,7 @@ import {
   ageDeadlineScript,
   ageDeletionScript,
   fireTimerScript,
+  timerTickPendingScript,
   missingClockCountScript,
   outboxPendingScript,
   outboxPendingOfTypeScript,
@@ -5249,7 +5250,44 @@ function timerFireSection(model) {
   const statement = document
     ? `mongoEval(${javaString(prefix)} + kind + ${javaString(suffix)})`
     : statementCall(entry, argv, `${javaString(prefix)} + "'" + kind.replace("'", "''") + "'" + ${javaString(suffix)}`);
+  // G156: lo que queda por terminar del disparo (la sentencia tickPending de keel-core, o su script documental).
+  const [tickPrefix, tickSuffix] = document
+    ? timerTickPendingScript('{kind}').split('{kind}')
+    : timerStatements(model.stack.database).tickPending.split(':kind');
+  const pending = document
+    ? `mongoEval(${javaString(tickPrefix)} + kind + ${javaString(tickSuffix)})`
+    : statementCall(entry, argv, `${javaString(tickPrefix)} + "'" + kind.replace("'", "''") + "'" + ${javaString(tickSuffix)}`);
   return `
+    /**
+     * Espera a que TERMINE el disparo de {@code kind}: que el sondeador lo haya recogido, ejecutado y rearmado (o borrado),
+     * sin nada vencido ni arrendado de ese kind (G156). Es la mitad que faltaba a {@link #fireTimer} para afirmar lo que un
+     * disparo NO hizo («tras una pasada completa, la fila sigue en vuelo»): sin ella cada prueba esperaba a su manera, y la
+     * que no miraba el arriendo daba la pasada por terminada antes de tiempo. Falla a los 60 s.
+     *
+     * <pre>{@code
+     * fireTimer("${kinds.find((kind) => kind.startsWith('schedule:')) ?? kinds[0]}");
+     * awaitTimerTick("${kinds.find((kind) => kind.startsWith('schedule:')) ?? kinds[0]}");
+     * }</pre>
+     */
+    protected static void awaitTimerTick(String kind) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60);
+        while (true) {
+            String[] lines = ${pending}.strip().split("\\n");
+            if ("0".equals(lines[lines.length - 1].strip())) {
+                return;
+            }
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("awaitTimerTick: el disparo de " + kind + " no terminó en 60 s (sigue vencido o arrendado)");
+            }
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+        }
+    }
+
     /**
      * Adelanta el temporizador recurrente {@code kind} del cronómetro: vence YA, con la hora de la base, y sin arriendo.
      *

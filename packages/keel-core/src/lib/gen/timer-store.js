@@ -229,6 +229,11 @@ export function timerStatements(engine) {
       `AND (claimed_until IS NULL OR claimed_until < ${d.now})`,
     // El arnés: adelantar un temporizador para no esperar a su vencimiento real.
     fire: `UPDATE ${KEEL_TIMER.table} SET due_at = ${d.now}, claimed_until = NULL, claim_token = NULL WHERE kind = :kind`,
+    // El arnés (G156, barrido rotado del 2026-12-12): ¿queda algo de un disparo de este kind por TERMINAR? Lo vencido o lo
+    // arrendado (el sondeador lo tiene en la mano), sin contar lo aparcado. 0: el disparo acabó (el recurrente se rearmó en
+    // el futuro, sin arriendo, o el de una vez se borró). Sin esto, siete de ocho agentes esperaban el tick con SQL propio,
+    // y los que no miraban el arriendo daban el disparo por terminado antes de tiempo.
+    tickPending: `SELECT count(*) FROM ${KEEL_TIMER.table} WHERE kind = :kind AND parked_at IS NULL AND (due_at <= ${d.now} OR claimed_until IS NOT NULL)`,
     // El arnés: envejecer el temporizador de una entidad (con su `since`, que lo envejece el arnés en la tabla de la entidad).
     age: `UPDATE ${KEEL_TIMER.table} SET due_at = ${d.minusMs('due_at', 'ageMs')} WHERE kind = :kind AND entity_id = :entityId`
   });

@@ -28,6 +28,7 @@
 // bucle. El modo POR RÉPLICA no se emite: su único usuario es el relay (inc. 9), y un modo sin sujeto no lo ejecuta ninguna
 // red.
 
+import { timerTickPendingScript } from '@keel-system/keel-core/gen/mongo-probes';
 import { parameterValue as profileValue } from '@keel-system/keel-core/gen/messaging-stores';
 import { clockedCreationNote } from '@keel-system/keel-core/gen/deadlines';
 import { towardsClocked as towards } from '@keel-system/keel-core/gen/deadlines';
@@ -2684,6 +2685,16 @@ export function fireTimerMember(model, fireTimerScript) {
         const [prefix, suffix] = fireTimerScript('{kind}').split('{kind}');
         return `s.MongoEval(${goString(prefix)} + kind + ${goString(suffix)})`;
       })();
+  // G156: lo que queda por terminar del disparo (tickPending de keel-core, o su script documental).
+  const tickStatement = usesRelational(model)
+    ? (() => {
+        const [prefix, suffix] = timerStatements(relationalEngine(model)).tickPending.split(':kind');
+        return `s.Db(${goString(prefix)} + "'" + strings.ReplaceAll(kind, "'", "''") + "'" + ${goString(suffix)})`;
+      })()
+    : (() => {
+        const [prefix, suffix] = timerTickPendingScript('{kind}').split('{kind}');
+        return `s.MongoEval(${goString(prefix)} + kind + ${goString(suffix)})`;
+      })();
   return [
     `// FireTimer adelanta el temporizador recurrente kind del cronómetro: vence YA, con la hora de la base, y sin arriendo.
 //
@@ -2693,6 +2704,23 @@ export function fireTimerMember(model, fireTimerScript) {
 func (s *Scenario) FireTimer(kind string) {
 	s.Helper()
 	${statement}
+}`,
+    `// AwaitTimerTick espera a que TERMINE el disparo de kind: que el sondeador lo haya recogido, ejecutado y rearmado (o
+// borrado), sin nada vencido ni arrendado de ese kind (G156). Es la mitad que faltaba a FireTimer para afirmar lo que un
+// disparo NO hizo («tras una pasada completa, la fila sigue en vuelo»). Falla a los 60 s.
+func (s *Scenario) AwaitTimerTick(kind string) {
+	s.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		lines := strings.Split(strings.TrimSpace(${tickStatement}), "\\n")
+		if strings.TrimSpace(lines[len(lines)-1]) == "0" {
+			return
+		}
+		if time.Now().After(deadline) {
+			s.Fatalf("AwaitTimerTick: el disparo de %s no terminó en 60 s (sigue vencido o arrendado)", kind)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
 }`
   ];
 }

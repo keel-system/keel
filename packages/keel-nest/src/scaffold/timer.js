@@ -42,6 +42,7 @@ import {
 } from '@keel-system/keel-core/gen/deadlines';
 import { TIMER_DATABASES, claimDrains, clusterRecurrings, scheduledByTimer, timerPurges, timerSchedules, usesTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { agingSweeps, documentAgingTargets, relationalAgingTargets } from '@keel-system/keel-core/gen/aging-targets';
+import { timerTickPendingScript } from '@keel-system/keel-core/gen/mongo-probes';
 import { rescueProbes } from '@keel-system/keel-core/gen';
 import { pascalCase } from '@keel-system/keel-core/gen';
 import {
@@ -1917,6 +1918,10 @@ export function timerFireSection(model, { relational = false, document = false, 
   const statement = relational
     ? `db(${tsString(timerStatements(model.stack.database).fire.split(':kind')[0])} + "'" + kind.replaceAll("'", "''") + "'")`
     : `mongoEval(${tsString(fireTimerScript('{kind}').split('{kind}')[0])} + kind + ${tsString(fireTimerScript('{kind}').split('{kind}')[1])})`;
+  // G156: lo que queda por terminar del disparo (tickPending de keel-core, o su script documental).
+  const tickStatement = relational
+    ? `db(${tsString(timerStatements(model.stack.database).tickPending.split(':kind')[0])} + "'" + kind.replaceAll("'", "''") + "'" + ${tsString(timerStatements(model.stack.database).tickPending.split(':kind')[1])})`
+    : `mongoEval(${tsString(timerTickPendingScript('{kind}').split('{kind}')[0])} + kind + ${tsString(timerTickPendingScript('{kind}').split('{kind}')[1])})`;
   const schedules = timerSchedules(model)
     .map((schedule) => `  ${tsString(schedule.operation)}: ${tsString(schedule.kind)}`)
     .join(',\n');
@@ -1965,6 +1970,24 @@ async function fireAgedSweeps(activation: string): Promise<void> {
  */
 export async function fireTimer(kind: string): Promise<void> {
   await ${statement};
+}
+
+/**
+ * Espera a que TERMINE el disparo de \`kind\`: que el sondeador lo haya recogido, ejecutado y rearmado (o borrado), sin
+ * nada vencido ni arrendado de ese kind (G156). Es la mitad que faltaba a \`fireTimer\` para afirmar lo que un disparo NO
+ * hizo («tras una pasada completa, la fila sigue en vuelo»). Falla a los 60 s.
+ *
+ *   await fireTimer(${tsString(kinds.find((kind) => kind.startsWith('schedule:')) ?? kinds[0])});
+ *   await awaitTimerTick(${tsString(kinds.find((kind) => kind.startsWith('schedule:')) ?? kinds[0])});
+ */
+export async function awaitTimerTick(kind: string): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    const output = String(await ${tickStatement});
+    if (output.trim().split('\\n').at(-1)?.trim() === '0') return;
+    if (Date.now() > deadline) throw new Error(\`awaitTimerTick: el disparo de \${kind} no terminó en 60 s (sigue vencido o arrendado)\`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
 }
 ${scheduleHelpers}${agedHelpers}`;
 }

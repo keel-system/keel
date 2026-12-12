@@ -173,6 +173,15 @@ export function fireTimerScript(kind) {
   return `db.getCollection("keel_timer").updateMany({ kind: "${kind}" }, [{ $set: { due_at: "$$NOW", claimed_until: null, claim_token: null } }])`;
 }
 
+/**
+ * Cuánto queda por terminar de un disparo del cronómetro (`awaitTimerTick` del arnés, G156): la sentencia `tickPending` de
+ * timer-store.js en documental. Lo vencido o lo arrendado, sin lo aparcado: la cuenta, y el arnés espera a un 0.
+ */
+export function timerTickPendingScript(kind) {
+  // Sin envolver: el mongoEval de los cuatro arneses ya lo envuelve en PRINT_WRAPPER.
+  return `db.getCollection("keel_timer").countDocuments({ kind: "${kind}", parked_at: null, $expr: { $or: [{ $lte: ["$due_at", "$$NOW"] }, { $ne: [{ $ifNull: ["$claimed_until", null] }, null] }] } })`;
+}
+
 /** El inverso de `ageClockScript`: deja la marca de espera de ese documento en el futuro (holdFromReconciliation). */
 export function holdClockScript({ collection, clockField }) {
   return split(
