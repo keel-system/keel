@@ -111,11 +111,17 @@ test('las políticas salen de la configuración con el bucket FÍSICO que crea m
   assert.throws(() => new ConfiguredStoragePolicies(settings).forBucket('noDeclarado'), /storage\.buckets\.noDeclarado no está configurado/);
 });
 
-test('el puerto declara la lectura según la visibilidad del diseño, como keel-spring', () => {
+test('el puerto declara la lectura según la visibilidad del diseño, como keel-spring', async () => {
+  // G140: el bucket privado de asset-vault solo se escribe, y su puerto no pide leerlo; el sujeto asset-vault-download, que
+  // devuelve el archivo, sí.
   const vaultPort = vault['src/domain/storage/file-storage.ts'];
-  assert.match(vaultPort, /abstract download\(/);
-  assert.match(vaultPort, /abstract signedUrl\(/);
-  assert.doesNotMatch(vaultPort, /publicUrl/);
+  assert.doesNotMatch(vaultPort, /download|signedUrl|publicUrl/);
+  const { PRIVATE_READ_DESIGNS } = await import('../../keel-core/test/helpers/private-read-designs.js');
+  const readsPlan = planFixture('asset-vault', { stack: STACK, mutate: (layers) => PRIVATE_READ_DESIGNS[0].mutate(layers) });
+  const reads = Object.fromEntries(readsPlan.files.map((file) => [file.path, file.content]));
+  assert.match(reads['src/domain/storage/file-storage.ts'], /abstract download\(/);
+  assert.match(reads['src/domain/storage/file-storage.ts'], /abstract signedUrl\(/);
+  assert.match(reads['package.json'], /"@aws-sdk\/s3-request-presigner"/);
   const catalog = filesOf('catalog-extended');
   const catalogPort = catalog['src/domain/storage/file-storage.ts'];
   assert.match(catalogPort, /abstract publicUrl\(/);
@@ -124,7 +130,7 @@ test('el puerto declara la lectura según la visibilidad del diseño, como keel-
   assert.match(catalog['src/application/mappers/product-application-mapper.ts'], /this\.fileStorage\.publicUrl\(StoragePolicies\.PRODUCT_IMAGES, /);
   assert.match(catalog['package.json'], /"@aws-sdk\/client-s3"/);
   assert.doesNotMatch(catalog['package.json'], /s3-request-presigner/, 'sin bucket privado no hay nada que firmar');
-  assert.match(vault['package.json'], /"@aws-sdk\/s3-request-presigner"/);
+  assert.doesNotMatch(vault['package.json'], /s3-request-presigner/, 'un bucket privado que nadie lee no se firma');
   assert.match(vault['src/app.module.ts'], /StorageModule\.register\(configuration\)/);
 });
 

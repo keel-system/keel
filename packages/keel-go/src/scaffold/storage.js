@@ -211,7 +211,7 @@ export function generate(model) {
 // key del objeto no sale nunca, es dato). Un decorador sobre el PUERTO y no dentro del adaptador, porque el adaptador lo
 // escribe el agente: así se instrumenta cualquier implementación. PublicURL no habla con el almacén y no se observa.
 function observedBody(model) {
-  const { hasPrivateBucket, hasPublicBucket } = model.storage ?? {};
+  const { readsPrivateBucket, hasPublicBucket } = model.storage ?? {};
   const methods = [
     `// Upload sube el binario dentro de su observación.
 func (s *observedStorage) Upload(ctx context.Context, bucket, key string, content []byte, contentType string) (domain.StoredObject, error) {
@@ -224,7 +224,7 @@ func (s *observedStorage) Upload(ctx context.Context, bucket, key string, conten
 	return stored, err
 }`
   ];
-  if (hasPrivateBucket) {
+  if (readsPrivateBucket) {
     methods.push(`// Download trae el binario dentro de su observación.
 func (s *observedStorage) Download(ctx context.Context, bucket, key string) ([]byte, error) {
 	var content []byte
@@ -248,7 +248,7 @@ func (s *observedStorage) Delete(ctx context.Context, bucket, key string) error 
 		return s.inner.Delete(ctx, bucket, key)
 	})
 }`);
-  if (hasPrivateBucket) {
+  if (readsPrivateBucket) {
     methods.push(`// SignedURL pide la URL firmada dentro de su observación.
 func (s *observedStorage) SignedURL(ctx context.Context, bucket, key string) (string, error) {
 	var url string
@@ -297,7 +297,7 @@ function fileStorageBody(model) {
   const methods = [
     '\t// Upload sube el binario y devuelve cómo quedó almacenado, para que el agregado guarde la referencia.\n\tUpload(ctx context.Context, bucket, key string, content []byte, contentType string) (StoredObject, error)'
   ];
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     methods.push(
       '\t// Download trae el binario. Existe porque el diseño declara algún bucket visibility: private, cuyo contenido no es de\n\t// lectura directa y tiene que servirlo el propio servicio.\n\tDownload(ctx context.Context, bucket, key string) ([]byte, error)'
     );
@@ -308,7 +308,7 @@ function fileStorageBody(model) {
     );
   }
   methods.push('\t// Delete borra el objeto. Borrar uno que no existe no es un error.\n\tDelete(ctx context.Context, bucket, key string) error');
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     methods.push(
       '\t// SignedURL es una URL de lectura temporal de un objeto que no es público. Caduca: se pide al leer, no se persiste\n\t// ni se cachea en una respuesta. Cuánto dura NO lo elige el adaptador: sale de BucketPolicy.SignedURLTTL, que lo lee\n\t// de lo que declaró el diseño.\n\tSignedURL(ctx context.Context, bucket, key string) (string, error)'
     );
@@ -787,7 +787,7 @@ func (s *Storage) Upload(ctx context.Context, bucket, key string, content []byte
 	return domain.StoredObject{}, ${todo('Upload')}
 }`
   ];
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     methods.push(`// Download trae el binario.
 func (s *Storage) Download(ctx context.Context, bucket, key string) ([]byte, error) {
 	return nil, ${todo('Download')}
@@ -803,7 +803,7 @@ func (s *Storage) PublicURL(bucket, key string) (string, error) {
 func (s *Storage) Delete(ctx context.Context, bucket, key string) error {
 	return ${todo('Delete')}
 }`);
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     methods.push(`// SignedURL firma una lectura con la caducidad que declara el diseño (policies.ForBucket(bucket) → SignedURLTTL).
 func (s *Storage) SignedURL(ctx context.Context, bucket, key string) (string, error) {
 	return "", ${todo('SignedURL')}

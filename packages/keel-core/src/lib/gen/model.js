@@ -2322,8 +2322,32 @@ function collectStorage(layers) {
     // del borde y el servicio nunca intermedia el binario, así que ahí el método
     // no lo invoca nadie y solo obliga al agente a implementar un camino
     // inalcanzable (ver storage.js § renderPort).
-    hasPrivateBucket: buckets.some((b) => b.visibility === 'private')
+    hasPrivateBucket: buckets.some((b) => b.visibility === 'private'),
+    // ¿Alguna operación LEE un bucket privado? Lo que decide si el puerto pide `download` y `signedUrl`. Un bucket privado
+    // que solo aparece en entradas de subida es de solo escritura (el servicio guarda la clave y nadie lee el binario), y
+    // emitir esos métodos obligaba al agente a implementar código muerto, que además la skill le mandaba reportar como hueco
+    // del diseño (G140, tanda 1 de file-vault, 2026-12-11).
+    readsPrivateBucket: privateBucketsRead(layers, buckets).length > 0
   };
+}
+
+/**
+ * Los buckets privados que algo LEE: los que nombra un campo `file` fuera de una entrada (en una entidad o un tipo del
+ * dominio, en la salida de una operación o en el payload de un evento). Las entradas (`input`) son subidas: escriben.
+ */
+export function privateBucketsRead(layers, buckets) {
+  const privateNames = new Set(buckets.filter((bucket) => bucket.visibility === 'private').map((bucket) => bucket.name));
+  const read = new Set();
+  const walk = (node) => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'file' && privateNames.has(node.bucket)) read.add(node.bucket);
+    for (const [key, value] of Object.entries(node)) if (key !== 'input') walk(value);
+  };
+  walk(layers.domain);
+  walk(layers['use-cases']);
+  walk(layers.messaging);
+  return [...read];
 }
 
 // ─── Correo saliente (mail → puerto MailSender + adaptador SMTP) ─────────────

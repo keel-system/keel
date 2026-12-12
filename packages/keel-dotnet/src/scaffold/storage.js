@@ -180,7 +180,7 @@ function fileStorageBody(model) {
     `    /// <summary>Sube el binario y devuelve cómo quedó almacenado, para que el agregado guarde la referencia.</summary>
     Task<StoredObject> Upload(string bucket, string key, ReadOnlyMemory<byte> content, string contentType, CancellationToken cancellationToken = default);`
   ];
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     members.push(`    /// <summary>
     /// Trae el binario. Existe porque el diseño declara algún bucket <c>visibility: private</c>, cuyo contenido no es de
     /// lectura directa y tiene que servirlo el propio servicio.
@@ -196,7 +196,7 @@ function fileStorageBody(model) {
     string PublicUrl(string bucket, string key);`);
   }
   members.push(`    Task Delete(string bucket, string key, CancellationToken cancellationToken = default);`);
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     members.push(`    /// <summary>
     /// URL de lectura temporal de un objeto que no es público. Caduca: se pide al leer, no se persiste ni se cachea en una
     /// respuesta. <b>Cuánto dura no lo elige el adaptador</b>: sale de <see cref="BucketPolicy.SignedUrlTtlSeconds"/>, que
@@ -502,7 +502,7 @@ function s3StubBody(model) {
     `    public Task<StoredObject> Upload(string bucket, string key, ReadOnlyMemory<byte> content, string contentType, CancellationToken cancellationToken = default) =>
         ${todo('Upload')}`
   ];
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     methods.push(`    public Task<byte[]> Download(string bucket, string key, CancellationToken cancellationToken = default) =>
         ${todo('Download')}`);
   }
@@ -512,7 +512,7 @@ function s3StubBody(model) {
   }
   methods.push(`    public Task Delete(string bucket, string key, CancellationToken cancellationToken = default) =>
         ${todo('Delete')}`);
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     methods.push(`    public Task<string> SignedUrl(string bucket, string key, CancellationToken cancellationToken = default) =>
         ${todo('SignedUrl')}`);
   }

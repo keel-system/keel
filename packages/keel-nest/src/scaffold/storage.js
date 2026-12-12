@@ -132,7 +132,7 @@ export class StoredObject {
 // público. Un método inalcanzable obliga al agente a implementarlo y a inventarse su error.
 function fileStorageTs(model) {
   const storage = model.storage ?? {};
-  const download = storage.hasPrivateBucket
+  const download = storage.readsPrivateBucket
     ? `
 
   /**
@@ -151,7 +151,7 @@ function fileStorageTs(model) {
    */
   abstract publicUrl(bucket: string, key: string): string;`
     : '';
-  const signedUrl = storage.hasPrivateBucket
+  const signedUrl = storage.readsPrivateBucket
     ? `
 
   /**
@@ -473,7 +473,7 @@ function s3FileStorageTs(model) {
 ${todo('upload')}
   }`
   ];
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     methods.push(`  async download(bucket: string, key: string): Promise<Uint8Array> {
     void [bucket, key];
 ${todo('download')}
@@ -489,7 +489,7 @@ ${todo('publicUrl')}
     void [bucket, key];
 ${todo('delete')}
   }`);
-  if (storage.hasPrivateBucket) {
+  if (storage.readsPrivateBucket) {
     methods.push(`  async signedUrl(bucket: string, key: string): Promise<string> {
     void [bucket, key];
 ${todo('signedUrl')}

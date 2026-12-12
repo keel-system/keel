@@ -72,13 +72,13 @@ test('la tabla de ContentSignature es la neutral de keel-core, tipo a tipo y byt
 });
 
 test('el puerto y el stub del agente declaran los métodos de lectura según la visibilidad de los buckets', () => {
-  const expectations = { 'asset-vault': { private: true, public: false }, 'catalog-extended': { private: false, public: true } };
+  const expectations = { 'asset-vault': { private: false, public: false }, 'catalog-extended': { private: false, public: true } };
   for (const [name, { files, model }] of plans) {
     const port = content(files, '.Domain/Storage/IFileStorage.cs');
     const stub = content(files, '/Storage/S3FileStorage.cs');
-    assert.equal(model.storage.hasPrivateBucket, expectations[name].private, name);
+    assert.equal(model.storage.readsPrivateBucket, expectations[name].private, name);
     assert.equal(model.storage.hasPublicBucket, expectations[name].public, name);
-    for (const [method, present] of [['Upload', true], ['Delete', true], ['Download', model.storage.hasPrivateBucket], ['SignedUrl', model.storage.hasPrivateBucket], ['PublicUrl', model.storage.hasPublicBucket]]) {
+    for (const [method, present] of [['Upload', true], ['Delete', true], ['Download', model.storage.readsPrivateBucket], ['SignedUrl', model.storage.readsPrivateBucket], ['PublicUrl', model.storage.hasPublicBucket]]) {
       assert.equal(new RegExp(`\\b${method}\\(string bucket`).test(port), present, `${name}: el puerto y ${method}`);
       assert.equal(new RegExp(`public [\\w<>\\[\\]]+ ${method}\\(string bucket`).test(stub), present, `${name}: el stub y ${method}`);
     }

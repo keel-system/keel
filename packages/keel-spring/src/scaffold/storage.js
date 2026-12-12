@@ -466,7 +466,7 @@ public record StoredObject(String storageKey, URI url, String contentType, Long 
 function renderPort(model) {
   const storage = model.storage ?? {};
 
-  const download = storage.hasPrivateBucket
+  const download = storage.readsPrivateBucket
     ? `
     /**
      * Trae el binario: solo existe porque el diseño declara algún bucket
@@ -493,7 +493,7 @@ function renderPort(model) {
 `
     : '';
 
-  const signedUrl = storage.hasPrivateBucket
+  const signedUrl = storage.readsPrivateBucket
     ? `
     /**
      * URL de lectura temporal de un objeto que no es público. Solo existe

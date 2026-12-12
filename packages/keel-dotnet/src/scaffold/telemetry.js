@@ -900,10 +900,10 @@ export function observedStorageFile(model, { namespace, path, usings }) {
     `    public ${signature} =>\n        telemetry.Observe(Observations.Storage, Options(${csString(operation)}, bucket), () => inner.${call});`;
   const members = [
     method('upload', 'Task<StoredObject> Upload(string bucket, string key, ReadOnlyMemory<byte> content, string contentType, CancellationToken cancellationToken = default)', 'Upload(bucket, key, content, contentType, cancellationToken)'),
-    ...(storage.hasPrivateBucket ? [method('download', 'Task<byte[]> Download(string bucket, string key, CancellationToken cancellationToken = default)', 'Download(bucket, key, cancellationToken)')] : []),
+    ...(storage.readsPrivateBucket ? [method('download', 'Task<byte[]> Download(string bucket, string key, CancellationToken cancellationToken = default)', 'Download(bucket, key, cancellationToken)')] : []),
     ...(storage.hasPublicBucket ? ['    public string PublicUrl(string bucket, string key) => inner.PublicUrl(bucket, key);'] : []),
     method('delete', 'Task Delete(string bucket, string key, CancellationToken cancellationToken = default)', 'Delete(bucket, key, cancellationToken)'),
-    ...(storage.hasPrivateBucket ? [method('signedUrl', 'Task<string> SignedUrl(string bucket, string key, CancellationToken cancellationToken = default)', 'SignedUrl(bucket, key, cancellationToken)')] : [])
+    ...(storage.readsPrivateBucket ? [method('signedUrl', 'Task<string> SignedUrl(string bucket, string key, CancellationToken cancellationToken = default)', 'SignedUrl(bucket, key, cancellationToken)')] : [])
   ];
   const body = `/// <summary>
 /// El puerto de storage observado: cada operación sobre un bucket en un span de keel.storage con su timer, la operación y

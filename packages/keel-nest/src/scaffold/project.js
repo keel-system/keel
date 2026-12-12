@@ -101,7 +101,7 @@ function packageJson(model) {
       // El almacenamiento (incremento 13g): el SDK de S3 para el adaptador que escribe el agente (también MinIO), con
       // el firmante de URLs para los buckets privados, y el lector de la entrada multipart.
       ...(usesStorage(model) && model.stack?.storage ? { '@aws-sdk/client-s3': AWS_SDK_VERSION } : {}),
-      ...(usesStorage(model) && model.stack?.storage && model.storage.hasPrivateBucket ? { '@aws-sdk/s3-request-presigner': AWS_SDK_VERSION } : {}),
+      ...(usesStorage(model) && model.stack?.storage && model.storage.readsPrivateBucket ? { '@aws-sdk/s3-request-presigner': AWS_SDK_VERSION } : {}),
       ...(usesMultipart(model) ? { '@fastify/multipart': FASTIFY_MULTIPART_VERSION } : {}),
       // El reloj: los barridos del diseño y las purgas de las tablas del generador (incremento 10b).
       // Y el cronómetro (DSL 2.26): el siguiente tick de un recurrente, con el cron en UTC.

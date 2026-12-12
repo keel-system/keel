@@ -17,6 +17,7 @@ import { CHILD_DEADLINE_DESIGNS } from './child-deadline-designs.js';
 import { DEGRADE_ACTIVATION_DESIGNS } from './degrade-activation-designs.js';
 import { KEY_REQUIRED_DESIGNS } from './key-required-designs.js';
 import { MANUAL_TRIGGER_DESIGNS } from './manual-trigger-designs.js';
+import { PRIVATE_READ_DESIGNS } from './private-read-designs.js';
 import { CHILD_READ_SCOPE_DESIGNS } from './child-read-scope-designs.js';
 import { BATCH_DESIGNS, BATCH_JOB_DESIGNS, BATCH_KEY_DESIGNS } from './batch-designs.js';
 import { CHILD_CONDITIONAL_DESIGNS } from './child-conditional-designs.js';
@@ -45,6 +46,7 @@ export const SUBJECT_LISTS = Object.freeze({
   CHILD_PAGE_DESIGNS,
   PUBLISHER_DESIGNS,
   MANUAL_TRIGGER_DESIGNS,
+  PRIVATE_READ_DESIGNS,
   CHILD_READ_SCOPE_DESIGNS,
   BATCH_DESIGNS,
   BATCH_JOB_DESIGNS,
