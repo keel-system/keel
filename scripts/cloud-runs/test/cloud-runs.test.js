@@ -300,6 +300,8 @@ test('scenarioVerdict no lee la matriz del texto del agente ni del informe de un
 test('scenarioVerdict ignora el RESULTADO de check-footprint.sh', async () => {
   const { scenarioVerdict } = await import('../lib/triage.js');
   const jsonl = 'x RESULTADO: OK — 23 escenario(s) al 100%. y RESULTADO: OK — 322 archivos sellados; 0 cambiado(s), declarado(s) en generator-gaps. z';
+  // En singular también (control de card-charges, 2026-12-12): «1 archivo(s) sellado(s)» se leía como la matriz.
+  assert.equal(scenarioVerdict('RESULTADO: OK — 11 escenario(s) al 100%. RESULTADO: KO — 1 archivo(s) sellado(s) de build cambiado(s) sin declarar.').verdict, 'OK');
   assert.deepEqual(scenarioVerdict(jsonl), { verdict: 'OK', scenarios: 23, line: 'RESULTADO: OK — 23 escenario(s) al 100%.' });
 });
 

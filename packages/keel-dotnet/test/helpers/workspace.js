@@ -414,6 +414,17 @@ export const CS_VARIANTS = [
     }
   },
   {
+    // G155 (control de card-charges, 2026-12-12): pagos SIN seguridad. La prueba emitida del aviso esperaba un 401 en un
+    // GET, y sin seguridad un camino que solo sirve POST responde 405.
+    name: 'payment-checkout-open',
+    from: 'payment-checkout',
+    mutate: (manifest, layers, name) => {
+      manifest.service.name = name;
+      delete layers.security;
+      delete manifest.layers.security;
+    }
+  },
+  {
     // El dato bajo demanda con `onUnavailable: fail` (incremento 13i): ninguna fixture lo declara (asset-vault degrada).
     // Con el renderizador caído, getAsset falla con su error: lo EJECUTA la prueba emitida del adaptador.
     name: 'asset-vault-need-fail',

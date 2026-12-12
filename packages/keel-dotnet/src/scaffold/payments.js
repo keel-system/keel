@@ -17,6 +17,7 @@
 // Lo que NO genera: la lógica de los casos de uso (cuándo se llama al puerto y qué transición aplica cada handler), que
 // es del diseño y la escribe el agente con la skill de la pasarela.
 
+import { usesHttpSecurity } from '@keel-system/keel-core/gen/features';
 import { CURRENCY_CASES, CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, paymentIdempotencyKey, savedMethodIdempotencyKey, SAVED_METHOD_SEPARATOR, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
 import { paymentsYaml } from '@keel-system/keel-core/gen/payments-config';
@@ -1463,13 +1464,23 @@ public sealed class PaymentNoticeEndpointTests(InMemoryServer server) : IClassFi
         Assert.Equal(string.Empty, await response.Content.ReadAsStringAsync(Token));
     }
 
-    [Fact]
+${usesHttpSecurity(model)
+    ? `    [Fact]
     public async Task LaRutaDelAvisoSoloEstaAbiertaAlPost()
     {
         using var client = server.CreateClient();
         using var response = await client.GetAsync(Path, Token);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-    }
+    }`
+    : // G155 (control de card-charges, 2026-12-12): sin seguridad nada cierra el camino, y un GET a una ruta que solo
+      // sirve POST es un 405, no un 401.
+      `    [Fact]
+    public async Task LaRutaDelAvisoSoloSirvePost()
+    {
+        using var client = server.CreateClient();
+        using var response = await client.GetAsync(Path, Token);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+    }`}
 
 ${gateway.signedNotice(model)}
 }`;

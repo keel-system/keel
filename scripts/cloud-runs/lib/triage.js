@@ -111,7 +111,7 @@ export function scenarioVerdict(jsonlText) {
   // Hasta el primer punto: la línea que imprime el script acaba en él, y lo que sigue es prosa del agente.
   // Solo las de score-scenarios.sh: check-footprint.sh imprime también un «RESULTADO: OK — N archivos sellados», y
   // cuando el agente lo ejecutaba al final, el triage daba la matriz por esa línea y sin escenarios (2026-12-09).
-  const matches = [...text.matchAll(/RESULTADO: (OK|KO)\b((?:[^."\\]|\\[^n"])*\.?)/g)].filter(([, , rest]) => !/archivos sellados/.test(rest));
+  const matches = [...text.matchAll(/RESULTADO: (OK|KO)\b((?:[^."\\]|\\[^n"])*\.?)/g)].filter(([, , rest]) => !/sellado/.test(rest));
   if (!matches.length) return null;
   const [, verdict, rest] = matches.at(-1);
   const scenarios = rest.match(/(\d+) escenario/);
