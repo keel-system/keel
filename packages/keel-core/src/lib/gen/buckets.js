@@ -79,7 +79,7 @@ export function restrictsContentTypes(model) {
  *   keel-spring y keel-nest; keel-dotnet pasa los de C#)
  * @returns {string[]} una nota por campo de subida
  */
-export function uploadNotes(model, operation, { sizeCode, contentCode = '', contentError = '', names = UPLOAD_NOTE_NAMES }) {
+export function uploadNotes(model, operation, { sizeCode, sizeError = '', contentCode = '', contentError = '', names = UPLOAD_NOTE_NAMES }) {
   const notes = [];
   for (const field of operation.bodyFields ?? []) {
     if (field.kind !== 'fileUpload' || !field.bucket) continue;
@@ -91,7 +91,7 @@ export function uploadNotes(model, operation, { sizeCode, contentCode = '', cont
       `Subida ${field.name} (bucket ${bucket.name}): la política es ${names.policies}.${names.forBucket}(${(names.bucketRef ?? UPLOAD_NOTE_NAMES.bucketRef)(names.constant(bucket.name))}). ` +
         (size
           ? `El lector multipart solo corta al doble del mayor maxSizeMb del servicio: el límite de este bucket (${size}) ` +
-            `lo compruebas TÚ, lo primero, con ${names.allowsSize}(tamaño) → ${sizeCode} (413) si no cabe. `
+            `lo compruebas TÚ, lo primero, con ${names.allowsSize}(tamaño) → ${sizeCode} (413) si no cabe${sizeError ? `, con ${sizeError}` : ''}. `
           : 'El bucket no declara tamaño máximo. ') +
         (types
           ? `Después ${names.allowsContent}(bytes, tipo declarado) —el tipo (${types}) y la firma del contenido—; nunca solo el tipo declarado` +

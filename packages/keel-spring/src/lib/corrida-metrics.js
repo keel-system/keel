@@ -229,13 +229,38 @@ function braces(line) {
  * Una línea añadida dentro del cuerpo de un método de build lo cambia, aunque no borre nada (G54). Las líneas en blanco no
  * cuentan. El bloque se reconoce por la línea que lo abre (o la anterior, si la llave va sola, como en C#).
  */
+/**
+ * La línea que ABRE el bloque cuya llave está en `lines[index]`: la propia línea; la anterior que no está en blanco si la
+ * llave va sola (C#); y si esa línea empieza por `)` —la firma partida en varias líneas, `  ) {`—, la que abrió el
+ * paréntesis. Sin esto último, un constructor de firma multilínea no se reconocía como constructor y su adaptador salía
+ * como reformado (D, tanda 1 de file-vault: el `s3-file-storage.ts` de keel-nest).
+ */
+function openerOf(lines, index) {
+  let at = index;
+  if (lines[at].trim() === '{') {
+    at -= 1;
+    while (at >= 0 && lines[at].trim() === '') at -= 1;
+    if (at < 0) return '';
+  }
+  if (!/^\s*\)/.test(lines[at])) return lines[at];
+  let depth = 0;
+  for (let cursor = at; cursor >= 0; cursor -= 1) {
+    for (const char of lines[cursor]) {
+      if (char === ')') depth += 1;
+      else if (char === '(') depth -= 1;
+    }
+    if (depth <= 0) return lines[cursor];
+  }
+  return lines[at];
+}
+
 export function extendsAtMemberLevel(before, after) {
   const wanted = extensionLines(before);
   // La pila de bloques abiertos tras cada línea de `before`: su línea de apertura.
   const stacks = [];
   const stack = [];
   wanted.forEach((line, index) => {
-    const opener = line.trim() === '{' ? (wanted.slice(0, index).reverse().find((previous) => previous.trim() !== '') ?? '') : line;
+    const opener = openerOf(wanted, index);
     for (const brace of braces(line)) {
       if (brace === '{') stack.push(opener);
       else stack.pop();
@@ -294,7 +319,7 @@ export function keepsBuildOutsideHoles(before, after) {
       // Una línea de código a nivel de miembro que no abre nada (un campo): la nota no era de un método.
       pendingHole = false;
     }
-    const opener = line.trim() === '{' ? (lines.slice(0, index).reverse().find((previous) => previous.trim() !== '') ?? '') : line;
+    const opener = openerOf(lines, index);
     for (const brace of braces(line)) {
       if (brace === '{') {
         const inMember = stack.find((block) => block.member);

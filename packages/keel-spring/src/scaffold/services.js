@@ -5,6 +5,7 @@
 // donde el agente implementa la lógica. Los handlers dependen del PUERTO de
 // dominio (domain/repository) y del mapper de aplicación, nunca del JPA.
 
+import { FRAMEWORK_RESPONSES as FW_API } from '@keel-system/keel-core/gen/api-errors';
 import { scopingExemptClause, scopingListTail } from '@keel-system/keel-core/gen/read-scope';
 import { DEFAULT_IDEMPOTENCY_TTL_SECONDS } from '@keel-system/keel-core/gen/request-idempotency';
 import { constraintErrors } from '@keel-system/keel-core/gen/constraint-errors';
@@ -23,7 +24,7 @@ import { finderCall } from './finders.js';
 import { listedIdsNote } from '@keel-system/keel-core/gen/ref-targets';
 import { inverseCollectionsNote } from '@keel-system/keel-core/gen/inverse-collections';
 import { uploadNotes } from '@keel-system/keel-core/gen/buckets';
-import { effectiveErrorCode, operationError } from '@keel-system/keel-core/gen/declared-errors';
+import { declaredErrorFor, effectiveErrorCode, operationError } from '@keel-system/keel-core/gen/declared-errors';
 import {
   idempotencyOutcomeCode,
   declaredUniquenessErrorFor,
@@ -702,7 +703,10 @@ function renderHandler(model, service, operation) {
     if (historyRead) notes.push(historyRead);
   }
   const content =unsupportedContentTypeRaise(model);
-  for (const note of uploadNotes(model, operation, { sizeCode: effectiveErrorCode(model, FRAMEWORK_ERRORS.fileTooLarge), contentCode: content?.code, contentError: content?.raise })) notes.push(note);
+  const sizeCode = effectiveErrorCode(model, FRAMEWORK_ERRORS.fileTooLarge);
+  const sizeDeclared = declaredErrorFor(model, FRAMEWORK_ERRORS.fileTooLarge);
+  const sizeError = sizeDeclared ? `new ${sizeDeclared.exceptionClass}(...)` : `new PayloadTooLargeException(${JSON.stringify(FW_API.fileTooLarge.message)}, ${JSON.stringify(sizeCode)}, 413, null)`;
+  for (const note of uploadNotes(model, operation, { sizeCode, sizeError, contentCode: content?.code, contentError: content?.raise })) notes.push(note);
   for (const text of operation.preconditions) notes.push(`Precondición: ${text}`);
   for (const text of operation.rules) notes.push(`Regla (en orden): ${text}`);
   // Lo que hace el handler cuando la pasarela contesta que NO (DSL 2.20): nota neutral, la misma en los dos generadores.

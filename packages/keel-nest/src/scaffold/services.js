@@ -15,6 +15,7 @@
 // idempotencia, el correo, los clientes salientes) llega con su incremento: el handler de hoy solo
 // inyecta lo que existe.
 
+import { FRAMEWORK_RESPONSES as FW_API } from '@keel-system/keel-core/gen/api-errors';
 import { scopingExemptClause, scopingListTail } from '@keel-system/keel-core/gen/read-scope';
 import { fixedReplyToNote, PARTIAL_DELIVERY_CLAUSE } from '@keel-system/keel-core/gen/mail-message';
 import { GUARD_RACE_LOST } from '@keel-system/keel-core/gen/race-notes';
@@ -38,7 +39,7 @@ import { callOutcomeNote } from '@keel-system/keel-core/gen/call-outcome';
 import { inverseCollectionsNote } from '@keel-system/keel-core/gen/inverse-collections';
 import { resolverPath } from './ref-resolvers.js';
 import { uploadNotes } from '@keel-system/keel-core/gen/buckets';
-import { effectiveErrorCode, operationError } from '@keel-system/keel-core/gen/declared-errors';
+import { declaredErrorFor, effectiveErrorCode, operationError } from '@keel-system/keel-core/gen/declared-errors';
 import { STORAGE_POLICIES_TS, FILE_STORAGE_TS } from './storage.js';
 import { callerResolution } from './security.js';
 import { mailPorts, sendsMail } from './mail.js';
@@ -591,7 +592,10 @@ function handlerNotes(model, operation) {
     if (historyRead) notes.push(historyRead);
   }
   const content = unsupportedContentTypeRaise(model);
-  for (const note of uploadNotes(model, operation, { sizeCode: effectiveErrorCode(model, FRAMEWORK_ERRORS.fileTooLarge), contentCode: content?.code, contentError: content?.raise })) notes.push(note);
+  const sizeCode = effectiveErrorCode(model, FRAMEWORK_ERRORS.fileTooLarge);
+  const sizeDeclared = declaredErrorFor(model, FRAMEWORK_ERRORS.fileTooLarge);
+  const sizeError = sizeDeclared ? `new ${sizeDeclared.exceptionClass}(...)` : `new PayloadTooLargeException(${JSON.stringify(FW_API.fileTooLarge.message)}, { code: ${JSON.stringify(sizeCode)} })`;
+  for (const note of uploadNotes(model, operation, { sizeCode, sizeError, contentCode: content?.code, contentError: content?.raise })) notes.push(note);
   for (const text of operation.preconditions ?? []) notes.push(`Precondición: ${text}`);
   for (const text of operation.rules ?? []) notes.push(`Regla (en orden): ${text}`);
   // Lo que hace el handler cuando la pasarela contesta que NO (DSL 2.20): nota neutral, la misma en los dos generadores.

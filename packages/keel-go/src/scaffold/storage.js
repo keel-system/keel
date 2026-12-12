@@ -77,8 +77,11 @@ export function uploadsFile(model, operation) {
 export function uploadHandlerNotes(model, operation) {
   if (!usesStorage(model)) return [];
   const content = unsupportedContentTypeRaise(model);
+  const sizeDeclared = declaredErrorFor(model, FRAMEWORK_ERRORS.fileTooLarge);
   return uploadNotes(model, operation, {
     sizeCode: effectiveErrorCode(model, FRAMEWORK_ERRORS.fileTooLarge),
+    // G143: el centinela con el que se lanza el 413, como el del 415.
+    sizeError: `domain.Errorf(domain.${sizeDeclared ? sentinelName(sizeDeclared.code) : 'ErrFileTooLarge'}, ${goString(FW.fileTooLarge.message)})`,
     contentCode: content?.code,
     contentError: content?.raise,
     names: UPLOAD_NOTE_NAMES_GO

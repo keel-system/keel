@@ -341,3 +341,29 @@ test('en un archivo con hueco, el agente rellena el hueco y cablea el constructo
   assert.equal(keepsBuildOutsideHoles(cs, cs.replace('        _orders = orders;', '        _orders = orders;\n        _clock = clock;')), true);
   assert.equal(keepsBuildOutsideHoles(cs, cs.replace('        return o.CreditLimit;', '        return o.Total;')), false);
 });
+
+// D (tanda 1 de file-vault, 2026-12-11): un constructor con la firma partida en varias líneas (`  ) {`) es cableado como
+// cualquier otro; antes su línea de apertura era `) {` y el archivo salía reformado.
+test('keepsBuildOutsideHoles: el constructor de firma multilínea es cableado', () => {
+  const ts = [
+    'export class S3FileStorage implements FileStorage {',
+    '  constructor(',
+    '    private readonly settings: StorageSettings,',
+    '  ) {',
+    '    this.bucket = settings.bucket;',
+    '  }',
+    '',
+    '  allows(size: number): boolean {',
+    '    return size <= this.settings.maxBytes;',
+    '  }',
+    '}',
+    ''
+  ].join('\n');
+  const wired = ts.replace(
+    '    private readonly settings: StorageSettings,\n  ) {\n    this.bucket = settings.bucket;',
+    '    private readonly settings: StorageSettings,\n    private readonly client: S3Client,\n  ) {\n    this.bucket = settings.bucket;\n    this.client.middlewareStack.add(log);'
+  );
+  assert.notEqual(wired, ts);
+  assert.equal(keepsBuildOutsideHoles(ts, wired), true, 'cablear el constructor multilínea');
+  assert.equal(keepsBuildOutsideHoles(ts, wired.replace('size <= this.settings.maxBytes', 'size < this.settings.maxBytes')), false, 'reformar otro método');
+});
