@@ -287,7 +287,7 @@ function baselinePlatform(model, dbName) {
   local database="$1"
   shift
   if [ -n "$database" ]; then set -- "$@" "$database"; fi
-  "$RUNTIME" exec -i "$CONTAINER" mysql -h db -u root -p'${password}' -N -B "$@"
+  "$RUNTIME" exec -i "$CONTAINER" mysql --default-character-set=utf8mb4 -h db -u root -p'${password}' -N -B "$@"
 }`,
       admin: 'db_in ""',
       onDatabase: (database) => `db_in "${database}"`,

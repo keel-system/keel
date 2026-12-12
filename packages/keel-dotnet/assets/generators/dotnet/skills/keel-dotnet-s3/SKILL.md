@@ -24,7 +24,7 @@ rota.
 
 | Pieza (build) | Dónde |
 |---|---|
-| El puerto | `src/<Raíz>.Domain/Storage/IFileStorage.cs` — `IFileStorage`. Sus métodos de lectura dependen de la visibilidad del diseño: `Download` y `SignedUrl` solo con algún bucket `private`, `PublicUrl` solo con alguno `public` |
+| El puerto | `src/<Raíz>.Domain/Storage/IFileStorage.cs` — `IFileStorage`. Sus métodos de lectura dependen de la visibilidad del diseño: `Download` y `SignedUrl` solo con algún bucket `private` que una operación LEA (devuelve uno de sus archivos o su URL; G140: un bucket privado en el que solo se escribe no los tiene), `PublicUrl` solo con alguno `public` |
 | Lo que el agregado guarda | `src/<Raíz>.Domain/Storage/StoredObject.cs` — `StoredObject(StorageKey, Url, ContentType, SizeBytes)` |
 | La política de cada bucket | `src/<Raíz>.Domain/Storage/BucketPolicy.cs` (`AllowsContent`, `AllowsSize`, `SignedUrlTtlSeconds()`) y `src/<Raíz>.Domain/Storage/StoragePolicies.cs` (una constante por bucket y `ForBucket`) |
 | La firma del binario | `src/<Raíz>.Domain/Storage/ContentSignature.cs` — la usa `AllowsContent` |

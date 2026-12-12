@@ -83,6 +83,9 @@ public class RabbitMqConfig {
      * `retry.*` incluido—, así que el listener no agota reintentos ni cae al descarte
      * y el YAML que los declara es decorado. Es un defecto mudo: la app arranca y el
      * camino feliz funciona; solo un escenario adverso lo descubre.
+     *
+     * En Boot 4 el configurer está en `org.springframework.boot.amqp.autoconfigure` (en Boot 3
+     * estaba en `org.springframework.boot.autoconfigure.amqp`).
      */
     @Bean
     public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(

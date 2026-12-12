@@ -55,12 +55,17 @@ export const SET_FIELD_CASES = Object.freeze([
   { id: 'SF-2', asserts: 'cambia una columna numérica desde un literal de texto' },
   { id: 'SF-3', asserts: 'poner el mismo valor sigue devolviendo 1 (la fila está)' },
   { id: 'SF-4', asserts: 'con un id que no existe devuelve 0 y no toca nada' },
-  { id: 'SF-5', asserts: 'un valor con comillas llega tal cual' }
+  { id: 'SF-5', asserts: 'un valor con comillas llega tal cual' },
+  // G144 (control de file-vault, 2026-12-11): por la CLI del arnés (el cliente de Alpine del contenedor de herramientas),
+  // un texto con tildes se escribe y se lee igual. Sin el juego de caracteres, ese cliente usa latin1.
+  { id: 'SF-6', asserts: 'por la CLI del arnés, un texto con tildes llega y vuelve tal cual (solo MySQL)' }
 ]);
 
 export const SET_FIELD_SABOTAGES = Object.freeze({
   // Contar las filas que cambian (ROW_COUNT): en MySQL poner el mismo valor da 0 con la fila ahí.
   'set-field-row-count': { breaks: ['SF-3'], onlyIn: 'mysql' },
   // Sin el WHERE: cambia todas las filas de la tabla.
-  'set-field-all-rows': { breaks: ['SF-4'] }
+  'set-field-all-rows': { breaks: ['SF-4'] },
+  // La CLI del arnés sin `--default-character-set=utf8mb4`.
+  'cli-charset': { breaks: ['SF-6'], onlyIn: 'mysql' }
 });

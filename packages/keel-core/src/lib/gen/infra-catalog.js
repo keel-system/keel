@@ -141,14 +141,16 @@ export const DATABASES = {
     cliValidateCmd: "mysql -h db -u {user} -p'{pass}' -e 'SELECT 1' {db}",
     // `-p` va PEGADO a la contraseña: separado, mysql lo lee como «pídemela por
     // terminal» y el proceso se queda esperando una entrada que nunca llega.
-    cliQueryArgv: ({ user, pass, db }) => ['mysql', '-h', 'db', '-u', user, `-p${pass}`, '-N', '-B', db, '-e'],
+    // El juego de caracteres explícito (G144, control de file-vault del 2026-12-11): el cliente del contenedor
+    // usa latin1 por defecto y doble-codifica lo que no es ASCII al leer y al escribir.
+    cliQueryArgv: ({ user, pass, db }) => ['mysql', '--default-character-set=utf8mb4', '-h', 'db', '-u', user, `-p${pass}`, '-N', '-B', db, '-e'],
     // keel_timer: se conservan sus RECURRENTES (entity_id nulo, 16 bytes a cero en binary(16)) y se borran sus plazos,
     // como en PostgreSQL. La sentencia sale del SELECT solo si la tabla existe.
     cliResetCmd:
       "mysql -h db -u {user} -p'{pass}' -N -B -e 'SELECT CONCAT(\"TRUNCATE TABLE \", table_name, \";\") FROM information_schema.tables WHERE table_schema = \"{db}\" AND table_name NOT IN (\"{history}\", \"keel_timer\") UNION ALL SELECT \"DELETE FROM keel_timer WHERE entity_id <> 0x00000000000000000000000000000000;\" FROM information_schema.tables WHERE table_schema = \"{db}\" AND table_name = \"keel_timer\"' | mysql -h db -u {user} -p'{pass}' --init-command='SET FOREIGN_KEY_CHECKS=0' {db}",
     cliDropSchemaCmd:
       "mysql -h db -u {user} -p'{pass}' -N -B -e 'SELECT CONCAT(\"DROP TABLE IF EXISTS \", table_name, \";\") FROM information_schema.tables WHERE table_schema = \"{db}\"' | mysql -h db -u {user} -p'{pass}' --init-command='SET FOREIGN_KEY_CHECKS=0' {db}",
-    cliScriptCmd: "mysql -h db -u {user} -p'{pass}' {db}",
+    cliScriptCmd: "mysql --default-character-set=utf8mb4 -h db -u {user} -p'{pass}' {db}",
     // `mysql-client` en Alpine es el cliente de MariaDB, y ese binario NO trae
     // `caching_sha2_password.so` — que es el plugin de autenticación por defecto de
     // MySQL 8, la imagen que este mismo catálogo levanta abajo. Sin el connector, TODO
@@ -226,7 +228,9 @@ export const DATABASES = {
     cliTool: 'mariadb',
     cliVia: 'devtools',
     cliValidateCmd: "mariadb -h db -u {user} -p'{pass}' -e 'SELECT 1' {db}",
-    cliQueryArgv: ({ user, pass, db }) => ['mariadb', '-h', 'db', '-u', user, `-p${pass}`, '-N', '-B', db, '-e'],
+    // El juego de caracteres explícito (G144, control de file-vault del 2026-12-11): el cliente del contenedor
+    // usa latin1 por defecto y doble-codifica lo que no es ASCII al leer y al escribir.
+    cliQueryArgv: ({ user, pass, db }) => ['mariadb', '--default-character-set=utf8mb4', '-h', 'db', '-u', user, `-p${pass}`, '-N', '-B', db, '-e'],
     cliResetCmd:
       "mariadb -h db -u {user} -p'{pass}' -N -B -e 'SELECT CONCAT(\"TRUNCATE TABLE \", table_name, \";\") FROM information_schema.tables WHERE table_schema = \"{db}\" AND table_name <> \"{history}\"' | mariadb -h db -u {user} -p'{pass}' --init-command='SET FOREIGN_KEY_CHECKS=0' {db}",
     cliDropSchemaCmd:

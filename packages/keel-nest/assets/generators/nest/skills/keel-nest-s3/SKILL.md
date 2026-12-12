@@ -22,7 +22,7 @@ errores de una subida rota.
 
 | Pieza (build) | Dónde |
 |---|---|
-| El puerto | `src/domain/storage/file-storage.ts` — `FileStorage`. Sus métodos de lectura dependen de la visibilidad del diseño: `download` y `signedUrl` solo con algún bucket `private`, `publicUrl` solo con alguno `public` |
+| El puerto | `src/domain/storage/file-storage.ts` — `FileStorage`. Sus métodos de lectura dependen de la visibilidad del diseño: `download` y `signedUrl` solo con algún bucket `private` que una operación LEA (devuelve uno de sus archivos o su URL; G140: un bucket privado en el que solo se escribe no los tiene), `publicUrl` solo con alguno `public` |
 | Lo que el agregado guarda | `src/domain/storage/stored-object.ts` — `StoredObject(storageKey, url, contentType, sizeBytes)` |
 | La política de cada bucket | `src/domain/storage/bucket-policy.ts` (`allowsContent`, `allowsSize`, `signedUrlTtlSeconds`) y `src/domain/storage/storage-policies.ts` (una constante por bucket y `forBucket`) |
 | La firma del binario | `src/domain/storage/content-signature.ts` — la usa `allowsContent` |

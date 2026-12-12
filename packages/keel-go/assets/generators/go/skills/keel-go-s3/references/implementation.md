@@ -70,9 +70,12 @@ func (s *Storage) PublicURL(bucket, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s.settings.PublicBaseURL + "/" + policy.Bucket() + "/" + url.PathEscape(key), nil
+	return s.settings.PublicBaseURL + "/" + policy.Bucket() + "/" + (&url.URL{Path: key}).EscapedPath(), nil
 }
 ```
+
+La clave lleva `/` (`<id>/<uuid>`): se escapa con `EscapedPath`, que la conserva, nunca con `url.PathEscape`, que la
+convierte en `%2F` y la URL ya no termina en la clave (G146, control de file-vault del 2026-12-11).
 
 Nunca `s.settings.Endpoint`: es la dirección interna con la que el servicio habla con el almacén (`http://minio:9000`
 dentro del compose), y el cliente que recibe la respuesta no la alcanza.
@@ -137,6 +140,44 @@ bucket de `s.settings.Buckets`: `HeadBucket`; si no existe, `CreateBucket`; y si
 política de lectura anónima (`PutBucketPolicy` con `s3:GetObject` sobre `arn:aws:s3:::<bucket>/*`). Un error se
 devuelve: el arranque lo registra y sigue, porque un almacén que no contesta no tumba el servicio (las subidas fallarán
 con su error, que es lo que mide un escenario de almacén caído).
+
+```go
+func (s *Storage) EnsureBuckets(ctx context.Context) error {
+	if !s.settings.EnsureBucketsOnStartup {
+		return nil
+	}
+	for name, bucket := range s.settings.Buckets {
+		_, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket.Bucket)})
+		if err == nil {
+			continue
+		}
+		if !bucketMissing(err) {
+			return fmt.Errorf("comprobar el bucket %s: %w", name, err)
+		}
+		if _, err := s.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket.Bucket)}); err != nil {
+			return fmt.Errorf("crear el bucket %s: %w", name, err)
+		}
+		// … y con Visibility public, PutBucketPolicy con la lectura anónima.
+	}
+	return nil
+}
+
+// bucketMissing: HeadBucket no tiene cuerpo, así que el SDK no siempre lo da como *types.NotFound; el status 404 de
+// la respuesta lo dice siempre.
+func bucketMissing(err error) bool {
+	var notFound *types.NotFound
+	if errors.As(err, &notFound) {
+		return true
+	}
+	var response *awshttp.ResponseError
+	return errors.As(err, &response) && response.HTTPStatusCode() == http.StatusNotFound
+}
+```
+
+Con `types` de `service/s3/types` y `awshttp` de `github.com/aws/aws-sdk-go-v2/aws/transport/http`, que ya son de los
+módulos que declara build. **No importes `github.com/aws/smithy-go`** (ni otro transitivo): `go mod tidy` lo sube a
+requisito directo y `go.mod` es de build (G147, control de file-vault del 2026-12-11: el agente lo importó para leer el
+código del error y la huella salió roja).
 
 ## Errores y plazos
 

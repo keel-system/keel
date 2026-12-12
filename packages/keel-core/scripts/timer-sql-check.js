@@ -20,7 +20,7 @@
 // Y las de los LOTES ASÍNCRONOS (DSL 2.30, fase B, gen/batch-store.js): el alta con su clave y su ventana (D13), la valla
 // del cursor (D9), la página de resultados, el final de una sola vez y la purga de lo terminado (D10).
 //
-// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=collation-pad|no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease|contention-no-wait|contention-no-lock|set-field-row-count|set-field-all-rows]
+// Uso: node scripts/timer-sql-check.js [--database=postgresql|mysql] [--sabotage=collation-pad|no-skip-locked|no-fence|park-order|lag-all-kinds|age-deletion-live|age-deletion-sign|expire-key-all|expire-key-future|history-order|history-filter|batch-fence|batch-key-expiry|batch-purge-live|batch-finish-twice|batch-takeover-live|batch-discard-finished|trigger-steals-lease|contention-no-wait|contention-no-lock|set-field-row-count|set-field-all-rows|cli-charset]
 //   (podman o docker; ~1 min). Con sabotaje, verde = el sabotaje cae en exactamente sus casos.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -637,6 +637,26 @@ async function check(engine) {
       step(engine, 'SF-4', sf4 === 0 && read(two, 'title') === 'Otro', `devolvió ${sf4}, la otra fila dice ${read(two, 'title')}`);
       const sf5 = set(two, 'title', "Acta d'enero");
       step(engine, 'SF-5', sf5 === 1 && read(two, 'title') === "Acta d'enero", `devolvió ${sf5}, título ${read(two, 'title')}`);
+      if (engine === 'mysql') {
+        // SF-6: la CLI del ARNÉS, la de DATABASES.mysql.cliQueryArgv, ejecutada como la ejecutan los cuatro arneses: con
+        // `exec` en el contenedor de la base (su cliente, sin locale, usa latin1). Escribe por ella y relee por ella.
+        const entry = DATABASES.mysql;
+        const raw = entry.cliQueryArgv({ user: 'root', pass: 'changeme', db: 'timer' });
+        let argv = raw.map((part, i) => (raw[i - 1] === '-h' ? '127.0.0.1' : part));
+        if (sabotage === 'cli-charset') argv = argv.filter((part) => !part.startsWith('--default-character-set'));
+        const accented = 'Ñandú: año, café y pingüino';
+        const statement = setFieldStatement('mysql', target, 'title').replace(':value', sqlTextLiteral(accented)).replaceAll(':entityId', literal('mysql', two));
+        const cli = (text) => spawnSync(runtime, ['exec', name, ...argv, text], { encoding: 'utf8' });
+        const written = cli(statement);
+        const reread = cli(`SELECT title FROM sf_docs WHERE id = ${literal('mysql', two)}`);
+        const run = { status: written.status || reread.status, stderr: `${written.stderr ?? ''}${reread.stderr ?? ''}` };
+        const out = ['', reread.stdout ?? ''];
+        const viaHarness = out[1]?.trim().split('\n').at(-1)?.trim();
+        // Lo guardado se compara en bytes (HEX), que no depende del juego de caracteres de ningún cliente.
+        const stored = sql(engine, name, `SELECT HEX(title) FROM sf_docs WHERE id = ${literal(engine, two)};`)[0]?.[0];
+        const expected = Buffer.from(accented, 'utf8').toString('hex').toUpperCase();
+        step(engine, 'SF-6', run.status === 0 && stored === expected && viaHarness === accented, `salida ${run.status}, guardado ${stored === expected ? 'en utf8mb4' : `«${stored}» (se esperaba ${expected})`}, leído por la CLI «${viaHarness}» ${run.status !== 0 ? (run.stderr ?? '').slice(0, 300) : ''}`);
+      }
     }
   } catch (error) {
     step(engine, 'sentencias', false, error.message.replace(/\s+/g, ' ').slice(0, 600));

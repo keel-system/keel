@@ -22,7 +22,7 @@ una subida rota.
 
 | Pieza (build) | Dónde |
 |---|---|
-| El puerto | `internal/domain/file_storage.go` — `FileStorage`. Sus métodos de lectura dependen de la visibilidad del diseño: `Download` y `SignedURL` solo con algún bucket `private`, `PublicURL` solo con alguno `public` |
+| El puerto | `internal/domain/file_storage.go` — `FileStorage`. Sus métodos de lectura dependen de la visibilidad del diseño: `Download` y `SignedURL` solo con algún bucket `private` que una operación LEA (devuelve uno de sus archivos o su URL; G140: un bucket privado en el que solo se escribe no los tiene), `PublicURL` solo con alguno `public` |
 | Lo que el agregado guarda | `internal/domain/file_storage.go` — `StoredObject{StorageKey, URL, ContentType, SizeBytes}` |
 | La política de cada bucket | `internal/domain/bucket_policy.go` — `BucketPolicy` (`AllowsContent`, `AllowsSize`, `SignedURLTTL()`), el puerto `StoragePolicies` (`ForBucket`) y una constante `Bucket<Nombre>` por bucket |
 | La firma del binario | `MatchesSignature` en `internal/domain/bucket_policy.go` — la usa `AllowsContent`; la ejecuta `bucket_policy_test.go` |

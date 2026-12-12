@@ -248,10 +248,6 @@ public static class ContentSignature
 ${entries.join('\n')}
     };
 
-    /// <summary>
-    /// ¿El contenido casa con el tipo declarado? true también cuando el tipo no tiene firma conocida. Un contenido vacío
-    /// tampoco se juzga aquí: eso es una subida rota, y su error es el del framework (FILE_UNREADABLE).
-    /// </summary>
     /// <summary>El tipo base de un MIME declarado (RFC 9110 § 8.3.1): sin parámetros ni espacios y en minúsculas.</summary>
     public static string BaseType(string declaredContentType)
     {
@@ -259,6 +255,10 @@ ${entries.join('\n')}
         return (semicolon < 0 ? declaredContentType : declaredContentType[..semicolon]).Trim().ToLowerInvariant();
     }
 
+    /// <summary>
+    /// ¿El contenido casa con el tipo declarado? true también cuando el tipo no tiene firma conocida. Un contenido vacío
+    /// tampoco se juzga aquí: eso es una subida rota, y su error es el del framework (FILE_UNREADABLE).
+    /// </summary>
     public static bool Matches(ReadOnlySpan<byte> content, string? declaredContentType)
     {
         // Por el tipo BASE: con el tipo crudo, un parámetro («; name=x») haría que no encontrara la firma y aceptara
