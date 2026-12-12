@@ -40,3 +40,18 @@ la revisión y el análisis de huecos de los agentes de contexto limpio y tres p
 ## designGaps
 
 - `pendingRefundReference` (spring, persistence): es G153.
+
+## Control (`card-charges-20261212-0700`)
+
+spring, nest y go 11/11; dotnet 11/11 (el «KO» de su matriz era la línea de la puerta de la huella en singular, que el
+triage leía como la matriz: arreglado). G153 y G154 confirmados en los cuatro: `refundPayment` guarda `refundRequestId`
+y el barrido lo pasa a `consultRefund`; FL-CHG-003 (10.555 → 400) pasa sin que nadie toque el lector ni el mensaje.
+
+- **G155 (keel-dotnet, HECHO).** La prueba emitida del aviso esperaba un 401 en un `GET` a `/webhooks/payments`, y sin
+  seguridad la ruta solo sirve `POST`: 405. El agente lo cambió y lo declaró. Ahora la prueba sigue a `usesHttpSecurity`;
+  variante `payment-checkout-open` en `cs-check --fixtures` (121 variantes, en verde).
+
+Divergencias entre agentes que ningún escenario mide (de la sonda, no del generador): si `refundRequestId` se vacía al
+volver a `captured` (spring y dotnet sí, nest y go no; la prosa dice que se conserva); un `pending` con id de la pasarela
+que esta no encuentra (spring y dotnet `notReceived`, nest y go a la siguiente pasada); y una respuesta de devolución que
+no es ni `refunded` ni `pending`. **Ciclo de card-charges CERRADO.**
