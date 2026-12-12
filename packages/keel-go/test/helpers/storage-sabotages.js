@@ -61,7 +61,8 @@ export const STORAGE_SABOTAGES = [
     replace: '\t\tif len(parts) > 0 {',
     packages: './internal/domain/',
     fails: 'TestBucketPolicy',
-    alsoFails: ['TestMatchesSignatureReconoceCadaTipoDeLaTabla']
+    // Y la de los casos MT-* de G138: MT-3 y MT-5 dependen de la firma.
+    alsoFails: ['TestMatchesSignatureReconoceCadaTipoDeLaTabla', 'TestBucketPolicyComparaPorElTipoBase']
   }
 ];
 
