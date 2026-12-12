@@ -17,6 +17,7 @@ import * as wrapper from './wrapper.js';
 import * as application from './application.js';
 import * as appTests from './app-tests.js';
 import * as tokenContractTest from './token-contract-test.js';
+import * as apiTests from './api-tests.js';
 import * as integrationTests from './integration-tests.js';
 import * as config from './config.js';
 import * as migrations from './migrations.js';
@@ -104,6 +105,7 @@ const GENERATORS = [
   application,
   appTests,
   tokenContractTest,
+  apiTests,
   integrationTests,
   config,
   migrations,

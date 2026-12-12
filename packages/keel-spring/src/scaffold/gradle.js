@@ -2,6 +2,7 @@
 // generado. Dependencias condicionales según las capas declaradas y el stack
 // elegido en el cuestionario (keel-stack.json).
 
+import { usesApiTests } from './api-tests.js';
 import { usesOutboundPolicy } from './outbound-address.js';
 import {
   SPRING_BOOT_VERSION,
@@ -81,6 +82,8 @@ export function generate(model) {
     const protocol = model.security?.protocol;
     if (protocol === 'oidc' || protocol === 'jwt') {
       dependencies.push("implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'");
+      // La credencial de la prueba de la API (ApiTests, G148): jwt() de MockMvc. La versión la gestiona el BOM de Boot.
+      if (usesApiTests(model)) dependencies.push("testImplementation 'org.springframework.security:spring-security-test'");
     }
   }
   if (stack.cache) {
