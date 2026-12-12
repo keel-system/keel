@@ -82,7 +82,7 @@ for (const database of ['postgresql', 'mysql']) {
   test(`${database}: el almacén emite las sentencias de keel-core tal cual`, () => {
     const store = plan('verification-codes', database).files.find((file) => /^internal\/infrastructure\/\w+\/timers\.go$/.test(file.path)).content;
     // `fire` y `age` son del arnés (adelantan y envejecen un temporizador), no del almacén del servidor.
-    const serverStatements = Object.entries(timerStatements(database)).filter(([name]) => name !== 'fire' && name !== 'age');
+    const serverStatements = Object.entries(timerStatements(database)).filter(([name]) => !['fire', 'age', 'tickPending'].includes(name));
     for (const [name, sql] of serverStatements) assert.ok(store.includes(goString(sql)), `${database}: falta la sentencia ${name}`);
   });
 }

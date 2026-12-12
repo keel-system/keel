@@ -79,7 +79,7 @@ for (const database of ['postgresql', 'mysql']) {
     const { files } = await planFixture('verification-codes', { stack: { database } });
     const store = files.find((file) => file.path.endsWith('/Timers/TimerStore.cs')).content;
     // `fire` y `age` son del arnés (adelantan y envejecen un temporizador), no del almacén del servidor.
-    const serverStatements = Object.entries(timerStatements(database)).filter(([name]) => name !== 'fire' && name !== 'age');
+    const serverStatements = Object.entries(timerStatements(database)).filter(([name]) => !['fire', 'age', 'tickPending'].includes(name));
     for (const [name, sql] of serverStatements) assert.ok(store.includes(csString(sql)), `${database}: falta la sentencia ${name}`);
   });
 }

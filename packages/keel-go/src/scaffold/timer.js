@@ -2712,7 +2712,8 @@ func (s *Scenario) AwaitTimerTick(kind string) {
 	s.Helper()
 	deadline := time.Now().Add(60 * time.Second)
 	for {
-		lines := strings.Split(strings.TrimSpace(${tickStatement}), "\\n")
+		output := ${tickStatement}
+		lines := strings.Split(strings.TrimSpace(output), "\\n")
 		if strings.TrimSpace(lines[len(lines)-1]) == "0" {
 			return
 		}
