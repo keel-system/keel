@@ -119,3 +119,13 @@ test('la prueba emitida de la API ejercita, con el diseño de referencia, los ci
   const emitted = files.find((file) => file.path === 'test/api.test.ts').content;
   assert.equal((emitted.match(/^ {2}it\(/gm) ?? []).length, 8); // 7 + la regla de entrada de G149
 });
+
+// G152 (barrido de purchase-orders, 2026-12-12): la nota del listado paginado manda `PagedResponse.of(...)`, así que el
+// handler lo importa como VALOR; solo de tipo, seguir la nota daba TS1361.
+test('el handler de un listado paginado con repositorio importa PagedResponse como valor', () => {
+  const { files } = planFixture('product-catalog');
+  const handler = files.find((file) => /list-products-query-handler\.ts$/.test(file.path));
+  assert.ok(handler, 'no hay handler de listado paginado en la fixture');
+  assert.match(handler.content, /PagedResponse\.of\(/);
+  assert.match(handler.content, /^import \{ PagedResponse \} from /m);
+});

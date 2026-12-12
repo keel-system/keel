@@ -348,7 +348,11 @@ function renderHandler(model, operation) {
     { symbol: 'Handles', from: ANNOTATIONS_TS },
     { symbol: contract.handlerSymbol, from: HANDLERS_TS, type: true },
     { symbol: operation.messageClass, from: messagePath(operation) },
-    ...returnImports(operation, model)
+    // G152 (barrido de purchase-orders, 2026-12-12): la nota manda escribir `PagedResponse.of(...)`, un VALOR; importado solo
+    // como tipo, seguir la nota no compila (TS1361) y el agente quitaba el `type` a mano. La misma condición que la nota.
+    ...returnImports(operation, model).map((entry) =>
+      entry.symbol === 'PagedResponse' && operation.responseDto && repositoryRoots(model).length > 0 ? { ...entry, type: false } : entry
+    )
   ];
 
   const dependencies = [];

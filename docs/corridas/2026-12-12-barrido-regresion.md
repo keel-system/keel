@@ -46,3 +46,10 @@ escribiera los handlers).
 
 4×13/13, sin nada sin declarar ni laterales. G150: el primer `validate-infra.sh` pasa a la primera en las cuatro. G149: los
 casos de patrón y de longitud máxima pasan en las cuatro pruebas emitidas, que ningún agente tocó. Sin G nuevos.
+
+## Tercera parte: purchase-orders (`20261212-0125`) y mailer-guard-mongo (`20261212-0127`)
+
+4×11/11 y 4×15/15, sin nada sin declarar. G148 pasa en Mongo (9/9, el mongod embebido precargado) y G149 en las cuatro
+(patrón y longitud; las cotas de purchase-orders son decimales, fuera a propósito). **G152 (keel-nest)**: el import de
+`PagedResponse` era solo de tipo y la nota manda `PagedResponse.of(...)`; el agente quitó el `type` sin declararlo. El
+designGap de go en mailer-guard-mongo es falso (FL-TPL-010 dice `INVALID_STATE_TRANSITION`).
