@@ -20,6 +20,7 @@
 // Los sandboxes nacen de la plantilla `full` de su tamaño (cloud-runs.js template build --tech full [--size large]); sin
 // ella, instalan la toolchain al crearse. Un LOTE es una carpeta (<dir>/<AAAAMMDD-HHMM>/) con nets-batch.json y, por
 // red, <slug>/net.log, net.exit, resources.log y setup.log.
+import { embeddedMongoArchive, ensureEmbeddedMongoArchive } from './lib/embedded-mongo.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,11 @@ import {
 import { catalog, selectNets, netSlug, sizeFor, EXCLUDED } from './lib/net-catalog.js';
 
 const RUNNER = 'run-net.sh';
+// Las redes que arrancan el perfil `test` de keel-spring con un diseño documental: el mongod embebido de flapdoodle
+// no se puede descargar en el sandbox (el proxy corta fastdl.mongodb.org), así que se sube como en las corridas
+// (lib/embedded-mongo.js). Sin él, el contexto no arranca y la red sale roja sin decir nada del servidor (G148).
+export const EMBEDDED_MONGO_NETS = [/^keel-spring:api-check\b/];
+export const needsEmbeddedMongoNet = (id) => EMBEDDED_MONGO_NETS.some((pattern) => pattern.test(id));
 const BATCH_FILE = 'nets-batch.json';
 // Cada caché de verdes, con el paquete cuyas redes la escriben: solo una red de ese paquete la devuelve al almacén. Las
 // demás la traen sin tocar, y con la de un lote anterior pisaban lo que acababa de guardar otro (medido el 2026-12-08).
@@ -191,6 +197,7 @@ async function launchNet(batchDir, batch, slug, options) {
     await createSandbox(entry.sandbox, { size: sizeOf(entry.size), ttl: batch.ttl, onTimeout: 'delete', template: entry.template });
     const uploads = [['keel-system.tgz', 'keel-system.tgz'], [RUNNER, RUNNER]];
     if (batch.greenCaches) uploads.push(['green-caches.tgz', 'green-caches.tgz']);
+    if (batch.embeddedMongo && needsEmbeddedMongoNet(entry.id)) uploads.push(['embedmongo-archive.tgz', 'embedmongo-archive.tgz'], ['embedmongo.path', 'embedmongo.path']);
     if (!entry.template) uploads.push([PROVISION_SCRIPT, PROVISION_SCRIPT]);
     await uploadFiles(entry.sandbox, batchDir, uploads);
     if (!entry.template) {
@@ -225,7 +232,17 @@ async function run(options) {
   const greenCaches = packGreenCaches(greenCacheStore(batchesDir), path.join(batchDir, 'green-caches.tgz'));
   console.log(`árbol: ${tree.files.length} archivos sobre ${tree.commit}${tree.dirty ? ' con cambios sin commitear' : ''}`);
 
+  let embeddedMongo = false;
+  if (nets.some((entry) => needsEmbeddedMongoNet(entry.id))) {
+    const archive = embeddedMongoArchive();
+    fs.copyFileSync(await ensureEmbeddedMongoArchive(archive), path.join(batchDir, 'embedmongo-archive.tgz'));
+    fs.writeFileSync(path.join(batchDir, 'embedmongo.path'), `${archive.relativePath}\n`);
+    embeddedMongo = true;
+    console.log('mongod embebido de flapdoodle precargado para las redes que lo piden');
+  }
+
   const batch = {
+    embeddedMongo,
     commit: tree.commit,
     commitFull: git(['rev-parse', 'HEAD']),
     dirty: tree.dirty,

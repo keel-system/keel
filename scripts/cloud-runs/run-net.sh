@@ -30,6 +30,14 @@ npm ci --no-audit --no-fund --prefer-offline >/dev/null
 # node_modules.
 if [ -f "$WORKSPACE/green-caches.tgz" ]; then tar -xzf "$WORKSPACE/green-caches.tgz"; fi
 
+# El mongod embebido del perfil `test` de keel-spring documental (nets.js, EMBEDDED_MONGO_NETS): el proxy del sandbox
+# corta fastdl.mongodb.org, así que se sube y aquí se deja donde flapdoodle lo busca (lib/embedded-mongo.js).
+if [ -f "$WORKSPACE/embedmongo-archive.tgz" ] && [ -f "$WORKSPACE/embedmongo.path" ]; then
+  target="$HOME/.embedmongo/$(cat "$WORKSPACE/embedmongo.path")"
+  mkdir -p "$(dirname "$target")"
+  cp "$WORKSPACE/embedmongo-archive.tgz" "$target"
+fi
+
 # El Docker de la microVM: los scripts de check lo eligen con esta variable. El archivo que carga CADA bash (BASH_ENV)
 # la exportaba a secas y pisaba la de quien lanza el bash (el stub de kcadm de la prueba de init-keycloak.sh): en las
 # plantillas ya guardadas se reescribe como default.

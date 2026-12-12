@@ -61,7 +61,11 @@ function failedCases(projectDir) {
   const failed = [];
   for (const name of fs.readdirSync(dir).filter((file) => file.endsWith('.xml'))) {
     const xml = fs.readFileSync(path.join(dir, name), 'utf8');
-    for (const match of xml.matchAll(/<testcase name="([^"]+)"[^>]*>\s*<failure message="([^"]*)"/g)) failed.push({ test: match[1], message: match[2].slice(0, 400) });
+    for (const match of xml.matchAll(/<testcase name="([^"]+)"[^>]*>\s*<failure message="([^"]*)"[^>]*>([\s\S]*?)<\/failure>/g)) {
+      // Con el contexto caído, el mensaje es el mismo en todos los casos: lo que dice algo es la ÚLTIMA causa.
+      const causes = [...match[3].matchAll(/Caused by: ([^\n]+)/g)].map((cause) => cause[1]);
+      failed.push({ test: match[1], message: (causes.at(-1) ?? match[2]).replaceAll('&quot;', '"').slice(0, 400) });
+    }
   }
   return failed;
 }

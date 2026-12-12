@@ -341,3 +341,13 @@ test('triage: los minutos son de reloj, de agent.start a agent.end', async () =>
   assert.equal(wallMinutes('2026-12-11T01:16:57Z', null), null, 'sin fin, la suma de los result');
   assert.equal(wallMinutes('basura', '2026-12-11T01:20:44Z'), null);
 });
+
+// G148: las redes que arrancan el perfil test documental de keel-spring llevan el mongod embebido (el proxy lo corta).
+test('api-check de keel-spring sube el mongod embebido y run-net.sh lo deja donde flapdoodle lo busca', async () => {
+  const { needsEmbeddedMongoNet } = await import('../nets.js');
+  assert.equal(needsEmbeddedMongoNet('keel-spring:api-check'), true);
+  assert.equal(needsEmbeddedMongoNet('keel-spring:api-check --sabotage=not-found'), true);
+  assert.equal(needsEmbeddedMongoNet('keel-spring:test'), false);
+  const runner = fs.readFileSync(new URL('../run-net.sh', import.meta.url), 'utf8');
+  assert.match(runner, /\$HOME\/\.embedmongo\/\$\(cat "\$WORKSPACE\/embedmongo\.path"\)/);
+});
