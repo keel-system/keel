@@ -41,3 +41,8 @@ escribiera los handlers).
 - El 404 de `CASE_NOT_FOUND` repite el id en `message` en tres generadores y en go es fijo; los dos cumplen el escenario.
 - En nest, dos corridas usaron `jsonExact()` esperando números (su documentación dice que devuelve texto); el árbitro lo
   atribuyó a las pruebas, con razón.
+
+## Control de case-files (`case-files-20261212-0106`)
+
+4×13/13, sin nada sin declarar ni laterales. G150: el primer `validate-infra.sh` pasa a la primera en las cuatro. G149: los
+casos de patrón y de longitud máxima pasan en las cuatro pruebas emitidas, que ningún agente tocó. Sin G nuevos.
