@@ -60,5 +60,7 @@ profile-directory 4×37, title-search 4×16, job-dispatch-cycles 4×12 (con y si
 4×23, stock-reservation-events 4×14 y version-contention 4×16: todas con la matriz en OK y sin nada sin declarar. Los
 clasificadores no encontraron rodeos ligados al motor ni al broker; el de job-dispatch-cycles destapó **G156**
 (`awaitTimerTick`, hecho). Cuatro sandboxes cayeron en `setup-failed` por el límite de sandboxes y se relanzaron.
-version-contention terminó con salida 1 en las cuatro corridas (matriz en OK): pendiente de clasificar; puede ser el
-límite de uso de la suscripción.
+version-contention terminó con salida 1 en las cuatro: el último turno del orquestador (el informe) chocó con el límite
+de uso; la matriz (16/16) y la puerta de la huella ya se habían ejecutado. Clasificada: 31 TODO legítimos y nada más;
+los cuatro listeners usan el redespacho de build (G136) y las cuatro suites de contención, `contendVersion`. Sin G nuevos.
+**El barrido rotado queda cerrado sin regresiones.**
