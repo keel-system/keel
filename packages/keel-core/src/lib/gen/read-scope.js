@@ -343,7 +343,9 @@ function childReadScopeNote(read, { scope, call, child, exempt }) {
       : `responde el mismo 404 que si no existiera${read.notFound ? ` (${read.notFound})` : ''}, para no revelar que existe`;
   return (
     `Lectura acotada (${read.block}.reads) de una hija: ${read.root} no es raíz, así que ningún adaptador la filtra. ` +
-    `Carga ${child.root} con ${call} y toma de ella la ${read.root} pedida; sin ella, su 404. Si ${child.admits} da falso ` +
+    `Carga ${child.root} con ${call} y toma de ella la ${read.root} pedida; sin ella, su 404. Si el mensaje trae también ` +
+    `el id de ${child.root} (la ruta lo lleva), la ${read.root} tiene que ser de ESA: si la cargada es otra, el mismo 404 ` +
+    `(G157). Si ${child.admits} da falso ` +
     `con su ${read.field} (${readScopeText(read)}${exempt.length ? `; ${scope} ya deja pasar ${exempt.join(', ')}` : ''}), ` +
     `${miss}. Es una sola fila: compararla aquí no desvía ningún total.`
   );

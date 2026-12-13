@@ -73,3 +73,13 @@ ninguno escribe SQL propio sobre `keel_timer` (las dos coincidencias de dotnet s
 cerrado.** El designGap de spring es de la SONDA, no del generador: FL-JOB-001 paso 3 da por hecho que el GET sigue en
 `queued`, y el cron de cada minuto puede tomarlo entretanto (falso rojo posible, nunca visto). Se deja anotado; corregirlo
 recarea el flujo.
+
+## Sonda nueva calendar-bookings (`calendar-bookings-20261213-1817`)
+
+Recortada de room-bookings (7 operaciones, 11 escenarios) para medir con agente cuatro arreglos que solo había medido el
+compilador. 4×11/11 (spring postgresql, nest mysql, dotnet postgresql, go mysql), sin nada sin declarar ni laterales. Los
+cuatro se USAN: el desenlace sellado de la llamada degradada (G50/G56, el 404 de `appliedOn` ya llega como aplicado), la
+guarda de la clave en el borde del lote (G52/G57), el disparo manual por HTTP que adelanta el tick (G53) y el `readScope`
+de la hija (G55). **G157**: la nota de G55 no decía que, con el id del padre en la ruta, la hija tiene que ser de él; los
+cuatro lo cubrieron por su cuenta (tres cargando por `roomId`, go comprobando la sala). Apunte sin G: el barrido de nest
+captura cualquier error, no solo el choque de escritura, y lo registra.
