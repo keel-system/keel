@@ -64,3 +64,12 @@ version-contention terminó con salida 1 en las cuatro: el último turno del orq
 de uso; la matriz (16/16) y la puerta de la huella ya se habían ejecutado. Clasificada: 31 TODO legítimos y nada más;
 los cuatro listeners usan el redespacho de build (G136) y las cuatro suites de contención, `contendVersion`. Sin G nuevos.
 **El barrido rotado queda cerrado sin regresiones.**
+
+## Control de G156 (`job-dispatch-cycles-20261213-1757`, stacks rotados)
+
+4×12/12, sin nada sin declarar. Los cuatro agentes esperan el disparo con `awaitTimerTick` del arnés (spring
+`JobInFlightNotRescuedFlowIT`, nest `job-rescue-fresh.test.ts`, dotnet `JobNoStealFlow.cs`, go `job_rescue_test.go`) y
+ninguno escribe SQL propio sobre `keel_timer` (las dos coincidencias de dotnet son pruebas unitarias de build). **G156
+cerrado.** El designGap de spring es de la SONDA, no del generador: FL-JOB-001 paso 3 da por hecho que el GET sigue en
+`queued`, y el cron de cada minuto puede tomarlo entretanto (falso rojo posible, nunca visto). Se deja anotado; corregirlo
+recarea el flujo.
