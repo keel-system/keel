@@ -46,7 +46,7 @@ test('la nota de una hija: carga la raíz, pregunta al scope y responde el readM
   assert.match(note, /de una hija: VerificationCode no es raíz, así que ningún adaptador la filtra\. Carga Inbox con inboxes\.findByVerificationCodeId\(id\)/);
   assert.match(note, /Si q\.scope\.admits\(…\) da falso con su issuedTo .*responde NOT_CODE_HOLDER \(403\)/);
   // G157 (sonda calendar-bookings, 2026-12-13): con el id del padre en la ruta, la hija tiene que ser de ese padre.
-  assert.match(note, /el id de Inbox (la ruta lo lleva), la VerificationCode tiene que ser de ESA: si la cargada es otra, el mismo 404/);
+  assert.match(note, /el id de Inbox \(la ruta lo lleva\), la VerificationCode tiene que ser de ESA: si la cargada es otra, el mismo 404/);
   assert.doesNotMatch(note, /loadScoped/);
   assert.match(readScopeNote(read, { scope: 'q.scope', call: 'x.loadScoped(id, q.scope)' }), /Carga con loadScoped/);
 });
