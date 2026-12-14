@@ -164,3 +164,7 @@ documental de `ageDeletion` (`ageDeletionScript`) traía su propio `print((funct
 arnés lo volvía a envolver: en spring, SyntaxError de mongosh (FL-CRD-007, -B y -C caían en la siembra); en los otros tres,
 la última línea no era la cuenta. Su red (MONGO-12 de `mongo-check`) lo ejecutaba en crudo y no por el envoltorio del arnés.
 Arreglado sin envolver, y MONGO-12 lo pasa ahora por `printed`.
+
+## Control de G163 (`profile-directory-mongo-20261214-0039`)
+
+4×37/37, sin nada sin declarar ni laterales; nadie toca el arnés (la huella baja de 8 a 6-7 reescritos). **Ciclo cerrado.**
