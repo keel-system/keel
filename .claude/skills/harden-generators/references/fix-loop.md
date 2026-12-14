@@ -1,6 +1,6 @@
 # Arreglar un hueco del generador (uno por vez, secuencial desde main)
 
-1. **Dónde va.** La tabla «Dónde se añade cada cosa» de `CLAUDE.md` nombra los archivos y la regla de `.claude/rules/` que lleva el razonamiento. Lo que decide QUÉ se genera es neutral (`packages/keel-core/src/lib/gen/`); cada generador solo pone su lenguaje. Si el hueco está en los cuatro, el arreglo empieza en keel-core.
+1. **Dónde va.** La tabla «Dónde se añade cada cosa» de `CLAUDE.md` (con la receta entera de cada fila larga en el ancla de `docs/donde-se-anade/` que enlaza) nombra los archivos y la regla de `.claude/rules/` que lleva el razonamiento. Lo que decide QUÉ se genera es neutral (`packages/keel-core/src/lib/gen/`); cada generador solo pone su lenguaje. Si el hueco está en los cuatro, el arreglo empieza en keel-core.
 2. **Un sujeto que lo reproduzca.** Si ninguna fixture ni sujeto tiene la forma, un `*-designs.js` en `keel-core/test/helpers/` registrado en `subjects.js`: entra solo en la red de compilación de los cuatro.
 3. **El arreglo y su prueba** en cada generador, con paridad contra los otros (los `*-parity.test.js`).
 4. **El sabotaje.** Rompe lo emitido conservando la forma y tiene que caer en EXACTAMENTE sus casos (`--sabotage=<id>` de la red que lo mide). Sin sabotaje medido, el arreglo no está hecho.

@@ -246,7 +246,7 @@ una expresión de colección como rama de un `?:`: se emite `new Type[] { … }`
 
 `npm run cs-check --workspace packages/keel-dotnet` (SDK 10, red y podman/docker, minutos) es la red que juzga lo emitido:
 genera, restaura, compila sin warnings, prueba, comprueba licencias, genera el baseline con `dotnet ef` y ARRANCA el
-proyecto. Las redes en vivo por mecanismo están en `CLAUDE.md` § Comandos.
+proyecto. Las redes en vivo por mecanismo están en `docs/donde-se-anade/redes.md`.
 
 - Un comentario XML con dos guiones seguidos hace que MSBuild descarte el `.props` entero **sin decir nada** (lo caza
   `test/scaffold.test.js`).

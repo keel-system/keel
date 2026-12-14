@@ -74,7 +74,7 @@ Un agente `corrida-classifier` por corrida (contexto limpio, solo lectura), con 
 
 Por cada G, en este orden: [references/fix-loop.md](references/fix-loop.md). En resumen:
 
-- El arreglo va donde dice la tabla «Dónde se añade cada cosa» de `CLAUDE.md`: lo neutral en `keel-core/src/lib/gen/`, y los cuatro generadores lo leen.
+- El arreglo va donde dice la tabla «Dónde se añade cada cosa» de `CLAUDE.md` (y la receta entera de la fila, en el ancla de `docs/donde-se-anade/` que enlaza): lo neutral en `keel-core/src/lib/gen/`, y los cuatro generadores lo leen.
 - Cada arreglo se falsa: un sabotaje que conserva la forma y cae en EXACTAMENTE sus casos.
 - Se verifica en la nube, en paralelo:
 
