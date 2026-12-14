@@ -168,3 +168,17 @@ Arreglado sin envolver, y MONGO-12 lo pasa ahora por `printed`.
 ## Control de G163 (`profile-directory-mongo-20261214-0039`)
 
 4×37/37, sin nada sin declarar ni laterales; nadie toca el arnés (la huella baja de 8 a 6-7 reescritos). **Ciclo cerrado.**
+
+## Gemelas documentales stock-reservation-mongo y card-charges-mongo (`-20261214-0048`, `-0050`)
+
+stock-reservation-mongo: 4×23/23 (con rabbitmq, kafka y snssqs), y los cuatro agentes declararon lo mismo: **G164 (neutral, el
+arnés de los cuatro)**, el resto de la familia de G163: `ageDeadlineScript` eran dos sentencias con `;` (inválido dentro del
+envoltorio de `mongoEval`) y `expireIdempotencyKeyScript` traía su propio print. Arreglado como una expresión sin envolver,
+con una red nueva sin Mongo (`mongo-eval-scripts.test.js`: cada script del arnés, envuelto como `mongoEval` y parseado como
+JavaScript) y MONGO-14 en `mongo-check`. El reclamo de reconciliación, la guarda, el outbox documental y los adaptadores de
+broker se usan sin rodeos.
+
+card-charges-mongo: 4×11/11 (Stripe y MercadoPago sobre MongoDB). El design-gap de go («un token rechazado en Authorize
+sube como 500») es una lectura equivocada del agente: el diseño dice que un rechazo es un cobro failed con su motivo, y el
+adaptador de build ya lo devuelve así en los cuatro. Lo provocó el comentario del puerto, que solo nombraba el error de
+indisponible: ahora lo dice en los cuatro (`AUTHORIZE_REJECTION_NOTE`). Sin G.
