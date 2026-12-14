@@ -225,3 +225,8 @@ alcance por recurso sin clientes exentos, `caller_scope.go` nombraba `Principal.
 traducir; el agente paró con razón (los dos archivos son de build). Arreglado, con el sujeto `asset-vault-cognito-no-exempt`
 en `go-check --token`. Pendiente sin G: la validación en vivo de Cognito de un agente dejó sin medir `scope`, `aud` y
 `client_credentials` (ninguna sonda los ejerce con Cognito).
+
+## Control de G167 (`case-files-20261214-0350`, solo keel-go con Cognito)
+
+13/13, sin nada sin declarar ni laterales: compila y el alcance por recurso con el claim `offices` del emulador funciona.
+**Ciclo cerrado.**
