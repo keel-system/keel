@@ -26,6 +26,7 @@ import {
   collectionBatchSize,
   columnsFor,
   collectionIndexesOf,
+  collectionIndexWithOwner,
   foreignKeyIndexName,
   foreignKeyIndexColumns as neutralForeignKeyIndexColumns,
   tableOf
@@ -286,14 +287,15 @@ function renderJpaEntity(model, entity) {
       ];
       // El índice que el diseño declara sobre esta lista. La columna del ELEMENTO va
       // primero: el filtro es una igualdad sobre el valor («¿a esta dirección le llegó
-      // algo?»), y la FK detrás para que el salto a la raíz no vuelva a la tabla.
+      // algo?»), y la FK detrás para que el salto a la raíz no vuelva a la tabla. El ÚNICO
+      // va sin ella: es único en toda la tabla (collectionIndexWithOwner, G159).
       const collectionIndexes = collectionIndexesOf(entity, members).byMember.get(member.name) ?? [];
       imports.add('jakarta.persistence.Index');
       const rendered = collectionIndexes.map((index) => {
         const unique = index.unique ? ', unique = true' : '';
         return (
           `@Index(name = "${indexName(entity, index)}", ` +
-          `columnList = "${quoteIdentifier(snakeCase(member.name))}, ${quoteIdentifier(joinColumn)}"${unique})`
+          `columnList = "${quoteIdentifier(snakeCase(member.name))}${collectionIndexWithOwner(index) ? `, ${quoteIdentifier(joinColumn)}` : ''}"${unique})`
         );
       });
       // Y el de la FK a la raíz, SIEMPRE: cargar la lista de una raíz es un WHERE sobre esta

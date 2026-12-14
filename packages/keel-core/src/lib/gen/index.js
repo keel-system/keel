@@ -192,6 +192,7 @@ export {
   uniqueConstraints,
   columnsFor,
   collectionIndexesOf,
+  collectionIndexWithOwner,
   foreignKeyIndexColumns,
   sqlLiteral,
   discriminatorColumn,

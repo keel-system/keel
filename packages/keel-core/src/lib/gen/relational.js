@@ -580,6 +580,16 @@ export function collectionIndexesOf(entity, members) {
 }
 
 /**
+ * ¿Lleva el índice de una lista la FK a la raíz detrás del valor? Solo el que NO es único: ahí la FK ahorra volver a la
+ * tabla al saltar a la raíz. El único va sobre el valor SOLO, porque «único» es en toda la tabla y no dentro de la lista
+ * de cada raíz: con la FK detrás, dos aplicaciones podían compartir un client_id y el finder `Containing` dejaba de
+ * resolver a una sola (G159, sonda template-markers, 2026-12-13; los cuatro generadores lo emitían así).
+ */
+export function collectionIndexWithOwner(index) {
+  return !index.unique;
+}
+
+/**
  * Las columnas FK de la tabla de esta entidad que necesitan un índice propio. PostgreSQL, SQL
  * Server y Oracle NO indexan una FK por su cuenta: sin él, cargar las hijas de una página y borrar
  * el padre recorren la tabla hija entera, y ningún escenario lo ve.

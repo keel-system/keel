@@ -31,6 +31,7 @@ import {
   foreignKeyIndexColumns,
   columnsFor,
   collectionIndexesOf,
+  collectionIndexWithOwner,
   elementTable,
   joinColumnOf,
   parentColumnOf,
@@ -463,7 +464,9 @@ function renderElement(model, entity, member, usings) {
   // cargar la lista de una raíz es un WHERE sobre esa columna.
   const { byMember } = collectionIndexesOf(entity, persistedMembers(model, entity));
   for (const index of byMember.get(member.name) ?? []) {
-    config.push(`        row.HasIndex(r => new { r.Value, r.OwnerId }, ${csString(indexName(entity, index))})${index.unique ? '.IsUnique()' : ''}.HasDatabaseName(${csString(indexName(entity, index))});`);
+    // El ÚNICO va sobre el valor solo: es único en toda la tabla (collectionIndexWithOwner, G159).
+    const columns = collectionIndexWithOwner(index) ? 'new { r.Value, r.OwnerId }' : 'r.Value';
+    config.push(`        row.HasIndex(r => ${columns}, ${csString(indexName(entity, index))})${index.unique ? '.IsUnique()' : ''}.HasDatabaseName(${csString(indexName(entity, index))});`);
   }
   config.push(`        row.HasIndex(r => r.OwnerId, ${csString(table.foreignKeyIndex)}).HasDatabaseName(${csString(table.foreignKeyIndex)});`);
   const text = `${xmlDoc(`Un elemento de ${entity.name}.${member.name}, en su posición.`)}public sealed class ${className} : IElementRow

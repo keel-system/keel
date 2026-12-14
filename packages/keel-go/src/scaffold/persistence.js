@@ -29,6 +29,7 @@ import {
   LOCK_VERSION,
   backReferenceTo,
   collectionIndexesOf,
+  collectionIndexWithOwner,
   columnsFor,
   crossAggregateForeignKeys,
   elementTable,
@@ -460,7 +461,9 @@ function elementTableSpec(model, entity, member, foreignKeys, indexes) {
   // cargar la lista de una raíz es un WHERE sobre esa columna.
   const { byMember } = collectionIndexesOf(entity, persistedMembers(model, entity));
   for (const index of byMember.get(member.name) ?? []) {
-    indexes.push({ name: indexName(entity, index), table: table.table, columns: [table.valueColumn, table.joinColumn], unique: Boolean(index.unique) });
+    // El ÚNICO va sobre el valor solo: es único en toda la tabla (collectionIndexWithOwner, G159).
+    const columns = collectionIndexWithOwner(index) ? [table.valueColumn, table.joinColumn] : [table.valueColumn];
+    indexes.push({ name: indexName(entity, index), table: table.table, columns, unique: Boolean(index.unique) });
   }
   indexes.push({ name: table.foreignKeyIndex, table: table.table, columns: [table.joinColumn], unique: false });
   return {

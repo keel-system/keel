@@ -30,6 +30,7 @@ import {
   foreignKeyIndexColumns,
   columnsFor,
   collectionIndexesOf,
+  collectionIndexWithOwner,
   elementTable,
   joinColumnOf,
   parentColumnOf,
@@ -622,7 +623,9 @@ function renderElement(model, entity, member, engine, imports, transformers, typ
   const decorators = [`@Entity({ name: ${tsString(table.table)} })`];
   const { byMember } = collectionIndexesOf(entity, persistedMembers(model, entity));
   for (const index of byMember.get(member.name) ?? []) {
-    decorators.push(`@Index(${tsString(indexName(entity, index))}, ['value', 'ownerId']${index.unique ? ', { unique: true }' : ''})`);
+    // El ÚNICO va sobre el valor solo: es único en toda la tabla (collectionIndexWithOwner, G159).
+    const columns = collectionIndexWithOwner(index) ? "['value', 'ownerId']" : "['value']";
+    decorators.push(`@Index(${tsString(indexName(entity, index))}, ${columns}${index.unique ? ', { unique: true }' : ''})`);
   }
   decorators.push(`@Index(${tsString(table.foreignKeyIndex)}, ['ownerId'])`);
   return {
