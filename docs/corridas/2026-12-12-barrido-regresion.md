@@ -199,3 +199,8 @@ file-vault-mongo: 4×13/13, con dos huecos del generador:
 - **G166 (neutral, el arnés de los cuatro)**, que el audit no veía (los reescritos eran pruebas nuevas): `setField` solo
   existía en relacional y los agentes de pruebas mandan usarlo; los cuatro escribieron a mano un `updateOne` adivinando la
   colección (nest recorría todas). Rama documental en los cuatro, con MONGO-15 en `mongo-check`.
+
+## Control de G165 y G166 (`file-vault-mongo-20261214-0256`)
+
+4×13/13, sin nada sin declarar ni laterales. G165: nadie toca el adaptador de nest (sale en verde sin reformar). G166: los
+cuatro escenarios de caché usan `setField` del arnés y ningún agente escribe un `updateOne` a mano. **Ciclo cerrado.**
