@@ -414,6 +414,18 @@ export const CS_VARIANTS = [
     }
   },
   {
+    // G169 (card-charges rotada, 2026-12-14): MercadoPago con la devolución TOTAL (sin `refund.amount`). Las pruebas emitidas
+    // de la respuesta de una devolución llamaban a Refund con importe y moneda, la firma de la parcial, y no compilaban.
+    name: 'payment-checkout-mp-total',
+    from: 'payment-checkout',
+    paymentGateway: 'mercadopago',
+    mutate: (manifest, layers, name) => {
+      manifest.service.name = name;
+      delete layers.payments.refund.amount;
+      layers.payments.capabilities = layers.payments.capabilities.filter((capability) => capability !== 'partial-refund');
+    }
+  },
+  {
     // G155 (control de card-charges, 2026-12-12): pagos SIN seguridad. La prueba emitida del aviso esperaba un 401 en un
     // GET, y sin seguridad un camino que solo sirve POST responde 405.
     name: 'payment-checkout-open',

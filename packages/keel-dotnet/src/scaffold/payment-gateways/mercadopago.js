@@ -451,7 +451,7 @@ function trackedRefund(p, amountParam, ct) {
 
 // RF-5 a RF-9 (corrida payment-spring) como pruebas emitidas, contra el adaptador y la pasarela falsa: la devolución en
 // vuelo por diferencia, y la respuesta síncrona que cuenta solo la devolución nueva. Importes de keel-core en unidades menores.
-function refundCasesCs(order, raw, S) {
+function refundCasesCs(order, raw, S, p) {
   const major = (minor) => (minor / 100).toFixed(2);
   const status = (expected) => (expected.status === 'REFUNDED' ? 'Refunded' : expected.status === 'PENDING' ? 'Pending' : 'Captured');
   const withRefunds = (refunds) => order('ORDR', S.CAPTURED, 'ch-r', { transactions: { payments: [{ id: 'PAYORDR' }], refunds: refunds.map((r, i) => ({ id: r.id ?? `REF-${i}`, status: r.status, amount: major(r.amount) })) } });
@@ -465,7 +465,9 @@ function refundCasesCs(order, raw, S) {
         var outcome = await Gateway(fake).RefundStatus("ch-r", ${csString(c.refundReference)}, "ORDR", ${major(c.alreadyRefunded)}m, Token);
         Assert.Equal(GatewayStatus.${status(c.expected)}, outcome.Status);${amountLine(c.expected)}
     }`);
-  const responses = REFUND_RESPONSE_CASES.filter((c) => c.gateway === 'mercadopago').map((c) => `    // ${c.id}: ${c.what}.
+  // G169 (card-charges rotada, 2026-12-14): las respuestas de una devolución PARCIAL llaman a Refund con importe y moneda;
+  // con una devolución total la firma no los lleva y la prueba no compilaba. Solo con `refund.amount`.
+  const responses = (p.refund?.amount ? REFUND_RESPONSE_CASES : []).filter((c) => c.gateway === 'mercadopago').map((c) => `    // ${c.id}: ${c.what}.
     [Fact]
     public async Task ${c.id.replace('-', '')}_RespuestaDeLaDevolucion()
     {
@@ -641,7 +643,7 @@ ${declineRows.join('\n')}
         Assert.Equal(GatewayStatus.NotFound, (await Gateway(FakeGateway.Json(HttpStatusCode.OK, """{"data":[]}""")).Status("ch-4", null, Token)).Status);
     }
 
-${tracksRefundInFlight(p) ? refundCasesCs(order, raw, S) : `    [Fact]
+${tracksRefundInFlight(p) ? refundCasesCs(order, raw, S, p) : `    [Fact]
     public async Task UnaOrderDevueltaSumaSusDevoluciones()
     {
         var fake = FakeGateway.Json(HttpStatusCode.OK, ${raw(order('ORDR', S.REFUNDED, 'ch-r', { transactions: { refunds: [{ amount: '2.50' }, { amount: '2.50' }] } }))});
