@@ -238,3 +238,11 @@ cuatro)**: con Cognito el `client_id` de un cliente máquina lo genera el provee
 llevarlo; el arnés no lo exponía (spring lo tenía privado y dos agentes lo hicieron protected; dotnet lo añadió; nest y go lo
 rodearon y lo dieron como design-gap, cinco design-gaps en total que dicen lo mismo). `clientId`/`ClientId`/`s.ClientID`
 público en los cuatro y la línea en los agentes de pruebas.
+
+## Control de G168 (`template-markers-20261214-0617`/`-0635`, `mailer-guard-mongo-20261214-0618`/`-0636`)
+
+Las ocho corridas con Cognito en verde (dos tandas: seis cayeron en setup-failed por el límite de sandboxes y se
+relanzaron), sin generator-gaps: los agentes siembran los `credentialKeys` con `clientId`/`ClientId`/`s.ClientID` del arnés.
+**Ciclo cerrado.** Dos design-gaps de la sonda: FL-VAR-002 sin `totalElements` (ya visto) y una referencia colgante en el
+envío sin petición que la alcance (nest). Y uno que era del generador: el `openapi.yaml` derivado declaraba no anulable un
+opcional del cuerpo JSON que el servidor acepta a `null`; ahora admite null (salvo lista y `patchNotNull`).
