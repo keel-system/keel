@@ -316,10 +316,34 @@ export function partialDocumentIndexSpecs(model) {
 }
 
 /**
- * Los avisos de una entidad interna que declara clave natural o índices: no tiene colección propia,
+ * Los índices NO únicos de una hija anidada, sobre la colección de su raíz (G160, sonda calendar-bookings-mongo,
+ * 2026-12-13): un índice multiclave sobre la ruta del array (`bookings.calendar_sync`) es lo mismo que el diseño
+ * escribiría en la raíz con un dot-path, y lo que necesita una consulta que cruza raíces (el barrido de las reservas
+ * desactualizadas). Ningún generador los creaba y el agente de keel-spring los añadió a mano. El único y el
+ * condicionado no: un multiclave único lo es entre documentos, no dentro de cada uno (`nestedIndexWarnings`).
+ */
+export function nestedIndexSpecs(model, root, warnings) {
+  const specs = [];
+  for (const child of model.entities ?? []) {
+    if (!child.persisted || child.isAggregateRoot || child.rootEntity !== root.name) continue;
+    for (const index of child.indexes ?? []) {
+      if (index.unique || index.when) continue;
+      const paths = index.fields.map((field) => documentPathOf(model, root, child, field));
+      if (paths.some((path) => !path)) {
+        warnings?.push(`persistence.entities.${child.name}: un campo del índice [${index.fields.join(', ')}] no está en el documento de ${root.name}; no se crea.`);
+        continue;
+      }
+      specs.push({ name: indexName(child, index), unique: false, paths, partialFilter: null, source: 'nested' });
+    }
+  }
+  return specs;
+}
+
+/**
+ * Los avisos de una entidad interna que declara clave natural o índices ÚNICOS: no tiene colección propia,
  * así que un índice sobre `sections.code` existiría pero sería único para TODA la colección, no
  * dentro de cada documento —que es lo que el diseño quiere decir—. No se crea, y se dice dónde
- * queda la garantía.
+ * queda la garantía. Los no únicos sí se crean, sobre la ruta del array (`nestedIndexSpecs`).
  */
 export function nestedIndexWarnings(model) {
   const warnings = [];
@@ -327,7 +351,7 @@ export function nestedIndexWarnings(model) {
     if (!entity.persisted || entity.isAggregateRoot) continue;
     const declares = [];
     if (entity.naturalKey?.length > 0) declares.push('naturalKey');
-    if (entity.indexes?.length > 0) declares.push('indexes');
+    if ((entity.indexes ?? []).some((index) => index.unique || index.when)) declares.push('índices únicos');
     if (declares.length === 0) continue;
     warnings.push(
       `persistence.entities.${entity.name}: declara ${declares.join(' y ')}, pero en el modelo documental ${entity.name} va anidada dentro del documento de ${entity.rootEntity} y no tiene colección propia. No se crea índice: la unicidad dentro del agregado es un invariante que hace cumplir la raíz (domain.invariants), no la base de datos.`
@@ -379,9 +403,33 @@ export function documentIndexes(model, warnings = model.warnings) {
   return [
     ...(model.entities ?? [])
       .filter((e) => e.persisted && e.isAggregateRoot)
-      .map((entity) => ({ entity: entity.name, collection: entity.collectionName, specs: documentIndexSpecs(model, entity, warnings) })),
+      .map((entity) => ({
+        entity: entity.name,
+        collection: entity.collectionName,
+        specs: [...documentIndexSpecs(model, entity, warnings), ...nestedIndexSpecs(model, entity, warnings)]
+      })),
     ...storeDocumentIndexes(model)
   ].filter((entry) => entry.specs.length > 0);
+}
+
+export function documentPathOf(model, root, child, memberName) {
+  const walk = (entity, prefix, visited) => {
+    for (const entry of documentShape(model, entity)) {
+      const target = entry.element?.entity ?? entry.entity;
+      if (!target || visited.has(target)) continue;
+      const next = model.entities.find((candidate) => candidate.name === target);
+      if (!next) continue;
+      const path = [...prefix, entry.name];
+      if (next === child) {
+        const own = documentShape(model, child).find((candidate) => candidate.member === memberName);
+        return own ? [...path, own.name].join('.') : null;
+      }
+      const found = walk(next, path, new Set([...visited, target]));
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(root, [], new Set([root.name]));
 }
 
 // ─── Los almacenes del generador como documentos ─────────────────────────────

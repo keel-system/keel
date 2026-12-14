@@ -12,7 +12,9 @@
 // el propio agregado cargado, sin consulta.
 
 import { collectInternalEntities, keyShadow, uniqueFields } from './relational.js';
-import { documentShape } from './document.js';
+import { documentShape, documentPathOf } from './document.js';
+
+export { documentPathOf };
 
 /**
  * Las claves únicas globales de las hijas de `root`, cada una con lo que necesita su consulta: la hija, el campo, la
@@ -45,25 +47,6 @@ export function internalUniqueKeys(model, root) {
 
 // La ruta del campo de una hija dentro del documento de su raíz, bajando por los subdocumentos y arrays de hijas. Mongo
 // la recorre también a través de los arrays: `{ "refunds.refund_request_id": v }` casa con cualquier elemento.
-export function documentPathOf(model, root, child, memberName) {
-  const walk = (entity, prefix, visited) => {
-    for (const entry of documentShape(model, entity)) {
-      const target = entry.element?.entity ?? entry.entity;
-      if (!target || visited.has(target)) continue;
-      const next = model.entities.find((candidate) => candidate.name === target);
-      if (!next) continue;
-      const path = [...prefix, entry.name];
-      if (next === child) {
-        const own = documentShape(model, child).find((candidate) => candidate.member === memberName);
-        return own ? [...path, own.name].join('.') : null;
-      }
-      const found = walk(next, path, new Set([...visited, target]));
-      if (found) return found;
-    }
-    return null;
-  };
-  return walk(root, [], new Set([root.name]));
-}
 
 /**
  * El plazo sobre una hija (G46, `deadlines.js`): la ruta del id de la hija dentro del documento de su raíz (`codes._id`): la consulta documental de `findBy<Hija>Id`.

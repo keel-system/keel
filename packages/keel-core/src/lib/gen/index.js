@@ -217,6 +217,7 @@ export {
   documentIndexSpecs,
   partialDocumentIndexSpecs,
   nestedIndexWarnings,
+  nestedIndexSpecs,
   storeDocumentIndexes,
   documentIndexes,
   INDEX_EXPORT_FILE,
