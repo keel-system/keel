@@ -100,3 +100,9 @@ cuatro)**, declarado por el agente de nest: el índice único de la lista `crede
 raíz), único solo dentro de cada lista. El designGap de spring (FL-VAR-002 no declara `totalElements` y depende de los datos
 de FL-VAR-001) es de la sonda. Apunte sin G: solo keel-go da un archivo con TODO para las consultas de negocio
 (`<raíz>_queries.go`); en los otros tres el agente amplía el puerto de build, y la huella cuenta distinto el mismo diseño.
+
+## Control de G158 y G159 (`template-markers-20261213-1945`)
+
+4×11/11, sin nada sin declarar y sin laterales. El índice único de `credentialKeys` sale sobre el valor solo en los cuatro
+(nadie lo toca: la huella de nest baja de 16 a 15 reescritos) y ningún agente reescribe el arnés de identidad. **Ciclo de
+template-markers cerrado.**
