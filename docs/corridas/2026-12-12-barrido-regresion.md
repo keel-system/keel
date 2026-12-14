@@ -106,3 +106,11 @@ de FL-VAR-001) es de la sonda. Apunte sin G: solo keel-go da un archivo con TODO
 4×11/11, sin nada sin declarar y sin laterales. El índice único de `credentialKeys` sale sobre el valor solo en los cuatro
 (nadie lo toca: la huella de nest baja de 16 a 15 reescritos) y ningún agente reescribe el arnés de identidad. **Ciclo de
 template-markers cerrado.**
+
+## Sonda nueva template-markers-mongo (`template-markers-mongo-20261213-2004`)
+
+Gemela documental de template-markers (las mismas capas salvo `persistence.default.model` y la decisión
+`CHK-PERSIST-AUDIT-NESTED`), los cuatro sobre MongoDB. 4×11/11, sin nada sin declarar ni laterales. La página de las hijas
+(agregación sobre el array de la raíz, con `examples` dentro), el índice único multiclave de `credentialKeys` y la unicidad
+condicionada de la versión activa se usan tal como los emite build; nadie los toca ni duplica la comprobación. Sin G nuevos:
+**ciclo cerrado a la primera.**
