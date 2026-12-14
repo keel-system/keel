@@ -166,7 +166,9 @@ export async function audit(projectDir, { generator = null, views = undefined, w
     const current = path.join(projectDir, relative);
     const after = text != null && fs.existsSync(current) ? fs.readFileSync(current, 'utf8') : null;
     // Ampliar es AÑADIR miembros: conservar todas las líneas de build y no meter ninguna dentro de un cuerpo suyo (G54).
-    const additive = after != null && keepsEveryLine(text, after) && extendsAtMemberLevel(text, after);
+    // Los constructores no cuentan: inyectar una dependencia es cableado (withoutConstructors).
+    const [base, now] = after != null ? [withoutConstructors(text), withoutConstructors(after)] : [];
+    const additive = after != null && keepsEveryLine(base, now) && extendsAtMemberLevel(base, now);
     return additive ? { group: 'extended', item: relative } : { group: 'reshaped', item: { path: relative, declared: declared.has(relative) } };
   };
   const classify = (paths) => {
@@ -293,6 +295,52 @@ function isConstructor(opener, typeOpener) {
   const type = /\b(?:class|record|struct)\s+(\w+)/.exec(typeOpener ?? '')?.[1];
   return Boolean(type) && new RegExp(`^\\s*(?:(?:public|protected|private|internal)\\s+)?${type}\\s*\\(`).test(opener);
 }
+// El índice de la línea que ABRE el bloque cuya llave está en `lines[index]` (la misma regla que `openerOf`).
+function openerIndexOf(lines, index) {
+  let at = index;
+  if (lines[at].trim() === '{') {
+    at -= 1;
+    while (at >= 0 && lines[at].trim() === '') at -= 1;
+    if (at < 0) return index;
+  }
+  if (!/^\s*\)/.test(lines[at])) return at;
+  let depth = 0;
+  for (let cursor = at; cursor >= 0; cursor -= 1) {
+    for (const char of lines[cursor]) {
+      if (char === ')') depth += 1;
+      else if (char === '(') depth -= 1;
+    }
+    if (depth <= 0) return cursor;
+  }
+  return at;
+}
+
+/**
+ * El texto sin sus CONSTRUCTORES (de la firma a la llave que lo cierra), que son cableado: un archivo ampliable al que el
+ * agente inyecta una dependencia más (`MongoTemplate` para una consulta de negocio) cambia la firma y el cuerpo del
+ * constructor, y eso no reforma lo que build escribió (calendar-bookings-mongo, 2026-12-13; `keepsBuildOutsideHoles` ya lo
+ * eximía en los archivos con hueco).
+ */
+export function withoutConstructors(text) {
+  const lines = extensionLines(text);
+  const drop = new Set();
+  const stack = [];
+  lines.forEach((line, index) => {
+    for (const brace of braces(line)) {
+      if (brace === '{') {
+        const opener = openerOf(lines, index);
+        const atMember = stack.length === 0 || TYPE_BLOCK.test(stack.at(-1).opener);
+        const constructor = atMember && !TYPE_BLOCK.test(opener) && isConstructor(opener, stack.at(-1)?.opener);
+        stack.push({ opener, from: constructor ? openerIndexOf(lines, index) : null });
+      } else {
+        const closed = stack.pop();
+        if (closed?.from != null) for (let at = closed.from; at <= index; at += 1) drop.add(at);
+      }
+    }
+  });
+  return lines.filter((_, index) => !drop.has(index)).join('\n');
+}
+
 // Lo que puede ir entre la nota de un hueco a nivel de miembro y el método que rellena: comentarios y anotaciones.
 const isPreamble = (line) => !isCode(line) || /^\s*(@\w|\[\w)/.test(line);
 

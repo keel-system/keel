@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
 import { scaffoldService } from '../src/scaffold/index.js';
-import { audit, extendsAtMemberLevel, footprint, footprintOf, keepsBuildOutsideHoles, keepsEveryLine, loadDigestViews, byDirectory, parseCorrida, series, verdict } from '../src/lib/corrida-metrics.js';
+import { audit, extendsAtMemberLevel, withoutConstructors, footprint, footprintOf, keepsBuildOutsideHoles, keepsEveryLine, loadDigestViews, byDirectory, parseCorrida, series, verdict } from '../src/lib/corrida-metrics.js';
 import { AGENT_HOLE, GENERATOR_GAPS_FILE } from '@keel-system/keel-core/gen/footprint-gate';
 import { scaffoldService as scaffoldGo } from '../../keel-go/src/scaffold/index.js';
 import { tmpDir } from './helpers/tmp.js';
@@ -287,6 +287,42 @@ test('ampliar es añadir MIEMBROS: una línea dentro de un método de build lo r
   assert.equal(extendsAtMemberLevel(ts, ts.replace('    this.id = props.id;\n', '    this.id = props.id;\n    this.roomId = props.id;\n')), false);
   // Lo que no es código (el README) no tiene bloques: todo lo añadido es ampliar.
   assert.equal(extendsAtMemberLevel('# Servicio\n\nTexto.\n', '# Servicio\n\nTexto.\n\n## Más\n'), true);
+});
+
+test('un archivo ampliable al que el agente inyecta una dependencia en el constructor sigue siendo ampliado (calendar-bookings-mongo)', () => {
+  // La corrida spring de calendar-bookings-mongo: RoomRepositoryImpl ganó MongoTemplate en el constructor para una consulta
+  // de negocio, y audit lo daba por «reformado» y en rojo.
+  const extended = (before, after) => {
+    const [base, now] = [withoutConstructors(before), withoutConstructors(after)];
+    return keepsEveryLine(base, now) && extendsAtMemberLevel(base, now);
+  };
+  const java = [
+    'public class RoomRepositoryImpl implements RoomRepository {',
+    '    private final RoomMongoRepository rooms;',
+    '',
+    '    public RoomRepositoryImpl(RoomMongoRepository rooms) {',
+    '        this.rooms = rooms;',
+    '    }',
+    '',
+    '    public Room save(Room room) {',
+    '        return rooms.save(room);',
+    '    }',
+    '}',
+    ''
+  ].join('\n');
+  const wired = java
+    .replace('    private final RoomMongoRepository rooms;\n', '    private final RoomMongoRepository rooms;\n    private final MongoTemplate mongo;\n')
+    .replace('(RoomMongoRepository rooms) {\n        this.rooms = rooms;\n', '(RoomMongoRepository rooms, MongoTemplate mongo) {\n        this.rooms = rooms;\n        this.mongo = mongo;\n')
+    .replace('    }\n}\n', '    }\n\n    public List<Room> outdated() {\n        return mongo.findAll(Room.class);\n    }\n}\n');
+  assert.equal(extended(java, wired), true);
+  // Sin eximir el constructor, el mismo cambio salía reformado.
+  assert.equal(keepsEveryLine(java, wired) && extendsAtMemberLevel(java, wired), false);
+  // Y cambiar un método de build sigue siendo reformar, aunque también se cablee el constructor.
+  assert.equal(extended(java, wired.replace('        return rooms.save(room);', '        mongo.save(room);\n        return rooms.save(room);')), false);
+  // La firma partida en varias líneas (TypeScript) también es constructor.
+  const ts = 'export class Repo implements Port {\n  constructor(\n    private readonly rooms: Rooms\n  ) {}\n\n  save(room: Room) {\n    return this.rooms.save(room);\n  }\n}\n';
+  const tsWired = ts.replace('    private readonly rooms: Rooms\n', '    private readonly rooms: Rooms,\n    private readonly db: Db\n');
+  assert.equal(extended(ts, tsWired), true);
 });
 
 test('en un archivo con hueco, el agente rellena el hueco y cablea el constructor, pero no cambia otro método de build (G121)', () => {
