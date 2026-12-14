@@ -182,3 +182,8 @@ card-charges-mongo: 4×11/11 (Stripe y MercadoPago sobre MongoDB). El design-gap
 sube como 500») es una lectura equivocada del agente: el diseño dice que un rechazo es un cobro failed con su motivo, y el
 adaptador de build ya lo devuelve así en los cuatro. Lo provocó el comentario del puerto, que solo nombraba el error de
 indisponible: ahora lo dice en los cuatro (`AUTHORIZE_REJECTION_NOTE`). Sin G.
+
+## Control de G164 (`stock-reservation-mongo-20261214-0143`)
+
+4×23/23 con los tres brokers sobre MongoDB, sin nada sin declarar ni laterales; nadie toca el arnés (la huella baja en uno en
+nest, dotnet y go). **Ciclo cerrado.**
