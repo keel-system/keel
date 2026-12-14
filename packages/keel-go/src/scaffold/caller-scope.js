@@ -70,6 +70,10 @@ function adapterGo(model) {
   // Con ids generados por el proveedor, el cliente lo reconoce el autenticador (Principal.Client): un usuario que se llamase
   // como un cliente pasaría por él, y el id del claim no es el nombre declarado.
   const { opaqueClients } = tokenContract(model.stack?.auth);
+  // G167 (sonda case-files con Cognito, 2026-12-14): con ids generados y SIN clientes exentos, el Principal no lleva Client
+  // (solo lo emite security.js si hay clientes que traducir, translatedClients), y nombrarlo aquí no compilaba. Sin exentos
+  // no hay cliente que comprobar: ni la variable ni la comparación.
+  const clientCheck = !(opaqueClients && exemptClients.length === 0);
   const recognized = opaqueClients
     ? `reconocidos por el id que el proveedor generó para cada uno (security.client-ids, Principal.Client).
 // La exención es solo del alcance:`
@@ -81,9 +85,9 @@ const scopingClaim = ${goString(claim)}
 
 var (
 	// exemptAuthorities son las authorities de los roles exentos del alcance.
-	exemptAuthorities = ${list(exemptRoles.map((role) => `ROLE_${role}`))}
+	exemptAuthorities = ${list(exemptRoles.map((role) => `ROLE_${role}`))}${clientCheck ? `
 	// exemptClients son los clientes máquina exentos del alcance.
-	exemptClients = ${list(exemptClients)}
+	exemptClients = ${list(exemptClients)}` : ''}
 )
 
 // CallerScope lee el alcance por recurso del token de la petición en curso: el claim como lista o como texto separado por
@@ -97,7 +101,7 @@ func (CallerScope) IsExempt(ctx context.Context) bool {
 	if !ok {
 		return false
 	}
-	return slices.ContainsFunc(exemptAuthorities, principal.Has) || slices.Contains(exemptClients, ${opaqueClients ? 'principal.Client' : 'credentialClient(principal)'})
+	return slices.ContainsFunc(exemptAuthorities, principal.Has)${clientCheck ? ` || slices.Contains(exemptClients, ${opaqueClients ? 'principal.Client' : 'credentialClient(principal)'})` : ''}
 }
 
 // ScopedValues son los valores que enumera el claim del llamante: ninguno sin token o sin el claim.

@@ -12,6 +12,9 @@ import { IDENTITY_DESIGNS } from '../../../keel-core/test/helpers/identity-desig
 export const TOKEN_SUBJECTS = [
   { name: 'asset-vault-cognito', from: 'asset-vault', auth: 'cognito' },
   { name: 'asset-vault-keycloak', from: 'asset-vault', auth: 'keycloak' },
+  // G167 (sonda case-files con Cognito, 2026-12-14): alcance por recurso SIN clientes exentos; el Principal no lleva Client y
+  // caller_scope.go lo nombraba, sin compilar.
+  { name: 'asset-vault-cognito-no-exempt', from: 'asset-vault', auth: 'cognito', mutate: (layers) => delete layers.security.authentication.scoping.exemptClients },
   { name: 'shop-api-cognito', from: 'shop-api', auth: 'cognito' },
   { name: 'notification-mailer-cognito', from: 'notification-mailer', auth: 'cognito' },
   // Las personas contra el emulador con la identidad en el sub (incremento 4.3): su rama de credentials_test.go, con vet y staticcheck.
