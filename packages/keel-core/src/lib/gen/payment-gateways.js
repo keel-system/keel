@@ -710,3 +710,10 @@ export function currencyNote(payments, operationName, names) {
     'misma, y una moneda que el dominio aceptara y él no rompería el cobro después de registrarlo.'
   );
 }
+
+/**
+ * Lo que dice el comentario del puerto de la pasarela sobre un RECHAZO, el mismo en los cuatro (sonda card-charges-mongo,
+ * 2026-12-14): solo nombraba el error de indisponible, y el agente de keel-go dedujo de la firma que un token rechazado
+ * subía como error genérico (y lo dio como hueco del diseño). El adaptador de build ya lo devuelve como desenlace.
+ */
+export const AUTHORIZE_REJECTION_NOTE = 'Un rechazo del emisor (la tarjeta o el token no sirven) NO es un error: vuelve como un desenlace failed con su motivo neutro.';

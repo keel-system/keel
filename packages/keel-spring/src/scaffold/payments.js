@@ -21,7 +21,7 @@
 
 import { javaFile, javaPath, subPackage } from './render.js';
 import { pascalCase } from '../lib/naming.js';
-import { CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { AUTHORIZE_REJECTION_NOTE, CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
 import { scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { OUTBOUND_POLICY_CLASS, outboundPolicyImport } from './outbound-address.js';
@@ -288,7 +288,7 @@ function renderPort(model) {
   const methods = [
     `    /**
      * Pide el cobro (${payments.captureLater ? 'solo lo AUTORIZA: flow authorize-capture' : 'autoriza y captura: flow single-step'}).
-     * El cobro tiene que estar registrado ANTES de llamar: si esto lanza, se queda en duda.
+     * El cobro tiene que estar registrado ANTES de llamar: si esto lanza, se queda en duda. ${AUTHORIZE_REJECTION_NOTE}
      *
      * @throws PaymentGatewayUnavailableException si no se sabe qué hizo la pasarela
      */

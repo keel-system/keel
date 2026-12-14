@@ -18,7 +18,7 @@
 // es del diseño y la escribe el agente con la skill de la pasarela.
 
 import { usesHttpSecurity } from '@keel-system/keel-core/gen/features';
-import { CURRENCY_CASES, CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, paymentIdempotencyKey, savedMethodIdempotencyKey, SAVED_METHOD_SEPARATOR, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { AUTHORIZE_REJECTION_NOTE, CURRENCY_CASES, CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, PAYMENT_TEST_SECRETS, paymentIdempotencyKey, savedMethodIdempotencyKey, SAVED_METHOD_SEPARATOR, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
 import { paymentsYaml } from '@keel-system/keel-core/gen/payments-config';
 import { UNREACHABLE_BASE_URL } from '@keel-system/keel-core/gen/infra-catalog';
@@ -341,7 +341,7 @@ function portBody(model) {
   const methods = [
     `    /// <summary>
     /// Pide el cobro (${p.captureLater ? 'solo lo AUTORIZA: flow authorize-capture' : 'autoriza y captura: flow single-step'}). El cobro tiene que estar
-    /// registrado ANTES de llamar: si esto lanza, se queda en duda.
+    /// registrado ANTES de llamar: si esto lanza, se queda en duda. ${AUTHORIZE_REJECTION_NOTE}
     /// </summary>
     /// <exception cref="PaymentGatewayUnavailableException">Si no se sabe qué hizo la pasarela.</exception>
     Task<GatewayOutcome> Authorize(ChargeRequest request, ${ct});`

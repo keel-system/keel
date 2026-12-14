@@ -21,7 +21,7 @@
 // del diseño y la escribe el agente con la skill de la pasarela. Lo que sí hace es dársela al handler: el puerto y el
 // aplicador a cada operación que llama a la pasarela, y la consulta al barrido (paymentDependencies).
 
-import { CURRENCY_CASES, CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, SAVED_METHOD_SEPARATOR, paymentIdempotencyKey, savedMethodIdempotencyKey, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { AUTHORIZE_REJECTION_NOTE, CURRENCY_CASES, CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, SAVED_METHOD_SEPARATOR, paymentIdempotencyKey, savedMethodIdempotencyKey, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { paymentsYaml } from '@keel-system/keel-core/gen/payments-config';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
 import { usesPayments } from '@keel-system/keel-core/gen/features';
@@ -219,7 +219,7 @@ function domainBody(model) {
   const partialRefund = Boolean(p.refund?.amount);
   const methods = [
     `	// Authorize pide el cobro (${p.captureLater ? 'solo lo AUTORIZA: flow authorize-capture' : 'autoriza y captura: flow single-step'}). El cobro tiene que estar
-	// registrado ANTES de llamar: si devuelve un *PaymentGatewayUnavailableError, se queda en duda.
+	// registrado ANTES de llamar: si devuelve un *PaymentGatewayUnavailableError, se queda en duda. ${AUTHORIZE_REJECTION_NOTE}
 	Authorize(ctx context.Context, request ChargeRequest) (GatewayOutcome, error)`
   ];
   if (p.capture) {

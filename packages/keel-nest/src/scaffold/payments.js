@@ -16,7 +16,7 @@
 // Lo que NO genera: la lógica de los casos de uso (cuándo se llama al puerto y qué transición aplica cada
 // handler), que es del diseño y la escribe el agente con la skill de la pasarela.
 
-import { CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
+import { AUTHORIZE_REJECTION_NOTE, CURRENCY_MINOR_UNITS, CURRENCY_TABLE_PUBLISHED, PAYMENT_NOTICE_PATH, tracksRefundInFlight } from '@keel-system/keel-core/gen/payment-gateways';
 import { paymentsYaml } from '@keel-system/keel-core/gen/payments-config';
 import { PAYMENT_SWEEP_PARAMETERS } from '@keel-system/keel-core/gen/payments-model';
 import { DIRS, classPath, declType, tsModule, tsString } from './render.js';
@@ -353,7 +353,7 @@ function portTs(model) {
   const methods = [
     `  /**
    * Pide el cobro (${p.captureLater ? 'solo lo AUTORIZA: flow authorize-capture' : 'autoriza y captura: flow single-step'}).
-   * El cobro tiene que estar registrado ANTES de llamar: si esto lanza, se queda en duda.
+   * El cobro tiene que estar registrado ANTES de llamar: si esto lanza, se queda en duda. ${AUTHORIZE_REJECTION_NOTE}
    *
    * @throws PaymentGatewayUnavailableException si no se sabe qué hizo la pasarela
    */
