@@ -136,6 +136,7 @@ export {
   scheduleCron,
   feedsGuardedEffect,
   scheduleDispatch,
+  scheduleRepeatClause,
   BATCHED_PURGE,
   batchedPurgeParameters,
   batchedPurgeReference,

@@ -25,7 +25,7 @@ import { unsupportedContentTypeRaise } from './storage.js';
 import { adjustsInputScale } from '@keel-system/keel-core/gen/constraints';
 import { BATCH_ITEM_COMPONENT } from './batch.js';
 import { batchNote } from '@keel-system/keel-core/gen/batch';
-import { carriesEntryGate, dispatchNote, entryGateNote, ownershipNotes, scheduleDispatch, usesEntryGate } from '@keel-system/keel-core/gen';
+import { carriesEntryGate, dispatchNote, entryGateNote, ownershipNotes, scheduleDispatch, scheduleRepeatClause, usesEntryGate } from '@keel-system/keel-core/gen';
 import { textFilterNotes } from '@keel-system/keel-core/gen/text-filters';
 import { finderNote } from '@keel-system/keel-core/gen/query-filters';
 import { finderCall } from './finders.js';
@@ -897,13 +897,13 @@ function scheduleNotes(model, operation) {
   return [
     scheduledByTimer(model, operation.name)
       ? `Por reloj (cron ${operation.schedule.cron}): la dispara el cronómetro (${timerClass}, que llama a ${where}) en UNA réplica por tick, pero AL MENOS UNA VEZ: si la réplica muere a mitad de la pasada, otra la repite al vencer el arriendo. Lo que ` +
-        'actúa sobre lo que encuentra tiene que RECLAMARLO (marcar la fila y quedarse con las que esta réplica se llevó), no solo leerlo. ' +
+        `${scheduleRepeatClause(operation)} ` +
         'El tick DRENA: repite la pasada mientras el lote salga lleno, así que no proceses más de un lote por pasada.' +
         (agentClaims && operation.sweep
           ? ' Si el lote lo reclamas tú, AVISA del lote lleno con SweepPass.Claimed(reclamadas, lote) (Application/Support) justo después de reclamar; sin el aviso el tick hace una sola pasada.'
           : '')
       : `Por reloj (cron ${operation.schedule.cron}): la dispara ${where} en TODAS las réplicas a la vez. Lo que ` +
-        'actúa sobre lo que encuentra tiene que RECLAMARLO (marcar la fila y quedarse con las que esta réplica se llevó), no solo leerlo.',
+        scheduleRepeatClause(operation),
     mode.withoutTransaction
       ? 'SIN TRANSACCIÓN ABARCADORA: el scheduler la despacha con DispatchWithoutTransaction, así que cada llamada al adaptador de ' +
         'repositorio confirma la SUYA. El orden es el de los commits: reclamar y confirmar, actuar fuera de toda transacción, ' +

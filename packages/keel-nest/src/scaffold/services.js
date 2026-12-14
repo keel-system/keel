@@ -50,7 +50,7 @@ import { deadlineHandlerNote, lateTransitionNote } from '@keel-system/keel-core/
 import { invariantHandlerNotes } from '@keel-system/keel-core/gen/entity-checks';
 import { producedErrorNote, producedErrors } from '@keel-system/keel-core/gen/produced-errors';
 import { clockDependencies, lateTransitionHint } from './timer.js';
-import { relievingOperations, idempotencyOutcomeCode, scheduleDispatch, dispatchNote, carriesEntryGate, entryGateNote, usesEntryGate, ownershipNotes } from '@keel-system/keel-core/gen';
+import { relievingOperations, idempotencyOutcomeCode, scheduleDispatch, scheduleRepeatClause, dispatchNote, carriesEntryGate, entryGateNote, usesEntryGate, ownershipNotes } from '@keel-system/keel-core/gen';
 import { manualTriggerNote, scheduledByTimer } from '@keel-system/keel-core/gen/timer-plan';
 import { COMMAND_DISPATCHER_TS } from './mediator.js';
 import { OPERATION_CACHE_TS } from './cache.js';
@@ -918,13 +918,13 @@ function scheduleNotes(model, operation) {
   const notes = [
     scheduledByTimer(model, operation.name)
       ? `Por reloj (cron ${operation.schedule.cron}): la dispara el cronómetro (${operation.name[0].toUpperCase()}${operation.name.slice(1)}ScheduleTimer, que llama a ${where}) en UNA réplica por tick, pero AL MENOS UNA VEZ: si la réplica muere a mitad de la pasada, otra la repite al vencer el arriendo. Lo que ` +
-        'actúa sobre lo que encuentra tiene que RECLAMARLO (marcar la fila y quedarse con las que esta réplica se llevó), no solo leerlo. ' +
+        `${scheduleRepeatClause(operation)} ` +
         'El tick DRENA: repite la pasada mientras el lote salga lleno, así que no proceses más de un lote por pasada.' +
         (agentClaims && operation.sweep
           ? ' Si el lote lo reclamas tú, AVISA del lote lleno con SweepPass.claimed(reclamadas, lote) (application/support) justo después de reclamar; sin el aviso el tick hace una sola pasada.'
           : '')
       : `Por reloj (cron ${operation.schedule.cron}): la dispara ${where} en TODAS las réplicas a la vez. Lo que ` +
-        'actúa sobre lo que encuentra tiene que RECLAMARLO (marcar la fila y quedarse con las que esta réplica se llevó), no solo leerlo.'
+        scheduleRepeatClause(operation)
   ];
   notes.push(
     mode.withoutTransaction

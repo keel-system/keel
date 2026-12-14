@@ -16,7 +16,7 @@
 import { awaitingSinceNotes } from '@keel-system/keel-core/gen/awaiting-since';
 import { sweepRaceLine } from '@keel-system/keel-core/gen/race-notes';
 import { childPageNote, childPageOf } from '@keel-system/keel-core/gen/child-pages';
-import { ENTRY_GATES, carriesEntryGate, dispatchNote, entryGateNote, scheduleDispatch, usesEntryGate } from '@keel-system/keel-core/gen';
+import { ENTRY_GATES, carriesEntryGate, dispatchNote, entryGateNote, scheduleDispatch, scheduleRepeatClause, usesEntryGate } from '@keel-system/keel-core/gen';
 import { adjustsInputScale } from '@keel-system/keel-core/gen/constraints';
 import { operationError } from '@keel-system/keel-core/gen/declared-errors';
 import { textFilterNotes } from '@keel-system/keel-core/gen/text-filters';
@@ -654,13 +654,13 @@ function scheduleNotes(model, operation) {
   return [
     scheduledByTimer(model, operation.name)
       ? `Por reloj (cron ${operation.schedule.cron}): la dispara el cronómetro (su tarea de ${where}, montada con timer.NewSchedule) en UNA réplica por tick, pero AL MENOS UNA VEZ: si la réplica muere a mitad de la pasada, otra la repite al vencer el arriendo. Lo que ` +
-        'actúa sobre lo que encuentra tiene que RECLAMARLO (marcar la fila y quedarse con las que esta réplica se llevó), no solo leerlo. ' +
+        `${scheduleRepeatClause(operation)} ` +
         'El tick DRENA: repite la pasada mientras el lote salga lleno, así que no proceses más de un lote por pasada.' +
         (agentClaims && operation.sweep
           ? ' Si el lote lo reclamas tú, AVISA del lote lleno con SweepClaimed(ctx, reclamadas, lote) (internal/application; application.SweepClaimed desde el adaptador) justo después de reclamar; sin el aviso el tick hace una sola pasada.'
           : '')
       : `Por reloj (cron ${operation.schedule.cron}): la dispara ${where} en TODAS las réplicas a la vez. Lo que ` +
-        'actúa sobre lo que encuentra tiene que RECLAMARLO (marcar la fila y quedarse con las que esta réplica se llevó), no solo leerlo.',
+        scheduleRepeatClause(operation),
     mode.withoutTransaction
       ? 'SIN TRANSACCIÓN ABARCADORA: la tarea la despacha con application.WithoutTransaction(ctx), así que cada llamada al ' +
         'repositorio confirma la SUYA. El orden es el de los commits: reclamar y confirmar, actuar fuera de toda transacción, ' +

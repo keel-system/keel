@@ -467,7 +467,9 @@ export function guardedErrorNote({ code, http, root }) {
   return (
     `Error: ${code} (HTTP ${http}) no es del handler: lo produce ensureInvariants() de ${root}, que el save generado ` +
     'llama antes de escribir. No compruebes su condición ni en el handler ni en un método semántico: el escenario que ' +
-    'lo espera tiene que medir la guarda, no una copia.'
+    'lo espera tiene que medir la guarda, no una copia. Si el orden de evaluación del diseño lo pone ANTES que otros ' +
+    `errores (los que lanza el handler), llama a ensureInvariants() de la entidad en ese punto, antes de mirar lo demás: ` +
+    'es la misma guarda, adelantada (G161).'
   );
 }
 

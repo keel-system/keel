@@ -87,6 +87,19 @@ export function feedsGuardedEffect(model, operation) {
  *
  * @returns {{ withoutTransaction: boolean, reason: 'provider'|'irreversible'|'claimed'|null }}
  */
+/**
+ * Lo que pide la nota del reloj sobre la repetición, la misma en los cuatro (G162, sonda calendar-bookings-mongo,
+ * 2026-12-13). El tick es AL MENOS UNA VEZ en cualquier operación con `schedule`, pero RECLAMAR solo tiene sentido en un
+ * barrido (`operation.sweep`, lo que keel-spring ya decía con su nota de réplicas): en una operación que no mueve un
+ * estado, la nota que mandaba reclamar llevó a un agente a inventarse un arriendo con un campo fuera del modelo.
+ * Va detrás de «Lo que ».
+ */
+export function scheduleRepeatClause(operation) {
+  return operation.sweep
+    ? 'actúa sobre lo que encuentra tiene que RECLAMARLO (marcar la fila y quedarse con las que esta réplica se llevó), no solo leerlo.'
+    : 'hace tiene que tolerar que se repita como dice el diseño (releer antes de actuar, la clave del efecto): no es un barrido, así que no le añadas un reclamo ni un campo que el diseño no tiene.';
+}
+
 export function scheduleDispatch(model, operation) {
   // G47: toda operación que llama a un proveedor por HTTP (una activación, esperada o no), como el endpoint.
   if ((operation.reconciles ?? []).length > 0 || callsPaymentGateway(model, operation.name) || httpActivations(operation).length > 0) {
