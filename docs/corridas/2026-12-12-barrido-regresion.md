@@ -246,3 +246,12 @@ relanzaron), sin generator-gaps: los agentes siembran los `credentialKeys` con `
 **Ciclo cerrado.** Dos design-gaps de la sonda: FL-VAR-002 sin `totalElements` (ya visto) y una referencia colgante en el
 envío sin petición que la alcance (nest). Y uno que era del generador: el `openapi.yaml` derivado declaraba no anulable un
 opcional del cuerpo JSON que el servidor acepta a `null`; ahora admite null (salvo lista y `patchNotNull`).
+
+## Telemetría otel con stacks rotados (`file-vault-20261214-0710`, `notification-mailer-mongo-20261214-0713`)
+
+4×13/13 y 4×23/23, sin nada sin declarar ni laterales. Ningún agente añade spans, métricas ni loggers fuera de lo que la
+convención permite, ninguno toca los gates, y todos sus adaptadores (S3, publishers, listeners) quedan envueltos por los
+decoradores y aspectos de build en los cuatro. Sin G. Apuntes: en go un listener leía el payload y su contrato fuera de
+`messaging.Consume` (la guarda dentro); la nota de keel-go dice ahora que la lectura también va dentro. Los cuatro agentes
+cablean a mano el despacho de `sendAcceptedNotification` porque el diseño lo dice en prosa y no en `dispatches` (el
+mecanismo existe desde DSL 2.21; ninguna comprobación avisa de una regla que nombra otra operación sin declararlo).

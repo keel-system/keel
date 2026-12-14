@@ -1307,7 +1307,7 @@ function contractDoc(model, sub) {
     if (usesTelemetry(model)) {
       lines.push(
         sub.envelope === 'keel'
-          ? 'El tratamiento del mensaje, guarda incluida, va dentro de messaging.Consume(ctx, deps.Telemetry, envelope.Metadata, func(ctx context.Context) error { … }): el span que continúa la traza del emisor.'
+          ? 'El tratamiento del mensaje entero va dentro de messaging.Consume(ctx, deps.Telemetry, envelope.Metadata, func(ctx context.Context) error { … }): la lectura del payload y su contrato, la guarda y el caso de uso. Es el span que continúa la traza del emisor, y una violación del contrato leída fuera no queda en él (corrida notification-mailer-mongo con otel, 2026-12-14).'
           : `El tratamiento del mensaje, guarda incluida, va dentro de deps.Telemetry.Consuming(ctx, ${goString(sub.name)}, nil, func(ctx context.Context) error { … }): el span de su consumo; sin envoltura Keel no hay traza que continuar.`
       );
     }
