@@ -255,3 +255,12 @@ decoradores y aspectos de build en los cuatro. Sin G. Apuntes: en go un listener
 `messaging.Consume` (la guarda dentro); la nota de keel-go dice ahora que la lectura también va dentro. Los cuatro agentes
 cablean a mano el despacho de `sendAcceptedNotification` porque el diseño lo dice en prosa y no en `dispatches` (el
 mecanismo existe desde DSL 2.21; ninguna comprobación avisa de una regla que nombra otra operación sin declararlo).
+
+## Rotación de calendar-bookings y card-charges (`-20261214-1021`, `-1024`)
+
+(La primera tanda, `-0751`/`-0753`, se perdió: sus sandboxes caducaron durante el límite de uso.) calendar-bookings con los
+motores cambiados: 4×11/11; los tres design-gaps de spring son de la sonda (FL-CAL-001 por diferencia, el caso borde de
+FL-CAL-003 sin reserva explícita, y el reset de los stubs que también borra los mappings). card-charges con las pasarelas
+cruzadas: 4×11/11, y **G169 (keel-dotnet)**: con MercadoPago y una devolución total, las pruebas emitidas de la respuesta
+de la devolución usaban la firma de la parcial y no compilaban; el agente las corrigió y lo declaró. Arreglado, con la
+variante `payment-checkout-mp-total` en `cs-check`. Los dos design-gaps de spring de card-charges son de la sonda.
