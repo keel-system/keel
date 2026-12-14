@@ -383,6 +383,9 @@ function dtoSchema(context, fields) {
 function mayBeNull(field) {
   if (field.list) return false;
   if (field.kind === 'needDto') return true; // el dato ajeno puede faltar: lo dice el propio diseño (fallback, onMiss)
+  // Un derivado estructurado (DSL 2.31: computed { sum, count }) lo calcula la entidad desde sus hijas y sin hijas vale 0:
+  // nunca es null (design-gap de spring en purchase-orders rotada, 2026-12-14: el contrato lo declaraba anulable).
+  if (isStructuredComputed(field.computed)) return false;
   return !(field.required || field.isId || field.generated);
 }
 

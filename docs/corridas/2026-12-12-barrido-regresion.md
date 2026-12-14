@@ -268,3 +268,9 @@ variante `payment-checkout-mp-total` en `cs-check`. Los dos design-gaps de sprin
 ## Control de G169 (`card-charges-20261214-1056`, solo keel-dotnet con MercadoPago)
 
 11/11, sin laterales; la prueba emitida de la pasarela compila sin tocarla (la huella baja de 10 a 9). **Ciclo cerrado.**
+
+## Rotación de template-markers, case-files y purchase-orders (`-20261214-1108`, `-1110`, `-1113`)
+
+4×11/11, 4×13/13 y 4×11/11 con los motores cambiados de generador, sin nada sin declarar. Sin G. El único design-gap (spring,
+purchase-orders) era del contrato formal: el `openapi.yaml` derivado declaraba anulables `lineCount` y `total`, derivados
+estructurados que sin hijas valen 0; ya no lo son (`mayBeNull` de `gen/openapi.js`).
