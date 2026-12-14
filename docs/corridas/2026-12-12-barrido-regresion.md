@@ -114,3 +114,19 @@ Gemela documental de template-markers (las mismas capas salvo `persistence.defau
 (agregación sobre el array de la raíz, con `examples` dentro), el índice único multiclave de `credentialKeys` y la unicidad
 condicionada de la versión activa se usan tal como los emite build; nadie los toca ni duplica la comprobación. Sin G nuevos:
 **ciclo cerrado a la primera.**
+
+## Sonda nueva calendar-bookings-mongo (`calendar-bookings-mongo-20261213-2023`)
+
+Gemela documental de calendar-bookings (Booking anidada en el documento de Room), los cuatro sobre MongoDB. 4×11/11. La
+lectura acotada de la hija, el disparo manual y el desenlace degradado se usan sin rodeos. Tres huecos del generador:
+- **G160 (neutral, los cuatro)**, declarado por spring en generator-gaps.yaml: los índices no únicos de Booking no los creaba
+  nadie en documental (spring avisaba); el agente los añadió a mano a MongoIndexConfig. Ahora multiclave sobre la ruta del
+  array (`nestedIndexSpecs`).
+- **G161 (nota neutral)**, que go dio como design-gap: la nota de G75 decía «INVALID_TIME_SLOT no es del handler» y el
+  diseño lo ordena antes que los errores del handler; go copió la condición en `room_behavior.go`.
+- **G162 (nest, dotnet y go)**, que go dio como design-gap: la nota del reloj mandaba RECLAMAR en una operación que no es
+  barrido; dotnet se inventó un arriendo (`sync_claim_until`, fuera del modelo) dentro de un adaptador ampliable, y audit no
+  lo vio.
+Los dos design-gaps de spring son ruido (el nombre de un índice lo deriva el generador; FL-CAL-001 se observa por
+diferencia). Instrumento: `extendsAtMemberLevel` de `corrida-metrics.js` da por «reformado» un adaptador ampliable al que se
+le inyecta una dependencia en el constructor (`keepsBuildOutsideHoles` ya lo exime).
