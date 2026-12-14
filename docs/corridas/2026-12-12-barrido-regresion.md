@@ -215,3 +215,13 @@ en prosa (la constraint sigue arbitrando; inocuo).
 **Con esto, todas las sondas relacionales que tienen sentido en documental tienen gemela** (version-contention no: la
 contención del arnés es solo relacional). Balance de las gemelas: 13 sondas × 4 generadores sobre MongoDB; seis huecos del
 generador (G160-G166 salvo G162, que es de notas), todos con su control limpio.
+
+## Barrido con Cognito (`case-files-20261214-0323`, `calendar-bookings-20261214-0326`)
+
+case-files y calendar-bookings con `auth: cognito` (el emulador del arnés). calendar-bookings 4×11/11 y case-files 3×13/13 en
+spring, nest y dotnet, sin rodeos: nadie fabrica tokens ni llama al emulador por su cuenta; las pruebas usan `tokenFor`,
+`tokenWithScope` y `tokenAs` de build. case-files en go no compiló: **G167 (keel-go)**, con ids de cliente generados y
+alcance por recurso sin clientes exentos, `caller_scope.go` nombraba `Principal.Client`, que solo existe con clientes que
+traducir; el agente paró con razón (los dos archivos son de build). Arreglado, con el sujeto `asset-vault-cognito-no-exempt`
+en `go-check --token`. Pendiente sin G: la validación en vivo de Cognito de un agente dejó sin medir `scope`, `aud` y
+`client_credentials` (ninguna sonda los ejerce con Cognito).
