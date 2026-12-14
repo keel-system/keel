@@ -345,7 +345,7 @@ func (s *Scenario) ServiceCredential(client string) string {
 	if secret == "" {
 		secret = credential("AUTH_CLIENT_SECRET", client+"-secret")
 	}
-	clientID := credential("AUTH_CLIENT_ID_"+clientVariableSuffix(client), client)
+	clientID := s.ClientID(client)
 	token, err := cachedToken("client:"+client, func() (string, error) {
 		return requestToken(s.Context(), url.Values{"grant_type": {"client_credentials"}, "client_id": {clientID}, "client_secret": {secret}})
 	})
@@ -353,6 +353,14 @@ func (s *Scenario) ServiceCredential(client string) string {
 		s.Fatalf("credencial de máquina de %q: %v", client, err)
 	}
 	return token
+}
+
+// ClientID es el id que el proveedor generó para el cliente (AUTH_CLIENT_ID_<CLIENTE>); sin él, el nombre. Es el client_id
+// del token de ServiceCredential(client): el valor que tiene que llevar un dato que el servicio casa con la credencial (los
+// credentialKeys de un alta), no el nombre declarado (G168).
+func (s *Scenario) ClientID(client string) string {
+	s.Helper()
+	return credential("AUTH_CLIENT_ID_"+clientVariableSuffix(client), client)
 }
 
 ${CLIENT_VARIABLE_SUFFIX_GO}`;

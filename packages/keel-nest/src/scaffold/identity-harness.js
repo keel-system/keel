@@ -229,12 +229,24 @@ export async function serviceCredential(client: string): Promise<string> {
   const secret = specific !== '' ? specific : credential('AUTH_CLIENT_SECRET', \`\${client}-secret\`);${
     opaqueClients
       ? `
-  // El id que el proveedor generó para el cliente; sin él, el nombre.
-  const clientId = credential(\`AUTH_CLIENT_ID_\${client.toUpperCase().replace(/[^A-Z0-9]/g, '_')}\`, client);`
+  const id = clientId(client);`
       : ''
   }
-  return cachedToken(\`client:\${client}\`, () => requestToken({ grant_type: 'client_credentials', client_id: ${opaqueClients ? 'clientId' : 'client'}, client_secret: secret }));
-}`;
+  return cachedToken(\`client:\${client}\`, () => requestToken({ grant_type: 'client_credentials', client_id: ${opaqueClients ? 'id' : 'client'}, client_secret: secret }));
+}${
+    opaqueClients
+      ? `
+
+/**
+ * El id que el proveedor generó para el cliente (\`AUTH_CLIENT_ID_<CLIENTE>\`); sin él, el nombre. Es el \`client_id\` del
+ * token de \`serviceCredential(client)\`: el valor que tiene que llevar un dato que el servicio casa con la credencial (los
+ * \`credentialKeys\` de un alta), no el nombre declarado (G168).
+ */
+export function clientId(client: string): string {
+  return credential(\`AUTH_CLIENT_ID_\${client.toUpperCase().replace(/[^A-Z0-9]/g, '_')}\`, client);
+}`
+      : ''
+  }`;
 }
 
 function scopedResourceSection(model) {

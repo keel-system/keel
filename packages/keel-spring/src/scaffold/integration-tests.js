@@ -6823,8 +6823,12 @@ ${clientKeys}        throw new IllegalArgumentException("Cliente de servicio no 
 ${
   opaqueClients
     ? `
-    /** El id que el proveedor generó para el cliente (\`AUTH_CLIENT_ID_&lt;CLIENTE&gt;\`); sin él, el nombre. */
-    private static String clientId(String client) {
+    /**
+     * El id que el proveedor generó para el cliente (\`AUTH_CLIENT_ID_&lt;CLIENTE&gt;\`); sin él, el nombre. Es el
+     * {@code client_id} del token de {@code serviceCredential(client)}: el valor que tiene que llevar un dato que el
+     * servicio casa con la credencial (los {@code credentialKeys} de un alta), no el nombre declarado (G168).
+     */
+    protected static String clientId(String client) {
         return env("AUTH_CLIENT_ID_" + client.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "_"), client);
     }
 `

@@ -99,6 +99,10 @@ export function flowTestCredentialMembers(model) {
     /// (<c>test-m2m-*</c>). El secreto sale de infra/test-credentials.env. Llámalo en cada petición.
     /// </summary>
     protected static Task<string> ServiceCredential(string client) => Credentials.ServiceCredential(client);`);
+    if (tokenContract(model.stack?.auth).opaqueClients) {
+      members.push(`    /// <summary>El id que el proveedor generó para el cliente: el valor de un <c>credentialKeys</c> que casa con su token (G168).</summary>
+    protected static string ClientId(string client) => Credentials.ClientId(client);`);
+    }
   }
   if (usesPersonaTokens(model)) {
     members.push(`    /// <summary>
@@ -279,8 +283,19 @@ function serviceCredentialSection(model) {
   const opaqueClients = tokenContract(model.stack?.auth).opaqueClients;
   const clientId = opaqueClients
     ? `
-        // El id que el proveedor generó para el cliente; sin él, el nombre.
-        var clientId = Value("AUTH_CLIENT_ID_" + new string([.. client.ToUpperInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_')]), client);`
+        var clientId = ClientId(client);`
+    : '';
+  // G168: el id que el proveedor generó, público para los Given que lo siembran (los credentialKeys de un alta).
+  const clientIdMember = opaqueClients
+    ? `
+
+    /// <summary>
+    /// El id que el proveedor generó para el cliente (<c>AUTH_CLIENT_ID_&lt;CLIENTE&gt;</c>); sin él, el nombre. Es el
+    /// <c>client_id</c> del token de <c>ServiceCredential(client)</c>: el valor que tiene que llevar un dato que el servicio casa
+    /// con la credencial (los <c>credentialKeys</c> de un alta), no el nombre declarado (G168).
+    /// </summary>
+    public static string ClientId(string client) =>
+        Value("AUTH_CLIENT_ID_" + new string([.. client.ToUpperInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_')]), client);`
     : '';
   return `    public static Task<string> ServiceCredential(string client)
     {
@@ -289,7 +304,7 @@ function serviceCredentialSection(model) {
         return Cached(
             $"client:{client}",
             () => RequestToken(new Dictionary<string, string> { ["grant_type"] = "client_credentials", ["client_id"] = ${opaqueClients ? 'clientId' : 'client'}, ["client_secret"] = secret }));
-    }`;
+    }${clientIdMember}`;
 }
 
 function scopedResourceSection(model) {
