@@ -264,3 +264,7 @@ FL-CAL-003 sin reserva explícita, y el reset de los stubs que también borra lo
 cruzadas: 4×11/11, y **G169 (keel-dotnet)**: con MercadoPago y una devolución total, las pruebas emitidas de la respuesta
 de la devolución usaban la firma de la parcial y no compilaban; el agente las corrigió y lo declaró. Arreglado, con la
 variante `payment-checkout-mp-total` en `cs-check`. Los dos design-gaps de spring de card-charges son de la sonda.
+
+## Control de G169 (`card-charges-20261214-1056`, solo keel-dotnet con MercadoPago)
+
+11/11, sin laterales; la prueba emitida de la pasarela compila sin tocarla (la huella baja de 10 a 9). **Ciclo cerrado.**
