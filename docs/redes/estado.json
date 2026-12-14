@@ -1,6 +1,6 @@
 {
   "keel-dotnet:cs-check --fixtures": {
-    "commit": "146565fc332e3e5f12452ec4ac088ffa75e28eca",
+    "commit": "40c0a01a1d098d47af5e384404b1ac4f4426ea03",
     "dirty": false,
     "date": "2026-12-14"
   },
