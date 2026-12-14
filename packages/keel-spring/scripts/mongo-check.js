@@ -53,6 +53,7 @@ import {
   abandonOutboxScript,
   clearAbandonedScript,
   ageDeletionScript,
+  ageDeadlineScript,
   expireIdempotencyKeyScript,
   printed
 } from '@keel-system/keel-core/gen/mongo-probes';
@@ -472,7 +473,8 @@ async function deletionAgingScenarios({ raw, probe }) {
 // idempotency_key }). Tiene que caducar solo los documentos de esa clave, con la ventana antes de la creación, e
 // IMPRIMIR cuántos tocó: el arnés exige al menos 1.
 async function idempotencyExpiryScenarios({ raw, probe }) {
-  const script = (key) => expireIdempotencyKeyScript().replace('{key}', key);
+  // Por el MISMO envoltorio que pone el mongoEval de los arneses (G164).
+  const script = (key) => printed(expireIdempotencyKeyScript().replace('{key}', key));
   const alive = (key) => probe(`db.getCollection("idempotency_record").countDocuments({ "_id.idempotency_key": "${key}", expires_at: { $gt: new Date() } })`);
 
   await check('MONGO-13', 'expireIdempotencyKey caduca solo la clave pedida, con la ventana antes de la creación, e imprime cuántas tocó', () => {
@@ -491,6 +493,32 @@ async function idempotencyExpiryScenarios({ raw, probe }) {
     if (missing !== '0') throw new Error(`sobre una clave sin usar imprimió ${JSON.stringify(missing)}, esperaba 0`);
     if (alive('k-used') !== '0') throw new Error('k-used sigue viva: la ventana no quedó en el pasado');
     if (alive('k-other') !== '1') throw new Error('k-other dejó de estar viva: el filtro por clave no discrimina');
+  });
+}
+
+// ageForDeadline (DSL 2.26): el script con el que el arnés de los cuatro generadores envejece un plazo en documental. Retrasa
+// el `since` de la entidad y el vencimiento de su temporizador los mismos milisegundos, y pasa por el MISMO envoltorio que
+// el mongoEval del arnés (G164: con dos sentencias separadas por `;` no era mongosh válido dentro de él).
+async function deadlineAgingScenarios({ raw, probe }) {
+  const KIND = 'deadline:Reservation.expired';
+  const script = (id, ms) => printed(ageDeadlineScript({ collection: 'reservations', sinceField: 'held_since', kind: KIND }).replace(/\{id\}/g, id).replace(/\{ms\}/g, String(ms)));
+  const millis = (value) => new Date(value?.$date ?? value).getTime();
+
+  await check('MONGO-14', 'ageForDeadline retrasa el since y el temporizador a la vez, por el envoltorio del arnés', () => {
+    const seeded = raw(`
+      db.getCollection("reservations").deleteMany({});
+      db.getCollection("keel_timer").deleteMany({ _id: "${KIND}|${ID}" });
+      db.getCollection("reservations").insertOne({ _id: UUID("${ID}"), held_since: new Date("2026-01-02T00:00:00Z") });
+      db.getCollection("keel_timer").insertOne({ _id: "${KIND}|${ID}", kind: "${KIND}", due_at: new Date("2026-01-03T00:00:00Z") });
+      print("ok");
+    `);
+    if (seeded !== 'ok') throw new Error('la siembra no confirmó');
+    const moved = raw(script(ID, 3_600_000));
+    if (moved !== '1') throw new Error(`imprimió ${JSON.stringify(moved)}, esperaba 1 (el temporizador movido)`);
+    const since = millis(jsonOf(probe(`JSON.stringify(db.getCollection("reservations").findOne({ _id: UUID("${ID}") }))`)).held_since);
+    const due = millis(jsonOf(probe(`JSON.stringify(db.getCollection("keel_timer").findOne({ _id: "${KIND}|${ID}" }))`)).due_at);
+    if (since !== Date.parse('2026-01-01T23:00:00Z')) throw new Error(`held_since quedó en ${new Date(since).toISOString()}`);
+    if (due !== Date.parse('2026-01-02T23:00:00Z')) throw new Error(`due_at quedó en ${new Date(due).toISOString()}`);
   });
 }
 
@@ -564,6 +592,7 @@ const PLAN = [
       await outboxScenarios(evaluate);
       await agingScenarios(evaluate);
       await deletionAgingScenarios(evaluate);
+      await deadlineAgingScenarios(evaluate);
       await idempotencyExpiryScenarios(evaluate);
     }
   }

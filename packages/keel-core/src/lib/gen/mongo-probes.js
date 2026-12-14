@@ -147,9 +147,12 @@ export function ageClockScript({ collection, clockField }) {
  * `_id` del temporizador es `<kind>|<id>`, timer-store.js) y `{ms}`.
  */
 export function ageDeadlineScript({ collection, sinceField, kind }) {
+  // UNA expresión (G164, sonda stock-reservation-mongo, 2026-12-14): el mongoEval de los cuatro arneses la envuelve en
+  // PRINT_WRAPPER, y dos sentencias separadas por `;` dentro de ese `return (…)` no son mongosh válido. Las dos escrituras
+  // van unidas por el operador coma, entre paréntesis; imprime cuántos temporizadores movió.
   return (
-    `db.getCollection("${collection}").updateOne({ _id: UUID("{id}") }, [{ $set: { ${sinceField}: { $subtract: ["$${sinceField}", {ms}] } } }]); ` +
-    `db.getCollection("keel_timer").updateOne({ _id: "${kind}|{id}" }, [{ $set: { due_at: { $subtract: ["$due_at", {ms}] } } }])`
+    `(db.getCollection("${collection}").updateOne({ _id: UUID("{id}") }, [{ $set: { ${sinceField}: { $subtract: ["$${sinceField}", {ms}] } } }]), ` +
+    `db.getCollection("keel_timer").updateOne({ _id: "${kind}|{id}" }, [{ $set: { due_at: { $subtract: ["$due_at", {ms}] } } }]).modifiedCount)`
   );
 }
 
@@ -251,5 +254,6 @@ export function clearAbandonedScript(attempts) {
  * IMPRIME cuántos caducó. Es la sentencia de `expireIdempotencyKeyStatement` (request-idempotency.js) en documental.
  */
 export function expireIdempotencyKeyScript() {
-  return printed('db.getCollection("idempotency_record").updateMany({ "_id.idempotency_key": "{key}" }, [{ $set: { expires_at: { $subtract: ["$created_at", 1000] } } }]).modifiedCount');
+  // Sin envolver (G164): lo envuelve el mongoEval de los arneses, como `ageDeletionScript` (G163).
+  return 'db.getCollection("idempotency_record").updateMany({ "_id.idempotency_key": "{key}" }, [{ $set: { expires_at: { $subtract: ["$created_at", 1000] } } }]).modifiedCount';
 }
