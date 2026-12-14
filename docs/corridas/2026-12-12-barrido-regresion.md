@@ -148,3 +148,10 @@ y la búsqueda de 2.32 (`in`, `ne`, `$or` de regex citadas, `?sort=`) se usan ta
 nada más. Sin G. Apuntes sin G: el comentario del campo `callerScope` de keel-go («en un listado, un finder acotado que
 escribes tú») no mira que con `reads` el listado acotado ya lo emite build; y lo que cada generador pre-cablea en el
 constructor de un handler con `scoping` difiere (la nota lo cubre en los cuatro).
+
+## Gemelas documentales policy-drafts-mongo y purchase-orders-mongo (`-20261213-2233`, `-2238`)
+
+4×12/12 y 4×11/11, sin nada sin declarar ni laterales. La escritura condicional en documental (`loadExpecting`,
+`deleteLoaded` con su 404, el ETag de la versión guardada) y la guarda del agregado con los derivados calculados desde las
+hijas anidadas se usan tal como las emite build: 48 TODO legítimos y 7 README. Sin G. Apunte: la factory de spring de
+purchase-orders pasa `0` a los parámetros de los derivados (sin efecto: el getter de build calcula desde las hijas).
