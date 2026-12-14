@@ -514,7 +514,7 @@ function documentRetention(model, entity, root) {
     { symbol: 'Inject', from: '@nestjs/common' },
     { symbol: 'Injectable', from: '@nestjs/common' },
     { symbol: 'Collection', from: 'mongodb', type: true },
-    { symbol: 'Document', from: 'mongodb', type: true },
+    { symbol: 'Document as BsonDocument', from: 'mongodb', type: true },
     { symbol: 'StoredDocument', from: 'src/infrastructure/persistence/bson-values.ts', type: true },
     { symbol: 'TransactionContext', from: 'src/infrastructure/persistence/transaction-context.ts' },
     ...(uuid ? [{ symbol: 'toUuid', from: 'src/infrastructure/persistence/bson-values.ts' }, { symbol: 'fromUuid', from: 'src/infrastructure/persistence/bson-values.ts' }] : [])
@@ -527,7 +527,7 @@ function documentRetention(model, entity, root) {
     outcome = `      // then: delete. El agregado es el documento: sus hijas se van con él.
       await this.collection.deleteOne({ ${DOCUMENT_ID}: ${write} }, { session });`;
   } else {
-    const plan = { ...anonymizePlan(model, root, { document: true }), childType: 'Document' };
+    const plan = { ...anonymizePlan(model, root, { document: true }), childType: 'BsonDocument' };
     const lines = anonymizeLines(plan, idName, 'found', '      ', () => imports.push({ symbol: 'TextFold', from: 'src/infrastructure/persistence/text-fold.ts' }));
     outcome = `      // then: anonymize (D9). Un campo personal opcional queda a null y uno obligatorio recibe ${ANONYMOUS_PREFIX}<id>, que no
       // deriva del valor y conserva la unicidad. La marca ${ANONYMIZED_AT.field} lo saca del siguiente barrido (D11).
@@ -556,7 +556,7 @@ export class ${className} {
       .sort({ ${tsString(fromKey)}: 1 })
       .limit(limit)
       .toArray();
-    return documents.map((document: Document) => ${read});
+    return documents.map((document: BsonDocument) => ${read});
   }
 
   /** Lo que la retención hace con un agregado vencido, en su propia transacción. */

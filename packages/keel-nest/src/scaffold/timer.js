@@ -871,7 +871,7 @@ function mongoTimerStoreFile() {
       { symbol: 'Inject', from: '@nestjs/common' },
       { symbol: 'Injectable', from: '@nestjs/common' },
       { symbol: 'Collection', from: 'mongodb', type: true },
-      { symbol: 'Document', from: 'mongodb', type: true },
+      { symbol: 'Document as BsonDocument', from: 'mongodb', type: true },
       { symbol: 'TransactionContext', from: TRANSACTION_CONTEXT_TS },
       { symbol: 'NIL_ENTITY_ID', from: TIMER_KINDS_TS },
       { symbol: 'ClaimedTimer', from: TIMER_STORE_TS, type: true },
@@ -904,7 +904,7 @@ export class MongoTimerStore extends TimerStore {
     super();
   }
 
-  private get timers(): Collection<Document> {
+  private get timers(): Collection<BsonDocument> {
     return this.transactions.collection(COLLECTION);
   }
 

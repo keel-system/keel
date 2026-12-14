@@ -120,14 +120,14 @@ function valueObjectFunctions(model, voName, use, done = new Set()) {
     }
   }
   out.push(`/** ${vo.name} → su subdocumento. */
-function toDocument${vo.name}(value: ${vo.name}): Document {
+function toDocument${vo.name}(value: ${vo.name}): BsonDocument {
   return {
 ${writes.join(',\n')}
   };
 }
 
 /** Su subdocumento → ${vo.name}. */
-function toDomain${vo.name}(document: Document): ${vo.name} {
+function toDomain${vo.name}(document: BsonDocument): ${vo.name} {
   return new ${vo.name}(${reads.join(', ')});
 }`);
   return out;
@@ -195,16 +195,16 @@ function entityFunctions(model, entity, use, vos) {
       const sorted = ordering
         ? `.sort((a, b) => Number(a.${ordering.name}) - Number(b.${ordering.name}) || (String(a.${tie}) < String(b.${tie}) ? -1 : String(a.${tie}) > String(b.${tie}) ? 1 : 0))`
         : '';
-      reads.push(`    ${member.name}: ((${source} ?? []) as Document[]).map(toDomain${member.relation.entity})${sorted}`);
+      reads.push(`    ${member.name}: ((${source} ?? []) as BsonDocument[]).map(toDomain${member.relation.entity})${sorted}`);
     } else if (member.kind === 'relationOne') {
       reads.push(`    ${member.name}: ${source} == null ? null : toDomain${member.relation.entity}(${source})`);
     } else {
       const field = member.field;
       if (field.list && field.kind === 'composite') {
         vos.add(field.namedType);
-        reads.push(`    ${member.name}: ((${source} ?? []) as Document[]).map(toDomain${field.namedType})`);
+        reads.push(`    ${member.name}: ((${source} ?? []) as BsonDocument[]).map(toDomain${field.namedType})`);
       } else if (field.list) {
-        reads.push(`    ${member.name}: ((${source} ?? []) as Document[keyof Document][]).map((element) => ${readScalar(field, 'element', use, true)})`);
+        reads.push(`    ${member.name}: ((${source} ?? []) as BsonDocument[keyof BsonDocument][]).map((element) => ${readScalar(field, 'element', use, true)})`);
       } else if (field.kind === 'composite') {
         vos.add(field.namedType);
         reads.push(`    ${member.name}: ${field.required ? `toDomain${field.namedType}(${source})` : `${source} == null ? null : toDomain${field.namedType}(${source})`}`);
@@ -218,14 +218,14 @@ function entityFunctions(model, entity, use, vos) {
   }
   use.import({ symbol: entity.name, from: classPath(entityDir(entity), entity.name) });
   return `/** ${entity.name} → su documento${entity.isAggregateRoot ? '' : ' (anidado dentro del de su raíz)'}. */
-function toDocument${entity.name}(entity: ${entity.name}): Document {
+function toDocument${entity.name}(entity: ${entity.name}): BsonDocument {
   return {
 ${writes.join(',\n')}
   };
 }
 
 /** Su documento → ${entity.name}. */
-function toDomain${entity.name}(document: Document): ${entity.name} {
+function toDomain${entity.name}(document: BsonDocument): ${entity.name} {
   return new ${entity.name}({
 ${reads.join(',\n')}
   });
@@ -309,7 +309,7 @@ function declaredAuditStamps(model, entity) {
     const path = nestedPath(model, entity, candidate);
     if (!path) continue;
     const nodes = path.reduce(
-      (expr, { key, toMany }) => `${expr}.flatMap((node: Document) => ${toMany ? `(node.${key} ?? []) as Document[]` : `[node.${key}].filter((child) => child != null) as Document[]`})`,
+      (expr, { key, toMany }) => `${expr}.flatMap((node: BsonDocument) => ${toMany ? `(node.${key} ?? []) as BsonDocument[]` : `[node.${key}].filter((child) => child != null) as BsonDocument[]`})`,
       '[document]'
     );
     lines.push(`for (const node of ${nodes}) { ${stamps} }`);
@@ -425,7 +425,7 @@ export function renderDocumentAdapter(model, entity) {
     { symbol: 'Injectable', from: '@nestjs/common' },
     { symbol: 'ClientSession', from: 'mongodb', type: true },
     { symbol: 'Collection', from: 'mongodb', type: true },
-    { symbol: 'Document', from: 'mongodb', type: true },
+    { symbol: 'Document as BsonDocument', from: 'mongodb', type: true },
     { symbol: 'StoredDocument', from: BSON_VALUES_TS, type: true },
     { symbol: portClass(entity), from: portPath(entity) },
     { symbol: 'TransactionContext', from: TRANSACTION_CONTEXT_TS }

@@ -35,6 +35,7 @@ import { PAYMENT_DOCUMENT_DESIGNS } from './payment-designs.js';
 import { READ_SCOPE_DESIGNS } from './read-scope-designs.js';
 import { SCHEDULED_OUTPUT_DESIGNS } from './scheduled-output-designs.js';
 import { SHAPE_MATRIX_DESIGNS } from './shape-matrix.js';
+import { NAME_COLLISION_DESIGNS } from './name-collision-designs.js';
 
 /** Las listas del índice, por el nombre con que se exportan (lo que lee `subjects.test.js`). */
 export const SUBJECT_LISTS = Object.freeze({
@@ -67,7 +68,8 @@ export const SUBJECT_LISTS = Object.freeze({
   PAYMENT_DOCUMENT_DESIGNS,
   READ_SCOPE_DESIGNS,
   SCHEDULED_OUTPUT_DESIGNS,
-  SHAPE_MATRIX_DESIGNS
+  SHAPE_MATRIX_DESIGNS,
+  NAME_COLLISION_DESIGNS
 });
 
 /** Todos los sujetos, cada uno con la lista de la que sale (`list`). */

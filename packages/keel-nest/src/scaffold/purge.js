@@ -225,7 +225,7 @@ function tablePurgesFile(purges, document = false, scheduled = purges) {
       { symbol: 'Logger', from: '@nestjs/common' },
       ...(scheduled.length > 0 ? [{ symbol: 'OnModuleInit', from: '@nestjs/common', type: true }] : []),
       ...(document
-        ? [{ symbol: 'Document', from: 'mongodb', type: true }, { symbol: 'MongoClient', from: 'mongodb', type: true }]
+        ? [{ symbol: 'Document as BsonDocument', from: 'mongodb', type: true }, { symbol: 'MongoClient', from: 'mongodb', type: true }]
         : [{ symbol: 'DataSource', from: 'typeorm', type: true }]),
       { symbol: 'Configuration', from: CONFIG_TS, type: true },
       { symbol: 'DATA_SOURCE', from: TRANSACTION_CONTEXT_TS },

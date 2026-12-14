@@ -408,7 +408,7 @@ export class TransactionContext {
   }
 
   /** Una colección de la base del servicio. Sus operaciones toman la sesión de \`session()\`. */
-  collection<T extends Document = Document>(name: string): Collection<T> {
+  collection<T extends BsonDocument = BsonDocument>(name: string): Collection<T> {
     return this.db().collection<T>(name);
   }
 
@@ -488,7 +488,7 @@ export class TransactionContext {
       { symbol: 'ClientSession', from: 'mongodb', type: true },
       { symbol: 'Collection', from: 'mongodb', type: true },
       { symbol: 'Db', from: 'mongodb', type: true },
-      { symbol: 'Document', from: 'mongodb', type: true },
+      { symbol: 'Document as BsonDocument', from: 'mongodb', type: true },
       { symbol: 'MongoClient', from: 'mongodb', type: true },
       { symbol: 'DatabaseSettings', from: MONGO_SETTINGS_TS, type: true }
     ],
