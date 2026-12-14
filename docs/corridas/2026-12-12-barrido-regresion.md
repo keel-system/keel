@@ -274,3 +274,9 @@ variante `payment-checkout-mp-total` en `cs-check`. Los dos design-gaps de sprin
 4×11/11, 4×13/13 y 4×11/11 con los motores cambiados de generador, sin nada sin declarar. Sin G. El único design-gap (spring,
 purchase-orders) era del contrato formal: el `openapi.yaml` derivado declaraba anulables `lineCount` y `total`, derivados
 estructurados que sin hijas valen 0; ya no lo son (`mayBeNull` de `gen/openapi.js`).
+
+## Rotación de policy-drafts, product-catalog y lot-registry (`-20261214-1122`/`-1138`, `-1124`, `-1127`)
+
+4×12/12 (nest relanzado: setup-failed por el límite de sandboxes), 4×37/37 y lot-registry entera sobre PostgreSQL 4×14/14
+(nació sobre MySQL por la collation). Sin nada sin declarar ni laterales. Sin G. **Con esto todas las sondas se han corrido
+con al menos dos asignaciones de stack.**
