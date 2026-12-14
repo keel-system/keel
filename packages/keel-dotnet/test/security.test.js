@@ -152,6 +152,13 @@ test('el arnés: credenciales del proveedor de prueba, solo lo que el diseño ha
   const cards = plan('profile-directory').files;
   assert.match(flowTest(cards), /protected static Task<string> TokenAs\(string sub/);
   assert.doesNotMatch(flowTest(cards), / ScopedResource\(/);
+  // G158 (sonda calendar-bookings, 2026-12-13): un alta a la vez en el proveedor, para la persona y para el titular del
+  // alcance; dos peticiones de la misma persona en un Task.WhenAll chocaban en partialImport (409).
+  for (const [files, ensure] of [[cards, 'EnsurePersona'], [vault, 'EnsureScopedUser']]) {
+    const credentials = content(files, '/Support/Credentials.cs');
+    assert.match(credentials, /private static readonly SemaphoreSlim AdminLock = new\(1, 1\);/);
+    assert.match(credentials, new RegExp(`await AdminLock\\.WaitAsync\\(\\);\\s+try \\{ await ${ensure}\\(`), ensure);
+  }
   // Con Cognito el titular del alcance lo da el emulador, sin API de administración (incremento 4.3: la petición la mide
   // `npm run emulator-harness-check`).
   const vaultCognito = plan('asset-vault', 'cognito').files;

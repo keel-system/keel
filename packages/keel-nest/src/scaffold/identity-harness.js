@@ -270,7 +270,7 @@ export async function tokenAs(sub: string, claims: Readonly<Record<string, strin
   // Los claims QUITADOS también entran en la clave: «sin email» es otro token que «con email».
   const key = \`persona|\${sub}|\${role}|\${JSON.stringify(wanted)}|\${Object.keys(claims).sort().join(',')}\`;
   return cachedToken(key, async () => {
-    await ensurePersona(sub, role, wanted, Object.keys(claims));
+    await serializedAdmin(() => ensurePersona(sub, role, wanted, Object.keys(claims)));
     return requestToken({
       grant_type: 'password',
       client_id: credential('AUTH_TEST_CLIENT', ${tsString(userTestClient(model))}),
@@ -405,7 +405,7 @@ export async function tokenWithScope(role: string, ...values: readonly string[])
   const wanted = [...new Set(values)].sort();
   const username = \`scoped-\${role}-\${javaStringHash(wanted.join('\\n'))}\`;
   return cachedToken(\`scope:\${username}\`, async () => {
-    await ensureScopedUser(username, role, wanted);
+    await serializedAdmin(() => ensureScopedUser(username, role, wanted));
     return requestToken({
       grant_type: 'password',
       client_id: credential('AUTH_TEST_CLIENT', ${tsString(userTestClient(model))}),
@@ -549,6 +549,18 @@ function javaStringHash(text: string): string {
 function keycloakAdminSection(model) {
   const admin = keycloakAdminCredentials();
   return `
+let adminQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Un alta en el proveedor a la vez (G158, sonda calendar-bookings, 2026-12-13): dos peticiones de la misma persona en un
+ * \`Promise.all\` se intercalaban en sus await y chocaban en \`partialImport\` (409). Como el \`synchronized\` de keel-spring.
+ */
+function serializedAdmin<T>(work: () => Promise<T>): Promise<T> {
+  const run = adminQueue.then(work, work);
+  adminQueue = run.catch(() => undefined);
+  return run;
+}
+
 /** El id del usuario con ese username (Keycloak lo guarda en minúsculas), o null. */
 async function personaUserId(admin: string, username: string): Promise<string | null> {
   const users = (await personaAdmin(admin, 'GET', \`/users?exact=true&username=\${encodeURIComponent(username)}\`)) as Array<{ id: string; username: string }>;

@@ -309,7 +309,11 @@ function personaSection(model) {
         var key = $"persona|{sub}|{role}|{JsonSerializer.Serialize(wanted)}|{string.Join(',', claims.Keys.OrderBy(name => name, StringComparer.Ordinal))}";
         return Cached(key, async () =>
         {
-            await EnsurePersona(sub, role, wanted, [.. claims.Keys]);
+            // G158 (sonda calendar-bookings, 2026-12-13): un alta a la vez; dos peticiones de la misma persona en un
+            // Task.WhenAll chocaban en partialImport (409) y los diccionarios de abajo no son seguros entre hilos.
+            await AdminLock.WaitAsync();
+            try { await EnsurePersona(sub, role, wanted, [.. claims.Keys]); }
+            finally { AdminLock.Release(); }
             return await PasswordGrant(sub);
         });
     }
@@ -449,7 +453,9 @@ function scopedTokenSection(model) {
         var username = $"scoped-{role}-{JavaStringHash(string.Join('\\n', wanted))}";
         return Cached($"scope:{username}", async () =>
         {
-            await EnsureScopedUser(username, role, wanted);
+            await AdminLock.WaitAsync();
+            try { await EnsureScopedUser(username, role, wanted); }
+            finally { AdminLock.Release(); }
             return await PasswordGrant(username);
         });
     }
@@ -588,6 +594,9 @@ function adminSection(model) {
         var users = (await Admin(admin, HttpMethod.Get, $"/users?exact=true&username={Uri.EscapeDataString(username)}"))!.AsArray();
         return users.FirstOrDefault(user => string.Equals(user?["username"]?.GetValue<string>(), username, StringComparison.OrdinalIgnoreCase))?["id"]?.GetValue<string>();
     }
+
+    /// <summary>Un alta en el proveedor a la vez (G158, sonda calendar-bookings, 2026-12-13): dos peticiones de la misma persona en un Task.WhenAll chocaban en partialImport (409).</summary>
+    private static readonly SemaphoreSlim AdminLock = new(1, 1);
 
     /// <summary>Token de administración del realm master, con las credenciales de test-credentials.env.</summary>
     private static async Task<string> AdminToken()

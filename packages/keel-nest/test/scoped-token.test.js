@@ -73,12 +73,15 @@ function fakeKeycloak({ dropAttributes = false } = {}) {
   );
 }
 
-async function loadIdentity() {
+async function loadIdentity(unserialized = false) {
   const { files, model } = planFixture('asset-vault', { stack: STACK });
   const flow = files.find((f) => f.path === 'test/integration/support/flow.ts').content;
   assert.ok(flow.includes('export async function tokenWithScope(role: string, ...values: readonly string[]): Promise<string>'));
   // La sección de identidad sola, con lo que toma de la cabecera de flow.ts.
-  const source = `import fs from 'node:fs';\nimport path from 'node:path';\ntype Headers = Record<string, string>;\n${identitySection(model)}`;
+  let section = identitySection(model);
+  // El sabotaje de G158: el cerrojo de la administración deja pasar todo a la vez.
+  if (unserialized) section = section.replace('const run = adminQueue.then(work, work);', 'const run = work();');
+  const source = `import fs from 'node:fs';\nimport path from 'node:path';\ntype Headers = Record<string, string>;\n${section}`;
   const { load } = transpileTree([{ path: 'src/identity.ts', content: source }]);
   return load('src/identity.ts');
 }
@@ -110,6 +113,23 @@ test('asset-vault: tokenWithScope da de alta al usuario del rol con ESOS valores
   const both = [...keycloak.users.values()].find((u) => u.attributes?.vaults?.length === 2);
   assert.deepEqual(both.attributes.vaults, ['A', 'B']);
 });
+
+// G158 (sonda calendar-bookings, 2026-12-13): dos peticiones a la vez del mismo titular no dan de alta dos usuarios. Sin el
+// cerrojo de la administración se intercalan en sus await (en keel-dotnet chocaban en partialImport, 409).
+for (const unserialized of [false, true]) {
+  test(`dos tokenWithScope a la vez del mismo titular dan de alta ${unserialized ? 'DOS usuarios sin el cerrojo (sabotaje)' : 'UN usuario (G158)'}`, async (t) => {
+    const keycloak = await fakeKeycloak();
+    t.after(() => keycloak.server.close());
+    process.env.AUTH_TOKEN_URL = `http://127.0.0.1:${keycloak.port}/realms/asset-vault/protocol/openid-connect/token`;
+    t.after(() => delete process.env.AUTH_TOKEN_URL);
+    const { tokenWithScope } = await loadIdentity(unserialized);
+    await Promise.allSettled([tokenWithScope('vault-reader', 'C'), tokenWithScope('vault-reader', 'C')]);
+    const same = [...keycloak.users.values()].filter((u) => u.username === 'scoped-vault-reader-43');
+    // Sin el cerrojo, las dos ven que no existe y las dos lo crean: es lo que mide que el cerrojo sirva.
+    if (unserialized) assert.ok(same.length > 1, `el sabotaje no se ve: ${same.length} usuario(s)`);
+    else assert.equal(same.length, 1, `usuarios dados de alta: ${same.length}`);
+  });
+}
 
 test('si el realm descarta el atributo, tokenWithScope muere nombrando al usuario, no con un 403 lejano', async (t) => {
   const keycloak = await fakeKeycloak({ dropAttributes: true });
