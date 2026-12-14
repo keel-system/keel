@@ -204,3 +204,14 @@ file-vault-mongo: 4×13/13, con dos huecos del generador:
 
 4×13/13, sin nada sin declarar ni laterales. G165: nadie toca el adaptador de nest (sale en verde sin reformar). G166: los
 cuatro escenarios de caché usan `setField` del arnés y ningún agente escribe un `updateOne` a mano. **Ciclo cerrado.**
+
+## Gemelas documentales product-catalog-mongo y job-dispatch-cycles-mongo con otel (`-20261214-0310`, `-0312`)
+
+4×37/37 y 4×12/12, sin nada sin declarar ni laterales. Los lotes por elemento, el `?sort=`, la guarda del agregado, la caché,
+el reclamo con `findAndModify` y la telemetría (ningún span, métrica ni logger propio) se usan tal como los emite build:
+52 TODO legítimos y 6 README. Sin G. Apunte: spring y go consultan el sku antes de crear porque la regla del diseño lo pide
+en prosa (la constraint sigue arbitrando; inocuo).
+
+**Con esto, todas las sondas relacionales que tienen sentido en documental tienen gemela** (version-contention no: la
+contención del arnés es solo relacional). Balance de las gemelas: 13 sondas × 4 generadores sobre MongoDB; seis huecos del
+generador (G160-G166 salvo G162, que es de notas), todos con su control limpio.
