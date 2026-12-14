@@ -139,3 +139,12 @@ copia la condición de INVALID_TIME_SLOT. G162: ningún agente se inventa un rec
 G162 (un tick más largo que el arriendo) queda acotada por `drainBudgetMs` (60 s < 120 s de `leaseMs`, T4): solo una pasada
 sola patológicamente lenta lo superaría, y aun así el diseño relee y la clave por contenido evita el efecto doble. **Ciclo
 cerrado.**
+
+## Gemelas documentales case-files-mongo y title-search-mongo (`case-files-mongo-20261213-2138`, `title-search-mongo-20261213-2156` y `-2225`)
+
+4×13/13 y 4×16/16 (dotnet de title-search se relanzó: setup-failed por el límite de sandboxes), sin nada sin declarar ni
+laterales. La lectura acotada en documental (`loadScoped` y el listado acotado, resolviendo los `_id` de la otra colección)
+y la búsqueda de 2.32 (`in`, `ne`, `$or` de regex citadas, `?sort=`) se usan tal como las emite build: 33 TODO legítimos y
+nada más. Sin G. Apuntes sin G: el comentario del campo `callerScope` de keel-go («en un listado, un finder acotado que
+escribes tú») no mira que con `reads` el listado acotado ya lo emite build; y lo que cada generador pre-cablea en el
+constructor de un handler con `scoping` difiere (la nota lo cubre en los cuatro).
