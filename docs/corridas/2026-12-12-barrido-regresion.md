@@ -187,3 +187,15 @@ indisponible: ahora lo dice en los cuatro (`AUTHORIZE_REJECTION_NOTE`). Sin G.
 
 4×23/23 con los tres brokers sobre MongoDB, sin nada sin declarar ni laterales; nadie toca el arnés (la huella baja en uno en
 nest, dotnet y go). **Ciclo cerrado.**
+
+## Gemelas documentales file-vault-mongo y job-dispatch-cycles-mongo (`-20261214-0200`, `-0202`)
+
+job-dispatch-cycles-mongo: 4×12/12, limpia (los cuatro usan `awaitTimerTick` y el reclamo de cola y de rescate de build).
+file-vault-mongo: 4×13/13, con dos huecos del generador:
+- **G165 (keel-nest)**: la raíz `Document` chocaba con el `Document` de mongodb que importa el adaptador documental (no
+  compilaba); el agente renombró el import sin declararlo (audit en rojo). Import con alias `BsonDocument` en los emisores
+  documentales, y sujeto compartido `dispatch-document-root[-mongo]`. El primer intento dejó `table-purges.ts` usando el
+  `Document` global del DOM (lo cazó `ts-check`); corregido.
+- **G166 (neutral, el arnés de los cuatro)**, que el audit no veía (los reescritos eran pruebas nuevas): `setField` solo
+  existía en relacional y los agentes de pruebas mandan usarlo; los cuatro escribieron a mano un `updateOne` adivinando la
+  colección (nest recorría todas). Rama documental en los cuatro, con MONGO-15 en `mongo-check`.
