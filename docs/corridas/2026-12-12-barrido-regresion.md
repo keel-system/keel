@@ -155,3 +155,12 @@ constructor de un handler con `scoping` difiere (la nota lo cubre en los cuatro)
 `deleteLoaded` con su 404, el ETag de la versión guardada) y la guarda del agregado con los derivados calculados desde las
 hijas anidadas se usan tal como las emite build: 48 TODO legítimos y 7 README. Sin G. Apunte: la factory de spring de
 purchase-orders pasa `0` a los parámetros de los derivados (sin efecto: el getter de build calcula desde las hijas).
+
+## Gemelas documentales profile-directory-mongo y lot-registry-mongo (`-20261213-2318`, `-20261214-0006`)
+
+lot-registry-mongo: 4×14/14, sin laterales (texto plegado y unicidad en documental). profile-directory-mongo: 4×37/37, y
+los CUATRO agentes declararon lo mismo en generator-gaps.yaml: **G163 (neutral, el arnés de los cuatro)**. El script
+documental de `ageDeletion` (`ageDeletionScript`) traía su propio `print((function () { … })());` y el `mongoEval` del
+arnés lo volvía a envolver: en spring, SyntaxError de mongosh (FL-CRD-007, -B y -C caían en la siembra); en los otros tres,
+la última línea no era la cuenta. Su red (MONGO-12 de `mongo-check`) lo ejecutaba en crudo y no por el envoltorio del arnés.
+Arreglado sin envolver, y MONGO-12 lo pasa ahora por `printed`.
