@@ -130,3 +130,12 @@ lectura acotada de la hija, el disparo manual y el desenlace degradado se usan s
 Los dos design-gaps de spring son ruido (el nombre de un índice lo deriva el generador; FL-CAL-001 se observa por
 diferencia). Instrumento: `extendsAtMemberLevel` de `corrida-metrics.js` da por «reformado» un adaptador ampliable al que se
 le inyecta una dependencia en el constructor (`keepsBuildOutsideHoles` ya lo exime).
+
+## Control de G160-G162 (`calendar-bookings-mongo-20261213-2108`)
+
+4×11/11, sin nada sin declarar ni laterales. G160: nadie toca MongoIndexConfig ni sus equivalentes (los índices de Booking
+los emite build). G161: los cuatro adelantan `ensureInvariants()` en el alta (go también, en `room_behavior.go`); nadie
+copia la condición de INVALID_TIME_SLOT. G162: ningún agente se inventa un reclamo en el barrido. La pregunta abierta de
+G162 (un tick más largo que el arriendo) queda acotada por `drainBudgetMs` (60 s < 120 s de `leaseMs`, T4): solo una pasada
+sola patológicamente lenta lo superaría, y aun así el diseño relee y la clave por contenido evita el efecto doble. **Ciclo
+cerrado.**
