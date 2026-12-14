@@ -191,7 +191,7 @@ function requestBody(context, operation, inputs, shape) {
   const name = `${capitalize(operation.name)}Request`;
   return {
     required: shape.bodyRequired,
-    content: { 'application/json': { schema: context.schema(name, () => objectSchema(context, inputs, { input: true })) } }
+    content: { 'application/json': { schema: context.schema(name, () => objectSchema(context, inputs, { input: true, nullableOptional: true })) } }
   };
 }
 
@@ -340,12 +340,20 @@ function statusIn(error, operationName) {
 
 // ─── Esquemas ────────────────────────────────────────────────────────────────
 
-/** Un objeto de entrada: las cotas del diseño, y obligatorio lo que declara presencia. */
-function objectSchema(context, fields, { input }) {
+/**
+ * Un objeto de entrada: las cotas del diseño, y obligatorio lo que declara presencia. En un cuerpo JSON (`nullableOptional`),
+ * un opcional admite también `null`, que el contrato del cable lee como «sin valor» (wire-contract.md § Nulos y § Listas):
+ * salvo una lista, que nunca es null, y el opcional de un PATCH cuyo homónimo de la entidad es obligatorio
+ * (`patchNotNull`), cuyo null es un 400. Sin esto el contrato decía que un `null` explícito no valía, y el servidor lo
+ * aceptaba (design-gap de la sonda template-markers con Cognito, 2026-12-14).
+ */
+function objectSchema(context, fields, { input, nullableOptional = false }) {
   const properties = {};
   const required = [];
   for (const field of fields) {
-    properties[field.wireName ?? field.name] = personalMark(fieldSchema(context, field, { input }), field);
+    const schema = fieldSchema(context, field, { input });
+    const nullable = nullableOptional && !field.required && !field.list && !field.patchNotNull;
+    properties[field.wireName ?? field.name] = personalMark(nullable ? orNull(schema) : schema, field);
     if (field.required) required.push(field.wireName ?? field.name);
   }
   return { type: 'object', properties, required: required.length > 0 ? required : undefined };
