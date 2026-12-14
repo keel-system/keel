@@ -178,7 +178,13 @@ test('una interna que SÍ tiene disparador no se avisa', () => {
     messaging: { subscriptions: { AlgoPasó: { triggers: 'aplicar' } } }
   });
 
-  for (const { warnings } of [conSchedule, porSuscripcion]) {
+  // La que otra operación declara despachar (`dispatches`, DSL 2.21) la despacha el CommandDispatcher de build
+  // (sonda template-markers, 2026-12-13: el aviso salía igual, aunque el enlace ya no estaba solo en la prosa).
+  const despachada = checkSupportedFeatures(manifest, {
+    'use-cases': { operations: { encolar: { schedule: { cron: '* * * * *' }, dispatches: ['enviar'] }, enviar: { internal: true } } }
+  });
+
+  for (const { warnings } of [conSchedule, porSuscripcion, despachada]) {
     assert.deepEqual(warnings.filter((w) => w.includes('sin ningún disparador generado')), []);
   }
 });

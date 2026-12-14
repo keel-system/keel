@@ -166,6 +166,9 @@ export function checkSupportedFeatures(manifest, layers) {
   const orphanInternal = [];
   const paymentOutcomes = new Set(Object.values(layers?.payments?.outcomes ?? {}));
   const deadlineBy = new Set(declaredDeadlines(layers).map(({ deadline }) => deadline.by));
+  const dispatchedByAnother = new Set(
+    Object.values(layers?.['use-cases']?.operations ?? {}).flatMap((operation) => operation?.dispatches ?? [])
+  );
   for (const [opName, op] of Object.entries(layers?.['use-cases']?.operations ?? {})) {
     if (op?.internal !== true) continue;
     if (op.schedule !== undefined) continue;
@@ -175,6 +178,9 @@ export function checkSupportedFeatures(manifest, layers) {
     if (paymentOutcomes.has(opName)) continue;
     // La operación `by` de un plazo (DSL 2.26) la despacha el cronómetro que emite build.
     if (deadlineBy.has(opName)) continue;
+    // La que otra operación declara despachar (`dispatches`, DSL 2.21) tampoco: la despacha el CommandDispatcher que
+    // emite build, como dice `orphanInternalOperations` de keel-core (sonda template-markers, 2026-12-13).
+    if (dispatchedByAnother.has(opName)) continue;
     orphanInternal.push(opName);
   }
   // La consecuencia cara solo existe si entre reclamar y actuar hay I/O externo: es lo
