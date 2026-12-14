@@ -72,7 +72,7 @@ test('sin una operación de listado que la lea, no hay lote', () => {
 test('rama documental: las hijas salen por posición y, ante empate, por id', () => {
   const { files } = planFixture('inspection-reports', { stack: { database: 'mongodb', broker: 'kafka' } });
   const adapter = files.find((f) => f.path.endsWith('inspection-report-repository-impl.ts')).content;
-  const match = /sections: \(\(document\.sections \?\? \[\]\) as Document\[\]\)\.map\(toDomainReportSection\)\.sort\((\(a, b\) => .*)\),\n/.exec(adapter);
+  const match = /sections: \(\(document\.sections \?\? \[\]\) as BsonDocument\[\]\)\.map\(toDomainReportSection\)\.sort\((\(a, b\) => .*)\),\n/.exec(adapter);
   assert.ok(match, adapter);
   const compare = new Function(`return ${match[1]};`)();
   const sections = [

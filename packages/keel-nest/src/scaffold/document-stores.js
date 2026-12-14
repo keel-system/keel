@@ -534,14 +534,14 @@ export function documentPurgeMethod() {
     what: string,
     collection: string,
     field: string,
-    predicate: Document | null,
+    predicate: BsonDocument | null,
     cutoff: Date,
     batch: { readonly batchSize: number; readonly maxBatches: number }
   ): Promise<number> {
     const documents = this.transactions.collection(collection);
     // La frontera y el borrado llevan la MISMA condición: la frontera tiene que contar lo que el borrado se
     // lleva, o el lote deja de medir lo que dice.
-    const before = (bound: Document) => ({ ...(predicate ?? {}), [field]: bound });
+    const before = (bound: BsonDocument) => ({ ...(predicate ?? {}), [field]: bound });
     return batchedPurge({
       what,
       batchSize: batch.batchSize,
