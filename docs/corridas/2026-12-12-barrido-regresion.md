@@ -230,3 +230,11 @@ en `go-check --token`. Pendiente sin G: la validación en vivo de Cognito de un 
 
 13/13, sin nada sin declarar ni laterales: compila y el alcance por recurso con el claim `offices` del emulador funciona.
 **Ciclo cerrado.**
+
+## Cognito con clientes máquina (`template-markers-20261214-0523`, `mailer-guard-mongo-20261214-0522`)
+
+(La primera tanda, `-0357`/`-0359`, cayó por el límite de uso: relanzadas.) 4×11/11 y 4×15/15. **G168 (el arnés de los
+cuatro)**: con Cognito el `client_id` de un cliente máquina lo genera el proveedor, y los `credentialKeys` de un alta tienen que
+llevarlo; el arnés no lo exponía (spring lo tenía privado y dos agentes lo hicieron protected; dotnet lo añadió; nest y go lo
+rodearon y lo dieron como design-gap, cinco design-gaps en total que dicen lo mismo). `clientId`/`ClientId`/`s.ClientID`
+público en los cuatro y la línea en los agentes de pruebas.
