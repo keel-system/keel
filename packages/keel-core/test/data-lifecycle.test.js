@@ -100,7 +100,9 @@ test('ageDeletion: las raíces de borrado lógico, con la tabla y la colección 
   const script = ageDeletionScript({ collection: 'contact_cards' });
   assert.match(script, /UUID\("\{id\}"\), deletedAt: \{ \$ne: null \}/);
   assert.match(script, /\$subtract: \["\$deletedAt", \{ms\}\]/);
-  assert.ok(script.startsWith(PRINT_WRAPPER.prefix), 'imprime cuántos envejeció');
+  // G163: sin envolver; lo envuelve (e imprime) el mongoEval de los arneses, y dos envoltorios no son mongosh válido.
+  assert.ok(!script.includes(PRINT_WRAPPER.prefix), 'el script no lleva su propio print');
+  assert.match(script, /\.modifiedCount$/);
   assert.match(AGE_DELETION_MISS, /después del DELETE/);
 });
 

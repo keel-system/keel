@@ -161,7 +161,10 @@ export function ageDeadlineScript({ collection, sinceField, kind }) {
  */
 export function ageDeletionScript({ collection }) {
   const mark = DELETED_AT.field;
-  return printed(`db.getCollection("${collection}").updateOne({ _id: UUID("{id}"), ${mark}: { $ne: null } }, [{ $set: { ${mark}: { $subtract: ["$${mark}", {ms}] } } }]).modifiedCount`);
+  // Sin envolver (G163, sonda profile-directory-mongo, 2026-12-14): el mongoEval de los cuatro arneses ya lo envuelve en
+  // PRINT_WRAPPER, y con el print propio quedaba un `;` dentro del paréntesis (SyntaxError en mongosh, o sin la cuenta).
+  // Los cuatro agentes lo corrigieron a mano. MONGO-12 lo ejecuta ahora por el mismo envoltorio que el arnés.
+  return `db.getCollection("${collection}").updateOne({ _id: UUID("{id}"), ${mark}: { $ne: null } }, [{ $set: { ${mark}: { $subtract: ["$${mark}", {ms}] } } }]).modifiedCount`;
 }
 
 /**

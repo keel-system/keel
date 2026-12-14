@@ -437,7 +437,8 @@ async function agingScenarios({ raw, probe }) {
 // colección. Tiene que retrasar `deletedAt` solo en un documento YA borrado, de forma relativa, e IMPRIMIR cuántos tocó:
 // el arnés exige un 1, así que un 0 sobre lo borrado o un 1 sobre lo vivo serían un escenario mal fabricado sin fallar.
 async function deletionAgingScenarios({ raw, probe }) {
-  const script = (id, days) => ageDeletionScript({ collection: 'contact_cards' }).replace('{id}', id).replace('{ms}', String(days * 86_400_000));
+  // Por el MISMO envoltorio que pone el mongoEval de los arneses (G163): ejecutarlo en crudo dejó pasar un print doble.
+  const script = (id, days) => printed(ageDeletionScript({ collection: 'contact_cards' }).replace('{id}', id).replace('{ms}', String(days * 86_400_000)));
   const DAY = 86_400_000;
   const readCard = (id) => jsonOf(probe(`JSON.stringify(db.getCollection("contact_cards").findOne({ _id: UUID("${id}") }))`));
   const millis = (value) => new Date(value?.$date ?? value).getTime();
