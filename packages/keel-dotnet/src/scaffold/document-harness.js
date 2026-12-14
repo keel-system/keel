@@ -11,6 +11,7 @@
 //     countDocuments devuelve cadena vacía, y la cadena vacía se parece a un cero.
 
 import { CLOCK, setStateScript, ageClockScript, holdClockScript, missingClockCountScript, ageDeadlineScript, fireTimerScript } from '@keel-system/keel-core/gen/mongo-probes';
+import { documentSetFieldMembers } from './set-field.js';
 import { documentAgingMembers, fireAgedCall, fireScheduleCall, fireTimerMembers } from './timer.js';
 import { rescueProbes } from '@keel-system/keel-core/gen';
 import { documentShape } from '@keel-system/keel-core/gen/document';
@@ -42,8 +43,10 @@ export function documentFlowMembers(model, probe) {
   // El cronómetro (inc. 8 del plan 2.26): FireTimer, y los helpers que adelantan el barrido tras fabricar su precondición.
   // El borrado envejecido (DSL 2.28): AgeDeletion, con el script de keel-core.
   const deletions = documentDeletionAgingMembers(model);
-  members.push(...rescue, ...aging, ...deadlines, ...deletions, ...documentIdempotencyExpiryMembers(model), ...fireTimerMembers(model, fireTimerScript));
-  if (rescue.length > 0 || aging.length > 0 || deadlines.length > 0 || deletions.length > 0) {
+  // El campo cambiado por detrás del servicio (G166): SetField, con el script de keel-core.
+  const settable = documentSetFieldMembers(model);
+  members.push(...rescue, ...aging, ...deadlines, ...deletions, ...documentIdempotencyExpiryMembers(model), ...fireTimerMembers(model, fireTimerScript), ...settable);
+  if (rescue.length > 0 || aging.length > 0 || deadlines.length > 0 || deletions.length > 0 || settable.length > 0) {
     members.push(`    /// <summary>Un id de documento para un script: valida la forma antes de meterlo dentro de <c>UUID("…")</c>.</summary>
     private static string DocumentId(string id) =>
         Guid.TryParseExact(id, "D", out _) ? id : throw new ArgumentException($"No es un id: '{id}'", nameof(id));`);

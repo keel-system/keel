@@ -11,6 +11,7 @@
 //     fallar. Por eso el id se valida antes de meterlo.
 
 import { DATABASES } from '@keel-system/keel-core/gen/infra-catalog';
+import { documentSetFieldMembers } from './set-field.js';
 import { usesDocument } from '@keel-system/keel-core/gen/features';
 import { documentDeadlineAgingMembers, fireAgedCall, fireAgedMember, fireScheduleCall, fireScheduleMember } from './timer.js';
 import { documentDeletionAgingMembers } from './data-lifecycle.js';
@@ -108,6 +109,8 @@ func (s *Scenario) MongoEval(script string) string {
   members.push(...documentDeletionAgingMembers(model));
   // La clave de idempotencia caducada (G74): ExpireIdempotencyKey, con el script de keel-core.
   members.push(...documentIdempotencyExpiryMembers(model));
+  // El campo cambiado por detrás del servicio (G166): SetField, con el script de keel-core.
+  members.push(...documentSetFieldMembers(model));
   // Quien mete un id en un script: el rescate, la reconciliación, los plazos y el borrado. Sin ninguno, sería una función sin usar.
   if (members.length > 1) {
     members.push(String.raw`func (s *Scenario) documentID(id string) string {

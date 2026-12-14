@@ -10,6 +10,7 @@
 // actualiza: el campo se cambia por detrás, sin las reglas del servicio.
 
 import { snakeCase } from './naming.js';
+import { documentShape } from './document.js';
 
 export const SET_FIELD_ENGINES = Object.freeze(['postgresql', 'mysql']);
 
@@ -69,3 +70,43 @@ export const SET_FIELD_SABOTAGES = Object.freeze({
   // La CLI del arnés sin `--default-character-set=utf8mb4`.
   'cli-charset': { breaks: ['SF-6'], onlyIn: 'mysql' }
 });
+
+/**
+ * La rama DOCUMENTAL de `setField` (G166, gemela file-vault-mongo, 2026-12-14): el arnés solo la tenía en relacional, los
+ * agentes de pruebas de los cuatro mandaban usarla igual, y los cuatro escribieron a mano un `updateOne` adivinando la
+ * colección (keel-nest recorría todas). Las raíces y los campos escalares, como en relacional, con su colección y la ruta
+ * con que el documento guarda cada campo (`documentShape`, el mismo mapeo que escribe el adaptador).
+ */
+export function settableDocumentFields(model) {
+  if (model.persistenceKind !== 'document') return [];
+  return (model.entities ?? [])
+    .filter((entity) => entity.persisted && entity.isAggregateRoot)
+    .map((entity) => {
+      const shape = documentShape(model, entity);
+      return Object.freeze({
+        entity: entity.name,
+        collection: entity.collectionName,
+        fields: entity.fields
+          .filter((field) => !field.isId && !field.list && field.kind !== 'composite' && field.name !== 'lockVersion')
+          .map((field) => ({ name: field.name, path: shape.find((entry) => entry.member === field.name)?.name }))
+          .filter((field) => field.path)
+          .map((field) => Object.freeze(field))
+      });
+    })
+    .filter((target) => target.fields.length > 0);
+}
+
+/**
+ * El script de mongosh que pone `{value}` (un literal JSON ya escrito) en el campo `path` del documento `{id}` y devuelve
+ * cuántos documentos casaron con el id: el arnés exige un 1, también si el valor no cambia (`matchedCount`, no
+ * `modifiedCount`). Una expresión sin envolver: la envuelve el `mongoEval` del arnés (G163).
+ */
+export function setFieldScript({ collection }, path) {
+  return `db.getCollection("${collection}").updateOne({ _id: UUID("{id}") }, { $set: { "${path}": {value} } }).matchedCount`;
+}
+
+/**
+ * Cómo viaja un TEXTO como valor del script documental: en base64, decodificado por mongosh. Así ninguno de los cuatro
+ * arneses escapa comillas ni barras a mano (un número o un booleano van tal cual).
+ */
+export const SET_FIELD_TEXT_VALUE = Object.freeze({ prefix: 'Buffer.from("', suffix: '", "base64").toString("utf8")' });

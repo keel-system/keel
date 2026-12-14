@@ -25,6 +25,7 @@ import {
   clearAbandonedScript,
   expireIdempotencyKeyScript
 } from '../src/lib/gen/mongo-probes.js';
+import { SET_FIELD_TEXT_VALUE, setFieldScript } from '../src/lib/gen/set-field.js';
 
 const ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const filled = (text) => text.replace(/\{id\}/g, ID).replace(/\{ms\}/g, '1000').replace(/\{key\}/g, 'k-1');
@@ -43,7 +44,9 @@ const SCRIPTS = {
   outboxPendingOfType: fill(outboxPendingOfTypeScript(), 'OrderPlaced'),
   abandonOutbox: fill(abandonOutboxScript(40), 'OrderPlaced'),
   clearAbandoned: clearAbandonedScript(40),
-  expireIdempotencyKey: expireIdempotencyKeyScript()
+  expireIdempotencyKey: expireIdempotencyKeyScript(),
+  // G166: el valor de un texto, en base64 como lo compone el arnés.
+  setField: setFieldScript({ collection: 'documents' }, 'title').replace('{value}', `${SET_FIELD_TEXT_VALUE.prefix}SG9sYQ==${SET_FIELD_TEXT_VALUE.suffix}`)
 };
 
 for (const [name, script] of Object.entries(SCRIPTS)) {

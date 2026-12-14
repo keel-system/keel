@@ -57,6 +57,7 @@ import {
   expireIdempotencyKeyScript,
   printed
 } from '@keel-system/keel-core/gen/mongo-probes';
+import { SET_FIELD_TEXT_VALUE, setFieldScript } from '@keel-system/keel-core/gen/set-field';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturesDir = path.join(here, '..', '..', '..', 'fixtures', 'designs');
@@ -522,6 +523,29 @@ async function deadlineAgingScenarios({ raw, probe }) {
   });
 }
 
+// setField (G166): el script con el que el arnés de los cuatro cambia un campo de un documento por detrás del servicio, por
+// el MISMO envoltorio que su mongoEval y con el texto en base64 como lo compone. Tiene que escribir el texto tal cual (tildes y
+// comillas incluidas) en la ruta del campo, contar 1 aunque el valor no cambie y 0 si el documento no existe.
+async function setFieldScenarios({ raw, probe }) {
+  const text = 'Títulø "con" comillas \\ y barra';
+  const literal = `${SET_FIELD_TEXT_VALUE.prefix}${Buffer.from(text, 'utf8').toString('base64')}${SET_FIELD_TEXT_VALUE.suffix}`;
+  const script = (id) => printed(setFieldScript({ collection: 'documents' }, 'title').replace('{id}', id).replace('{value}', literal));
+
+  await check('MONGO-15', 'setField escribe el texto tal cual en la ruta del campo y cuenta el documento', () => {
+    const seeded = raw(`
+      db.getCollection("documents").deleteMany({});
+      db.getCollection("documents").insertOne({ _id: UUID("${ID}"), title: "original" });
+      print("ok");
+    `);
+    if (seeded !== 'ok') throw new Error('la siembra no confirmó');
+    if (raw(script(ID)) !== '1') throw new Error('no contó el documento');
+    if (raw(script(ID)) !== '1') throw new Error('con el mismo valor no contó el documento: el arnés lo daría por inexistente');
+    if (raw(script(OTHER_ID)) !== '0') throw new Error('contó un documento que no existe');
+    const stored = jsonOf(probe(`JSON.stringify(db.getCollection("documents").findOne({ _id: UUID("${ID}") }))`)).title;
+    if (stored !== text) throw new Error(`guardó ${JSON.stringify(stored)}, esperaba ${JSON.stringify(text)}`);
+  });
+}
+
 // El conflicto de escritura TRANSITORIO, que el UseCaseMediator del modelo documental reintenta
 // (hallazgo 7 de R9). Aquí no hay script del generador que probar: lo que se comprueba es la
 // PREMISA de la que depende ese Java, contra un mongod real y no contra la documentación, que no la
@@ -593,6 +617,7 @@ const PLAN = [
       await agingScenarios(evaluate);
       await deletionAgingScenarios(evaluate);
       await deadlineAgingScenarios(evaluate);
+      await setFieldScenarios(evaluate);
       await idempotencyExpiryScenarios(evaluate);
     }
   }

@@ -31,7 +31,7 @@ import {
 import { needsMessagingProvisioning } from './messaging-provisioning.js';
 import { modelDeadlines } from '@keel-system/keel-core/gen/deadlines';
 import { AGE_DELETION_ENGINES, AGE_DELETION_MISS, ageDeletionStatement, deletionAgingTargets } from '@keel-system/keel-core/gen/data-lifecycle';
-import { SET_FIELD_ENGINES, SET_FIELD_MISS, setFieldStatement, settableFields } from '@keel-system/keel-core/gen/set-field';
+import { SET_FIELD_ENGINES, SET_FIELD_MISS, SET_FIELD_TEXT_VALUE, setFieldScript, setFieldStatement, settableDocumentFields, settableFields } from '@keel-system/keel-core/gen/set-field';
 import { CONTENTION_ENGINES, CONTENTION_HELD_FILE, CONTENTION_HELD_TIMEOUT_MS, CONTENTION_NOT_HELD, CONTENTION_SCRIPT_FILE, CONTENTION_WAIT_SECONDS, contentionScript, contentionShell, contentionTargets, heldProbe } from '@keel-system/keel-core/gen/version-contention';
 import {
   EXPIRABLE_IDEMPOTENCY_KEY,
@@ -5553,6 +5553,8 @@ ${exitCheck}        } catch (InterruptedException e) {
  * adivinaban la tabla y el literal del id.
  */
 export function setFieldSection(model) {
+  const documentTargets = settableDocumentFields(model);
+  if (documentTargets.length > 0) return documentSetFieldSection(documentTargets);
   const entry = dbEntry(model);
   const engine = model.stack?.database;
   const targets = settableFields(model);
@@ -7475,4 +7477,42 @@ public class FailureCapture implements TestWatcher, LifecycleMethodExecutionExce
         }
     }
 }`;
+}
+
+/** La rama documental de `setField` (G166): el script de keel-core por `mongoEval`, con el texto en base64. */
+function documentSetFieldSection(targets) {
+  const arms = targets
+    .flatMap((target) =>
+      target.fields.map((field) => `            case ${javaString(`${target.entity}.${field.name}`)} -> ${javaString(setFieldScript(target, field.path))};`)
+    )
+    .join('\n');
+  const known = targets.map((target) => `${target.entity} (${target.fields.map((field) => field.name).join(', ')})`).join('; ');
+  return `
+    /**
+     * Cambia el campo {@code field} del documento {@code id} de {@code entity} a {@code value}, POR DETRÁS del servicio:
+     * sin sus reglas ni su caché. Es la precondición de un escenario que tiene que distinguir lo que el servicio sirve de lo
+     * que hay en la base («la ficha se sirve de la caché aunque la base cambie»). La colección y el campo salen del modelo.
+     * Falla si el documento no existe.
+     *
+     * <pre>{@code
+     * setField("${targets[0].entity}", id, "${targets[0].fields[0].name}", "Cambiado por detrás");
+     * }</pre>
+     *
+     * <p>Campos que se pueden cambiar en este diseño: ${known}.
+     */
+    protected static void setField(String entity, String id, String field, Object value) {
+        String script = switch (entity + "." + field) {
+${arms}
+            default -> throw new IllegalArgumentException("No se puede cambiar '" + entity + "." + field + "'. Se pueden: ${known}");
+        };
+        String literal = value instanceof Number || value instanceof Boolean
+            ? String.valueOf(value)
+            : ${javaString(SET_FIELD_TEXT_VALUE.prefix)} + java.util.Base64.getEncoder().encodeToString(String.valueOf(value).getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ${javaString(SET_FIELD_TEXT_VALUE.suffix)};
+        String output = mongoEval(script.replace("{id}", id).replace("{value}", literal));
+        String[] lines = output.strip().split("\\n");
+        if (!"1".equals(lines[lines.length - 1].strip())) {
+            throw new IllegalStateException("setField: " + entity + " " + id + " ${SET_FIELD_MISS}.");
+        }
+    }
+`;
 }

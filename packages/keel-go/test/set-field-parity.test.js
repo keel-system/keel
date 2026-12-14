@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { loadService } from '@keel-system/keel-core';
-import { setFieldStatement } from '@keel-system/keel-core/gen/set-field';
+import { setFieldScript, setFieldStatement } from '@keel-system/keel-core/gen/set-field';
 import { planService as planGo } from '../src/scaffold/index.js';
 import { planService as planDotnet } from '../../keel-dotnet/src/scaffold/index.js';
 import { planService as planNest } from '../../keel-nest/src/scaffold/index.js';
@@ -39,9 +39,16 @@ for (const database of ['postgresql', 'mysql']) {
   });
 }
 
-test('sin persistencia relacional ningún arnés emite setField', () => {
+// G166 (gemela file-vault-mongo, 2026-12-14): en documental los cuatro emiten setField con el script de keel-core, sobre la
+// colección y la ruta del modelo. Antes no lo emitía ninguno y los cuatro agentes escribían el updateOne a mano.
+test('documental: los cuatro arneses emiten setField con el script de keel-core', () => {
+  const script = setFieldScript({ collection: 'templates' }, 'key');
   for (const name of Object.keys(GENERATORS)) {
     const content = emitted(name, 'notification-mailer-mongo', { database: 'mongodb' });
-    assert.ok(!content.includes(GENERATORS[name].helper), name);
+    assert.ok(content.includes(GENERATORS[name].helper), `${name}: falta el helper`);
+    // Cada lenguaje cita el script en su literal: se compara la parte sin comillas.
+    for (const piece of ['db.getCollection(', 'templates', '.updateOne({ _id: UUID(', '{id}', '{ $set: { ', 'key', '{value} } }).matchedCount']) {
+      assert.ok(content.includes(piece), `${name}: no lleva «${piece}» (${script})`);
+    }
   }
 });
