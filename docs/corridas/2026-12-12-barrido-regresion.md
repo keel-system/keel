@@ -83,3 +83,20 @@ guarda de la clave en el borde del lote (G52/G57), el disparo manual por HTTP qu
 de la hija (G55). **G157**: la nota de G55 no decía que, con el id del padre en la ruta, la hija tiene que ser de él; los
 cuatro lo cubrieron por su cuenta (tres cargando por `roomId`, go comprobando la sala). Apunte sin G: el barrido de nest
 captura cualquier error, no solo el choque de escritura, y lo registra.
+
+## Control de G157 (`calendar-bookings-20261213-1844`)
+
+4×11/11. Los cuatro handlers de `getBooking` cargan la sala por el `roomId` de la ruta. **G158 (keel-dotnet y keel-nest)**,
+declarado por el agente de dotnet en generator-gaps.yaml: el alta de la persona y del titular del alcance en Keycloak no se
+serializaba, y dos `TokenAs` de la misma persona en un `Task.WhenAll` chocaban en `partialImport` (409). Arreglado con el
+cerrojo de la administración (`AdminLock`, `serializedAdmin`); keel-spring y keel-go ya lo serializaban.
+
+## Sonda nueva template-markers (`template-markers-20261213-1904`)
+
+Relacional, recortada de mailer-guard-mongo: la gramática de marcadores del correo (DSL 2.33) y la página de las hijas
+(G60/G62). 4×11/11 (spring mysql, nest postgresql, dotnet mysql, go postgresql), sin nada sin declarar. Los cuatro usan
+`compile`/`markers`/`render` del puerto y `list<Relación>` de build, sin parser ni paginación propios. **G159 (neutral, los
+cuatro)**, declarado por el agente de nest: el índice único de la lista `credentialKeys` se emitía sobre (valor, FK a la
+raíz), único solo dentro de cada lista. El designGap de spring (FL-VAR-002 no declara `totalElements` y depende de los datos
+de FL-VAR-001) es de la sonda. Apunte sin G: solo keel-go da un archivo con TODO para las consultas de negocio
+(`<raíz>_queries.go`); en los otros tres el agente amplía el puerto de build, y la huella cuenta distinto el mismo diseño.
