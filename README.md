@@ -12,8 +12,13 @@ La prueba de que la promesa se cumple está en este repo. El mismo diseño (`not
 su variante relacional y en la documental) se generó con los cuatro generadores —ocho proyectos— y los
 ocho cerraron **23 de 23 escenarios** con el agente tocando **17 o 18 archivos de ~300** que escribió el
 generador ([corridas de control](docs/corridas/): 2026-10-18; las de Go, 2026-11-03, y las de Spring sobre
-Java 25, 2026-11-06). Cada capacidad que el DSL ha ganado desde entonces —de la 2.25 a la 2.32— se
+Java 25, 2026-11-06). Cada capacidad que el DSL ha ganado desde entonces —de la 2.25 a la 2.33— se
 cerró igual: con una corrida de control por generador sobre un diseño que la usa, todas al 100 %.
+Desde el 2026-12-08 los generadores se endurecen además con **diseños sonda** cortos, cada uno centrado
+en un mecanismo, que corren los cuatro generadores a la vez en sandboxes de la nube. El último barrido
+de regresión (product-catalog, policy-drafts, stock-reservation y case-files, 2026-12-12) cerró
+4 × 37/37, 4 × 12/12, 4 × 23/23 y 4 × 13/13 con el agente tocando **de 5 a 11 archivos**
+([barrido](docs/corridas/2026-12-12-barrido-regresion.md)).
 
 **Índice**: [Cómo funciona](#cómo-funciona-en-un-minuto) ·
 [Instalación](#requisitos-e-instalación) · [Guía: tu primer servicio](#guía-de-uso-tu-primer-servicio) ·
@@ -383,7 +388,17 @@ mide la **huella del agente**:
 Las de NestJS y .NET son del 2026-10-18, sobre el diseño v2.0.2; las de Spring se repitieron tras pasar a
 Java 25 y DSL 2.24, con la misma huella que en octubre. La huella es casi la misma en los cuatro lenguajes
 porque es la huella **del diseño**, no del stack. Los árbitros tampoco son agentes: con la suite al 100 % el pipeline pasa a la fase de calidad sin invocar
-a ninguno.
+a ninguno. En los diseños sonda, más pequeños, la huella baja a 5-11 archivos por corrida.
+
+La huella ya no se lee después: **es una puerta dentro del pipeline**. `infra/check-footprint.sh`
+compara el árbol con `infra/footprint.sha256` y falla si el agente reescribió un archivo de `build` sin
+declararlo, con su motivo, en `generator-gaps.yaml`; y `corrida-metrics.js audit` clasifica cada
+reescrito (sellado, reformado, ampliado o con hueco) regenerando el proyecto. `build` escribe también
+**la prueba de la API** en los cuatro generadores, con los mismos casos neutrales
+(`keel-core/gen/api-cases.js`): una regla de entrada de cada tipo, los errores del borde, la página…
+Lo que el agente tendría que tocar a mano en la base para preparar un escenario viene como helper del
+arnés, igual en los cuatro: `setField`, `awaitTimerTick`, `contendVersion`, `expireIdempotencyKey`,
+`ageDeletion`, `awaitMailTo`…
 
 Por lo mismo, **la generación no necesita un modelo grande**. Con todo el pipeline sobre Claude Haiku,
 `catalog` cerró 184/184 escenarios en keel-dotnet, y la huella fue la misma de las corridas con Sonnet,
@@ -596,7 +611,13 @@ El detalle de cada uno —qué genera `build`, qué deja al agente y su frontera
 
 - **DSL Keel 2.33**: once capas (dos obligatorias, nueve opcionales) con validación en tres niveles
   —JSON Schema por capa, referencias cruzadas mecánicas y revisión semántica del agente— y el
-  veredicto `--ready`.
+  veredicto `--ready`. La 2.33 es aditiva y recoge lo que destaparon las corridas: el umbral de silencio
+  desde un parámetro de despliegue (`unansweredAfter: { parameter }`), el resumen de la tarjeta guardada
+  (`payments.savePaymentMethod.cardDetails`), los 4xx que significan «ya estaba hecho» (`appliedOn` en
+  `http-clients`), si una suscripción reintenta el «no existe» (`onFailure.retryNotFound`), el emisor
+  de una suscripción como cliente máquina (`identity.resolvesTo: serviceClient`) y una gramática cerrada
+  de marcadores para las plantillas de correo (`mail.templating.syntax: markers`, cuyo motor genera
+  `build` entero).
 - **Cuatro generadores** cerrados con la corrida de control del par del MVP: NestJS 12 y .NET 10
   con 4 × 23/23 sobre el diseño v2.0.2 (huella 17, y 18 en una), Go 1.27 con 2 × 23/23 sobre la
   v2.1.1 y Spring Boot 4.1.2 sobre Java 25 con 2 × 23/23 sobre la v2.1.2 (huella 17 en los dos).
@@ -647,12 +668,34 @@ El detalle de cada uno —qué genera `build`, qué deja al agente y su frontera
 - **keel-recover**: el recorrido completo (sandbox, observación, diseño con procedencia, fidelidad,
   paridad) orquestado por `/keel-recover-run`, con MongoDB, PostgreSQL y MySQL
   ([PLAN-KEEL-RECOVER](PLAN-KEEL-RECOVER.md), banco en [docs/recover-bench](docs/recover-bench/)).
-- **Verificación del propio Keel**: 462 archivos de test (`npm test`), 19 diseños de fixture —entre
+- **Robustez de los generadores** ([PLAN-ROBUSTEZ-GENERADORES](PLAN-ROBUSTEZ-GENERADORES.md),
+  [PLAN-CICLO-CON-SONDAS](PLAN-CICLO-CON-SONDAS.md)): cada corrida de control destapaba entre 3 y 5
+  huecos del generador con las matrices en verde, así que se atacaron por causa raíz:
+  - un **registro único de sujetos** compartido por los cuatro generadores y una **matriz de formas**
+    generada (`keel-core/test/helpers/shape-matrix.js`: tipo de campo × sitio donde un emisor lo
+    escribe), en vez de fixtures a mano;
+  - `npm run typecheck-all`: las cuatro redes de tipos (javac, tsc, el SDK de .NET y Go) sobre el
+    corpus entero, con su estado registrado en [docs/redes/estado.json](docs/redes/estado.json);
+  - la puerta de la huella y `corrida-metrics.js audit` (arriba), porque los agentes rodean defectos y
+    los presentan como decisión propia;
+  - **corridas y redes en sandboxes de la nube**, en paralelo (`scripts/cloud-runs/`,
+    [CORRIDAS-EN-LA-NUBE](CORRIDAS-EN-LA-NUBE.md)), con diseños sonda cortos, una matriz de stacks por
+    sonda y la cobertura de sondas sobre el catálogo de mecanismos en 35 de 35;
+  - la skill `harden-generators` conduce el ciclo y el agente `corrida-classifier` clasifica cada
+    corrida con la rúbrica de [docs/corridas](docs/corridas/README.md), sin ver la conversación.
+
+  Así se cerraron los huecos G39 a G169, cada uno con su sabotaje y su red. Las últimas ~40 corridas
+  (rotaciones de stack, telemetría, Cognito) solo dieron uno.
+- **Verificación del propio Keel**: 584 archivos de test (`npm test`), 19 diseños de fixture —entre
   ellos pares que solo se diferencian en el modelo de persistencia— y redes en vivo por generador
   contra motores, brokers, proveedores de identidad y buzones en contenedores (ver
-  `CLAUDE.md § Comandos`). 132 corridas registradas en [docs/corridas](docs/corridas/); la última,
-  `catalog-extended` sobre la DSL 2.32, cerró 67/67 en los cuatro generadores (y en .NET también
-  sobre MySQL), con una huella de 21 a 24 archivos de entre 368 y 431.
+  `CLAUDE.md § Comandos`). 303 corridas registradas en [docs/corridas](docs/corridas/); las últimas,
+  el barrido de regresión del 2026-12-12 (16 corridas, todas al 100 %, ninguna regresión) y la sonda
+  de pagos `card-charges`, que cruza Stripe y MercadoPago.
+- **Siguiente** ([PLAN-ROBUSTEZ-FASE2](PLAN-ROBUSTEZ-FASE2.md)), por prioridad: la evolución de un
+  proyecto ya generado sobre una base poblada, un diseño real grande, el aviso de `dispatches` en
+  `keel validate`, las consultas de negocio que el diseño solo dice en prosa, los proveedores reales
+  una vez y la concurrencia real entre réplicas.
 - **Pendiente**: MariaDB, SQL Server y Oracle medidos en vivo en keel-nest,
   keel-dotnet y keel-go; las pasarelas de pago contra su sandbox real; Cognito real (no el
   emulador); el cronómetro medido con más de dos réplicas; brokers distintos de RabbitMQ y
@@ -673,6 +716,8 @@ El detalle de cada uno —qué genera `build`, qué deja al agente y su frontera
 | Recuperar un legacy | [guides/GUIA-KEEL-RECOVER.md](guides/GUIA-KEEL-RECOVER.md) |
 | Telemetría (operación y arquitectura) | [guides/OBSERVABILIDAD.md](guides/OBSERVABILIDAD.md) · [guides/OBSERVABILIDAD-ARQUITECTURA.md](guides/OBSERVABILIDAD-ARQUITECTURA.md) |
 | Corridas registradas | [docs/corridas/](docs/corridas/) |
+| Corridas y redes en sandboxes de la nube | [CORRIDAS-EN-LA-NUBE.md](CORRIDAS-EN-LA-NUBE.md) |
+| Estado de las redes de tipos | [docs/redes/estado.json](docs/redes/estado.json) |
 | Publicar en npm | [PUBLICAR.md](PUBLICAR.md) |
 
 ## Contribuir: estructura de este repo
@@ -694,8 +739,9 @@ keel/
 │   │   └── assets/               # lo que build instala en el proyecto (skill, agentes, conventions…)
 │   └── keel-recover/             # ingeniería inversa de un legacy (legacys y sandboxes de prueba en su fixtures/)
 ├── fixtures/                     # diseños de prueba (designs/) y sus DESIGN.md esperados (design-docs/)
-├── docs/                         # corridas, banco de keel-recover y contratos de pasarelas
+├── docs/                         # corridas, estado de las redes, banco de keel-recover y contratos de pasarelas
 ├── guides/                       # guías de uso (keel-recover, observabilidad)
+├── scripts/                      # cloud-runs (corridas y redes en la nube), typecheck-all, clean
 └── completed_plans/              # planes cerrados, como registro de cómo se construyó cada pieza
 ```
 
@@ -703,6 +749,8 @@ keel/
 npm install
 npm test                          # todos los workspaces (node --test nativo)
 npm link --workspace packages/keel-core   # `keel` local; igual con cada paquete
+npm run typecheck-all             # las cuatro redes de tipos sobre el corpus entero (JDK, Node, .NET, Go; horas la primera vez)
+npm run clean                     # barre los temporales que dejó un test matado a la fuerza
 ```
 
 Los assets **son** la metodología: editar un schema, una plantilla o un doc del DSL es editar dentro
