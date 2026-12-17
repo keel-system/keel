@@ -125,8 +125,16 @@ Si la variable de entorno `KEEL_RECOVER_AUTOPILOT` vale `recommended` (compruéb
 - Punto 1: otra ronda mientras queden sondas de clase pendientes y el presupuesto lo permita; al cerrar, una
   pendiente que no se pudo grabar se descarta con el motivo real.
 - Punto 3: «cerrar el diseño y generar», con el generador de `KEEL_RECOVER_TECH` y el motor y el broker del legacy.
-- Lo que solo el humano puede resolver (un sandbox `REJECTED`, un `blocker` de tipo `question` del sandbox) sigue
-  siendo una parada: lo dices y sales.
+- Un `blocker` de tipo `question` del sandbox **también se contesta**: es un punto de decisión más. Eliges la
+  recomendada si se puede ejecutar sin nada de fuera; si pide algo que solo el humano puede aportar (un artefacto que
+  ya no se publica, un mirror, una credencial, la versión de producción que nadie escribió), eliges la mejor opción que
+  no lo pide (el sustituto más cercano, la versión de la época) y relanzas el subagente del sandbox con ella. La
+  respuesta va a `questions.yaml` con `answeredBy: autopilot` y su coste en fidelidad dicho, y la adaptación que la
+  aplica, a `environment.yaml` con el mismo motivo. Medido en la tanda de R6 (2026-12-17): shop-api paró por un padre
+  `BUILD-SNAPSHOT` que ya no existe (la recomendada era «aportar el snapshot») y sockshop-shipping por la versión de
+  RabbitMQ de producción, y ninguna de las dos llegó a sondear.
+- Solo es parada lo que no tiene ninguna opción ejecutable: un sandbox `REJECTED` sin sustituto posible. Lo dices y
+  sales.
 - La generación tampoco cambia: paras en `generate`, y la lanza quien te lanzó a ti.
 
 ## La generación: aquí paras
