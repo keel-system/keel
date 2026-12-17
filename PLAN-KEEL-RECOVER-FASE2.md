@@ -238,6 +238,12 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
   escrita: el mismo conjunto de fallos, salvo lo que cambió en el workspace. Coste: 167k tokens.
   Sus candidatos nuevos van a la tabla RG (RG-3 a RG-5).
 
+- **R6** corrida 1 (lote `D:/keel-eval/recover-runs/20261217-1217`, 1e9c43aa): ninguna llegó a generar. realworld-node
+  y show-ticketing paran en `close` (24/24 y 14/14 keep), shop-api en `design`, sockshop-orders en `characterize`
+  (9/15 keep) y sockshop-shipping en `build` (sin generador, como estaba previsto). Las cuatro primeras paran porque la
+  fase no avanza en dos pasadas. **Siguiente**: leer el TRIAGE.md y el final de cada `agent-*-recover.jsonl`, abrir los
+  RG, puntuar con recover-classifier y relanzar solo las afectadas.
+
 ### Huecos `RG-*` abiertos (para R7)
 
 | id | Causa | Qué | Origen |
