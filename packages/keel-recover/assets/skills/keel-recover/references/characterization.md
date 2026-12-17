@@ -11,7 +11,7 @@
 | Marca | Qué afirma | Qué la sostiene |
 |---|---|---|
 | `keep` | el servicio nuevo hace **lo mismo** que el legacy | la grabación que el flujo cita; contra el legacy en marcha tiene que pasar |
-| `fix` (`fix-*`) | el legacy hace otra cosa, y el nuevo la **corrige a propósito** | una entrada en `provenance.yaml → fixes` con lo que hace el legacy, el porqué y quién lo decidió |
+| `fix` (`fix-*`) | el legacy hace otra cosa, y el nuevo la **corrige a propósito** | una entrada en `provenance.yaml → fixes` con lo que hace el legacy, el porqué y quién lo decidió. Un `fix` que **sustituye un mecanismo entero** (la identidad propia por OIDC, la sesión por un token) enumera en su `legacy` los defectos del mecanismo viejo que desaparecen con él (la escalada de rol en el alta, la contraseña en claro): si no, se pierden como hallazgos del legacy |
 | `frontier` (`F-*`) | el legacy lo hace y el DSL **no lo puede decir** | una entrada en `provenance.yaml → frontier`; contra el nuevo se informa sin contar |
 | `new` | solo existe en el servicio nuevo: el legacy **no puede recibir** esa petición (una persona con token y sin perfil, cuando el legacy solo conocía sesiones) | la decisión del humano |
 

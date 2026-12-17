@@ -41,9 +41,44 @@ export function envDeps(root) {
   doc.dependencies = dependencies;
   if (credentials.length) doc.credentials = credentials;
   doc.outbound_http = outboundHttp(primary, facts);
+  const startup = primary.language === 'java' ? startupEffects(repo, facts) : [];
+  if (startup.length) doc.startup = startup;
   doc.assets = inventoryAssets(repo);
   doc.adaptations = [];
   return doc;
+}
+
+// ── lo que hace el legacy al arrancar ─────────────────────────────────────────────────────────
+
+// Hibernate con `create` (o `create-drop`) borra y recrea el esquema en cada arranque, y entonces carga import.sql de la
+// raíz del classpath: reiniciar la app VACÍA la base y la vuelve a sembrar. El sandbox reinicia la app para volcar la
+// cobertura de cada ronda, así que esto decide si la base sobrevive a un reinicio (medido en shop-api, SA-EFFECT-03:
+// nadie lo leyó y la corrida no lo supo).
+const DDL_KEYS = new Set(['spring.jpa.hibernate.ddl-auto', 'spring.jpa.properties.hibernate.hbm2ddl.auto', 'hibernate.hbm2ddl.auto']);
+const SQL_INIT_KEYS = new Set(['spring.sql.init.mode', 'spring.datasource.initialization-mode']);
+
+function startupEffects(repo, facts) {
+  const out = [];
+  const resetting = facts.settings.filter((s) => DDL_KEYS.has(s.key) && /^(create|create-drop)$/.test(String(s.value).trim()));
+  for (const s of resetting) {
+    out.push({
+      kind: 'schema-reset',
+      key: s.key,
+      value: String(s.value).trim(),
+      ...(s.profile ? { profile: s.profile } : {}),
+      evidence: evidence(s.file, [s.line]),
+      note: 'cada arranque borra y recrea el esquema: reiniciar la app vacía la base',
+    });
+  }
+  if (resetting.length) {
+    for (const rel of repo.files.filter((f) => /(^|\/)src\/main\/resources\/import\.sql$/.test(f))) {
+      out.push({ kind: 'seed-reload', file: rel, evidence: rel, note: 'Hibernate lo carga tras recrear el esquema: cada arranque vuelve a este estado' });
+    }
+  }
+  for (const s of facts.settings.filter((x) => SQL_INIT_KEYS.has(x.key) && String(x.value).trim() === 'always')) {
+    out.push({ kind: 'sql-init', key: s.key, value: 'always', ...(s.profile ? { profile: s.profile } : {}), evidence: evidence(s.file, [s.line]), note: 'schema.sql y data.sql se ejecutan en cada arranque' });
+  }
+  return out;
 }
 
 // ── puerto ────────────────────────────────────────────────────────────────────────────────────

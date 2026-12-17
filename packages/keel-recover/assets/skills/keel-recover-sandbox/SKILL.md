@@ -13,6 +13,7 @@ Tu rol: el operador del sandbox. Construyes el ENTORNO en el que un servicio exi
 `keel-recover init <repo> --name <servicio>` dejó en `legacy/<servicio>/`:
 
 - `legacy.yaml`: dónde está el repo del legacy. **Es la única entrada**: no hay base de producción, ni documentación fuera del repo, ni los repos de sus vecinos.
+- Si `environment.yaml` trae `startup` (`schema-reset`, `seed-reload`, `sql-init`), el legacy rehace su base al arrancar: reiniciar la app la deja como el seed. Anótalo en `sandbox/LOG.md` y no lo confundas con un snapshot perdido.
 - `runtime.yaml` (paso 0a) y `environment.yaml` (paso 0b): la huella del runtime y las dependencias del entorno, con `archivo:línea`. Los escribe la herramienta y no se editan, salvo dos sitios que son tuyos: la imagen de cada `provision` y la lista `adaptations` de `environment.yaml`.
 - `sandbox/instrument/`: la instrumentación que la herramienta aporta (por ejemplo `v8-coverage-exit.cjs`).
 
@@ -20,7 +21,7 @@ Léelos enteros antes de escribir nada. Todo lo que pongas en el sandbox tiene q
 
 ## Reglas que no se negocian
 
-1. **El código del legacy no se toca.** Entra en la imagen por `COPY` desde el repo, y nada más. Lo que se adapta es el entorno (imágenes, mirrors, variables, stubs), y cada adaptación va a `environment.yaml#adaptations` con su `what` y su `why`. Modificar el código sería caracterizar otro sistema.
+1. **El código del legacy no se toca.** Entra en la imagen por `COPY` desde el repo, y nada más. Lo que se adapta es el entorno (imágenes, mirrors, variables, stubs), y cada adaptación va a `environment.yaml#adaptations` con su `what` y su `why`. Modificar el código sería caracterizar otro sistema. **El `why` es un hecho comprobado o dice que no se comprobó**: «las pruebas necesitan una base viva» sin haberlo mirado es una afirmación falsa sobre el legacy que acaba en el diseño (medido en shop-api: eran pruebas unitarias). Si saltas las pruebas para ganar tiempo, dilo así.
 2. **El runtime no sale a internet.** Toda red del compose lleva `internal: true`. El build va aparte (`sandbox/build.sh`), con red solo para resolver dependencias, y **nunca** para buscar información sobre el proyecto.
 3. **La versión de cada imagen sale de la evidencia**, por este orden: la CI del repo (`runtime.yaml#services` con `via` de CI), la compatibilidad del driver (`environment.yaml#dependencies[].clients`) y la época de las dependencias (`runtime.yaml#source.build_changed`). **Nunca la última por defecto**: en el inc. 1, con el motor moderno la app arrancaba y mentía (orders daba 500 en toda consulta con `/health` en OK; RealWorld daba 422 a un usuario nuevo). Si no usas la de la CI, la adaptación tiene que nombrar la imagen (`mongo:4.4`) y decir por qué: el juez lo exige.
 4. **Cada servicio se publica con el alias que el legacy ya espera** (`environment.yaml#dependencies[].provision.aliases`, el `host` de cada endpoint) y la app escucha en el puerto de `environment.yaml#listen`, **nunca** en el de una plantilla.

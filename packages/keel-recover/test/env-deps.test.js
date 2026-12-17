@@ -112,3 +112,23 @@ test('node14: el modo, el puerto, el destino sin resolver y las URLs candidatas'
     ['package.json:6', 'package.json:7', 'package.json:8']
   );
 });
+
+test('startup: Hibernate create vacía la base en cada arranque y recarga import.sql; sin él, no hay startup', async () => {
+  const fs = await import('node:fs');
+  const { tmpDir } = await import('./helpers/tmp.js');
+  assert.equal(env('java8-gradle').startup, undefined, 'la fixture no recrea nada: la clave no aparece (golden intacto)');
+  const repo = tmpDir('keel-recover-startup-');
+  fs.cpSync(path.join(LEGACY_DIR, 'java8-gradle'), repo, { recursive: true });
+  const yml = path.join(repo, 'src', 'main', 'resources', 'application.yml');
+  fs.appendFileSync(yml, '\n---\nspring:\n  jpa:\n    hibernate:\n      ddl-auto: create\n');
+  fs.writeFileSync(path.join(repo, 'src', 'main', 'resources', 'import.sql'), "insert into t values (1);\n");
+  const doc = envDeps(repo);
+  assert.deepEqual(doc.startup.map((s) => [s.kind, s.value ?? s.file]), [
+    ['schema-reset', 'create'],
+    ['seed-reload', 'src/main/resources/import.sql'],
+  ]);
+  assert.match(doc.startup[0].evidence, /^src\/main\/resources\/application\.yml:\d+$/);
+  // update no borra nada
+  fs.writeFileSync(yml, fs.readFileSync(yml, 'utf8').replace('ddl-auto: create', 'ddl-auto: update'));
+  assert.equal(envDeps(repo).startup, undefined);
+});

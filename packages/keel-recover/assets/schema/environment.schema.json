@@ -133,6 +133,24 @@
         "properties": { "tech": { "type": ["string", "null"] } }
       }
     },
+    "startup": {
+      "type": "array",
+      "description": "Lo que el legacy hace con su base AL ARRANCAR (solo si hace algo): `schema-reset` (Hibernate `create`/`create-drop`: reiniciar la app vacía la base), `seed-reload` (el import.sql que carga después) y `sql-init` (schema.sql y data.sql en cada arranque). El sandbox reinicia la app al volcar la cobertura: con esto se sabe si la base sobrevive a un reinicio.",
+      "items": {
+        "type": "object",
+        "required": ["kind", "evidence", "note"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["schema-reset", "seed-reload", "sql-init"] },
+          "key": { "type": "string" },
+          "value": { "type": "string" },
+          "profile": { "type": "string" },
+          "file": { "type": "string" },
+          "evidence": { "type": "string" },
+          "note": { "type": "string" }
+        }
+      }
+    },
     "outbound_http": {
       "type": "object",
       "required": ["clients", "call_sites", "urls"],
