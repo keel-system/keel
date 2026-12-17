@@ -331,9 +331,18 @@ export async function runFlow(ctx, planned) {
  * el flujo, y los siguientes fallarían igual. En la corrida de control de show-ticketing, cancelar el comando dejó 25
  * flujos en rojo por `mysql salió con 3221225794` y un sello que mandaba a reparar un diseño que no tenía nada.
  */
-export async function runCharacterization(ctx, planned, { log = () => {} } = {}) {
+export async function runCharacterization(ctx, planned, { log = () => {}, reuse = new Map() } = {}) {
   const records = [];
   for (const p of planned) {
+    // Un flujo en verde que no cambió desde su ejecución (mismo bloque, marca y contexto) no se repite: cada flujo parte
+    // del snapshot, así que su resultado no depende de los demás (`reusableRecords`).
+    const kept = reuse.get(p.id);
+    if (kept) {
+      const record = { ...kept, reused: true };
+      records.push(record);
+      log(record);
+      continue;
+    }
     const record = await runFlow(ctx, p);
     records.push(record);
     log(record);

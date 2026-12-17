@@ -30,9 +30,9 @@ sigue con `legacy/<servicio>`. Si `init` sale con 2, el legacy no encaja: muestr
 | `observe` | `keel-recover introspect legacy/<servicio>/sandbox` y lanza `keel-recover-explorer` con `round-0` (o `round-1`) | la ronda en verde |
 | `explore` | Lanza `keel-recover-explorer` con la ronda siguiente, **una a la vez**. Presupuesto: 5 rondas, o hasta que una ronda suba la cobertura acumulada menos de 2 puntos | → **punto de decisión 1** |
 | `design` | Sin diseño: lanza `keel-recover-designer` con `task: design`. Con preguntas sin contestar → **punto de decisión 2**. Con respuestas sin aplicar: `keel-recover-designer` con `task: apply`. Si `status` lista pasos con `hypothesis` (`details.hypotheses`: expectativas del legacy leídas del código) o el reporte trae `blockers` de tipo `probe`, lanza antes de caracterizar `keel-recover-explorer` con una ronda corta de exactamente esas sondas: convierte las lecturas del código en grabaciones. Presupuesto: 3 pasadas de `design`/`repair` (cada tanda de respuestas lleva su `apply`) | `status` deja de decir `design` |
-| `characterize` | Si `contract-map.yaml` tiene `data`, antes `keel-recover fixtures legacy/<servicio>` (el estado de partida, desde el snapshot; si sale en rojo, `repair` con su error). Después `keel-recover characterize legacy/<servicio>`. Un `keep` en rojo: `keel-recover-designer` con `task: repair`, el flujo y su fallo. Un rojo que `characterize` informa como **hipótesis refutada** (el paso lleva `hypothesis`: su expectativa del lado legacy salió de leer el código) es `repair` con lo que respondió el legacy. Un `fix` en rojo sin esa marca: el defecto ya no está en el legacy, pregúntalo. Si sale con **2** («parado en …»), la restauración falló y es el entorno, no el diseño: no hay sello nuevo ni nada que reparar; mira el sandbox (`podman ps`, la base) y relánzalo. Nunca corriges tú los escenarios ni `contract-map.yaml` | caracterización en verde |
+| `characterize` | Si `contract-map.yaml` tiene `data`, antes `keel-recover fixtures legacy/<servicio>` (el estado de partida, desde el snapshot; si sale en rojo, `repair` con su error). Después `keel-recover characterize legacy/<servicio>`. Un `keep` en rojo: `keel-recover-designer` con `task: repair`, el flujo y su fallo. Un rojo que `characterize` informa como **hipótesis refutada** (el paso lleva `hypothesis`: su expectativa del lado legacy salió de leer el código) es `repair` con lo que respondió el legacy. Un `fix` en rojo sin esa marca: el defecto ya no está en el legacy, pregúntalo. Si sale con **2** («parado en …»), la restauración falló y es el entorno, no el diseño: no hay sello nuevo ni nada que reparar; mira el sandbox (`podman ps`, la base) y relánzalo. Nunca corriges tú los escenarios ni `contract-map.yaml`. Tras un `apply` o un `repair` relanza `characterize` entero, sin `--only`: solo vuelve a ejecutar los flujos que cambiaron o estaban en rojo, y es lo único que escribe el sello | caracterización en verde |
 | `close` | **Punto de decisión 3** (cierre y stack) | — |
-| `build` | `keel-<tech> build specs/<servicio>` con el stack elegido | el proyecto existe |
+| `build` | `keel-<tech> build specs/<servicio>` con el stack elegido (`keel-spring`, `keel-nest`, `keel-dotnet` o `keel-go`) | el proyecto existe |
 | `generate` | **Para**: imprime exactamente qué lanzar (abajo) | — |
 | `parity` | `bash <proyecto>/deploy/up.sh`, `keel-recover target <proyecto> -o legacy/<servicio>/target-<proyecto>.yaml`, `keel-recover parity legacy/<servicio> --target …`, y al final `bash <proyecto>/deploy/down.sh`. Con salida **2** («parado en …») falló el vaciado o la carga de su base: es el entorno, se arregla y se relanza | paridad en verde |
 | `done` | El resumen final (abajo) | — |
@@ -94,8 +94,8 @@ Son los únicos momentos en que preguntas. En cada uno, primero el resumen en un
      - **Cierre:** «cerrar el diseño y generar» (recomendado), «cerrar solo el diseño» (termina en `DESIGN.md` y
        `keel index`, sin stack: se retoma con este mismo comando) o «generar sin cerrar» (`--accept-unready`, queda
        estampado en el proyecto).
-     - **Generador y stack:** `keel-spring`, `keel-nest` o `keel-dotnet`, y las opciones que `environment.yaml` no
-       fija ya: el motor y el broker del legacy se conservan salvo que el humano diga otra cosa.
+     - **Generador y stack:** `keel-spring`, `keel-nest`, `keel-dotnet` o `keel-go`, y las opciones que
+       `environment.yaml` no fija ya: el motor y el broker del legacy se conservan salvo que el humano diga otra cosa.
    - **Para cerrar, en dos tiempos.** El careo va al final y una sola vez, porque un hallazgo cerrado con
      `resolution: design` lo caduca entero (presupuesto: 3 pasadas por versión), y careados antes de que el YAML deje
      de cambiar, los flujos se carean para nada.
@@ -113,6 +113,21 @@ Son los únicos momentos en que preguntas. En cada uno, primero el resumen en un
      hallazgos del barrido) y el 71 % de los tokens se fue en las pasadas del diseñador.
    - **Para generar**, escribe `services/<servicio>-<tech>/keel-stack.json` con el stack elegido y ejecuta
      `keel-<tech> build specs/<servicio>` (con `--accept-unready` si se eligió así).
+
+## Piloto automático (solo para medir)
+
+Si la variable de entorno `KEEL_RECOVER_AUTOPILOT` vale `recommended` (compruébalo una vez al empezar, con
+`echo $KEEL_RECOVER_AUTOPILOT`), nadie va a contestar: es una corrida de medida en un sandbox de la nube. Entonces:
+
+- En los puntos de decisión **no llamas a `AskUserQuestion`**: eliges la opción recomendada, la escribes como lo
+  harías con la respuesta del humano y añades `answeredBy: autopilot` en la entrada de `questions.yaml` (o en
+  `stopped` de `exploration.yaml`). El humano las revisa después, una a una; ninguna se da por buena por venir de aquí.
+- Punto 1: otra ronda mientras queden sondas de clase pendientes y el presupuesto lo permita; al cerrar, una
+  pendiente que no se pudo grabar se descarta con el motivo real.
+- Punto 3: «cerrar el diseño y generar», con el generador de `KEEL_RECOVER_TECH` y el motor y el broker del legacy.
+- Lo que solo el humano puede resolver (un sandbox `REJECTED`, un `blocker` de tipo `question` del sandbox) sigue
+  siendo una parada: lo dices y sales.
+- La generación tampoco cambia: paras en `generate`, y la lanza quien te lanzó a ti.
 
 ## La generación: aquí paras
 

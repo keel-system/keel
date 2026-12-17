@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { CHARACTERIZED_FILE, SCENARIOS_FILE, loadProvenance, readCharacterization } from '@keel-system/keel-core';
+import { CHARACTERIZED_FILE, SCENARIOS_FILE, conventionsDigest, loadProvenance, readCharacterization } from '@keel-system/keel-core';
 import { loadSandbox, containerOf } from './sandbox.js';
 import { verifyCriterion } from './probe.js';
 import { toolRequestAsync } from './tool-http.js';
@@ -19,6 +19,46 @@ import { renderFidelity } from './fidelity.js';
 //   legacy/<servicio>/FIDELITY.md                  el informe de fidelidad
 
 const readYaml = (file) => (fs.existsSync(file) ? YAML.parse(fs.readFileSync(file, 'utf8')) : null);
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+const TOOL_VERSION = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
+
+/**
+ * Lo que, además del bloque del flujo, decide su resultado contra el legacy: cómo se traduce (contract-map.yaml), de
+ * qué estado parte (la huella del snapshot), las convenciones de los escenarios y el comprobador (la versión de
+ * keel-recover). Va estampado en cada grabación; si cambia algo, el flujo se vuelve a ejecutar.
+ */
+export function characterizationContext(prep, snapshotHash) {
+  const mapFile = path.join(prep.legacyDir, 'contract-map.yaml');
+  return {
+    tool: TOOL_VERSION,
+    contractMap: fs.existsSync(mapFile) ? sha256(fs.readFileSync(mapFile, 'utf8')) : null,
+    snapshot: snapshotHash ?? null,
+    conventions: prep.scenariosText === null ? null : conventionsDigest(prep.scenariosText),
+  };
+}
+
+/**
+ * Las grabaciones de la ejecución anterior que valen tal cual: el flujo estaba en verde y no ha cambiado ni su bloque
+ * (`sha256`), ni su marca, ni el contexto. Un rojo se repite siempre: es lo que se está reparando. Medido en la
+ * corrida ticker-svc: cada `apply` o `repair` volvía a ejecutar los 19 flujos para tocar uno o dos.
+ */
+export function reusableRecords(prep, planned, context) {
+  const recDir = path.join(prep.legacyDir, 'recordings', 'characterization');
+  const out = new Map();
+  for (const p of planned) {
+    const file = path.join(recDir, `${p.id}.json`);
+    if (!fs.existsSync(file)) continue;
+    let rec;
+    try {
+      rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      continue;
+    }
+    const same = rec.ok === true && rec.sha256 === p.sha256 && rec.mark === p.mark && (rec.ref ?? null) === (p.ref ?? null);
+    if (same && JSON.stringify(rec.context ?? null) === JSON.stringify(context)) out.set(p.id, rec);
+  }
+  return out;
+}
 
 /**
  * Todo lo que hace falta para ejecutar, sin tocar ningún contenedor. `errors` no vacío = no se
@@ -112,13 +152,14 @@ export function verifyGate(prep) {
 }
 
 /** Lo que se escribe tras una ejecución completa (con `seal: false`, solo las grabaciones). */
-export function writeCharacterization(prep, records, { seal = true, snapshotHash = null } = {}) {
+export function writeCharacterization(prep, records, { seal = true, snapshotHash = null, context = null } = {}) {
   const written = [];
   const recDir = path.join(prep.legacyDir, 'recordings', 'characterization');
   fs.mkdirSync(recDir, { recursive: true });
   for (const r of records) {
+    if (r.reused) continue; // su grabación ya está en disco, tal cual
     const file = path.join(recDir, `${r.id}.json`);
-    fs.writeFileSync(file, `${JSON.stringify(r, null, 2)}\n`);
+    fs.writeFileSync(file, `${JSON.stringify(context ? { ...r, context } : r, null, 2)}\n`);
     written.push(file);
   }
   if (!seal) return written;

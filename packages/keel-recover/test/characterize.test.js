@@ -13,7 +13,7 @@ import { loadCharacterized, loadProvenance, readCharacterization, resolveCharact
 import { tmpDir } from './helpers/tmp.js';
 import { CONTRACT_MAP, PROVENANCE, SCENARIOS, fakeStock, writeStockDesign } from './helpers/stock-design.js';
 import { abortedBy, ambiguousErrors, check, forgeToken, hypothesisTally, plannedFlows, readFlowBlock, runCharacterization, runFlow, sealDocument, tally } from '../src/lib/characterize.js';
-import { prepareCharacterization, writeCharacterization } from '../src/lib/characterize-legacy.js';
+import { characterizationContext, prepareCharacterization, reusableRecords, writeCharacterization } from '../src/lib/characterize-legacy.js';
 import { renderFidelity, routeKey, routesWithoutOperation } from '../src/lib/fidelity.js';
 
 const marks = (scenarios = SCENARIOS) => readCharacterization(scenarios, PROVENANCE).flows;
@@ -403,4 +403,60 @@ test('FIDELITY.md lista las traducciones del método aparte de los fix, y las qu
   assert.match(md, /\*\*Sin distinguir\.\*\*[\s\S]*- 400: `HALL_NOT_FOUND`, `VENUE_NOT_FOUND`/);
   const none = renderFidelity({ service: 's', legacy: { name: 'l' }, records: [], map: { legacy: { operations: {} } } });
   assert.match(none, /## Traducciones del método[^\n]*\n\nNinguna\./);
+});
+
+test('characterize no repite un flujo en verde que no cambió: mismo sello que la ejecución entera', async () => {
+  const root = tmpDir('keel-recover-characterize-');
+  const { legacyDir, specDir } = writeStockDesign(root);
+  const prep = prepareCharacterization(legacyDir);
+  const ctx0 = characterizationContext(prep, 'abc');
+  const counted = () => {
+    const legacy = fakeStock();
+    let calls = 0;
+    const http = legacy.http;
+    legacy.http = (req) => {
+      calls++;
+      return http(req);
+    };
+    return { legacy, calls: () => calls };
+  };
+
+  const first = counted();
+  const full = await runCharacterization(ctxFor(first.legacy), prep.planned);
+  writeCharacterization(prep, full, { snapshotHash: 'abc', context: ctx0 });
+  const fullSeal = fs.readFileSync(path.join(specDir, 'characterized.yaml'), 'utf8');
+  assert.ok(first.calls() > 0);
+
+  // nada cambió: los cuatro se reutilizan, el legacy no recibe ni una petición y el sello sale idéntico
+  const reuse = reusableRecords(prep, prep.planned, ctx0);
+  assert.deepEqual([...reuse.keys()], ['FL-ITM-001', 'FL-ITM-002', 'FL-ITM-003', 'FL-ITM-004']);
+  const second = counted();
+  const again = await runCharacterization(ctxFor(second.legacy), prep.planned, { reuse });
+  assert.equal(second.calls(), 0);
+  assert.ok(again.every((r) => r.reused));
+  writeCharacterization(prep, again, { snapshotHash: 'abc', context: ctx0 });
+  assert.equal(fs.readFileSync(path.join(specDir, 'characterized.yaml'), 'utf8'), fullSeal);
+
+  // un flujo tocado se ejecuta, y solo ese
+  const touchedText = SCENARIOS.replace('**Then**: Status `201`; `sku` es `"a"`.', '**Then**: Status `201`; `sku` es `"a"` y nada más.');
+  const touched = { ...prep, scenariosText: touchedText, planned: plannedFlows(touchedText, marks(touchedText)) };
+  assert.deepEqual([...reusableRecords(touched, touched.planned, ctx0).keys()], ['FL-ITM-002', 'FL-ITM-003', 'FL-ITM-004']);
+
+  // otro contexto (contract-map, snapshot, convenciones o versión del comprobador): ninguno vale
+  for (const key of ['contractMap', 'snapshot', 'conventions', 'tool']) {
+    assert.equal(reusableRecords(prep, prep.planned, { ...ctx0, [key]: 'otro' }).size, 0, key);
+  }
+  // otra marca: tampoco
+  const remarked = prep.planned.map((p) => (p.id === 'FL-ITM-001' ? { ...p, mark: 'frontier' } : p));
+  assert.ok(!reusableRecords(prep, remarked, ctx0).has('FL-ITM-001'));
+
+  // un rojo se repite siempre: es lo que se está reparando
+  const recFile = path.join(legacyDir, 'recordings', 'characterization', 'FL-ITM-003.json');
+  const rec = JSON.parse(fs.readFileSync(recFile, 'utf8'));
+  fs.writeFileSync(recFile, JSON.stringify({ ...rec, ok: false, failures: ['x'] }));
+  assert.ok(!reusableRecords(prep, prep.planned, ctx0).has('FL-ITM-003'));
+
+  // el contexto real cambia con contract-map.yaml
+  fs.appendFileSync(path.join(legacyDir, 'contract-map.yaml'), '\n# otro comentario\n');
+  assert.notEqual(characterizationContext(prep, 'abc').contractMap, ctx0.contractMap);
 });

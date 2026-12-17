@@ -42,7 +42,7 @@ import { containerRuntime, resolveRuntime } from '../src/lib/containers.js';
 import { verify } from '../src/lib/verify.js';
 import { databaseAdapter } from '../src/lib/db/index.js';
 import { abortedBy, runCharacterization } from '../src/lib/characterize.js';
-import { legacyContext, prepareCharacterization, verifyGate, writeCharacterization } from '../src/lib/characterize-legacy.js';
+import { characterizationContext, legacyContext, prepareCharacterization, reusableRecords, verifyGate, writeCharacterization } from '../src/lib/characterize-legacy.js';
 import { SCENARIOS as STOCK_SCENARIOS, writeStockDesign } from '../test/helpers/stock-design.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -141,7 +141,8 @@ for (const sc of SCENARIOS.filter((s) => !only || s.id === only)) {
     results.push({ id: sc.id, ok, red });
     continue;
   }
-  writeCharacterization(prep, records, { snapshotHash: gate.snapshotHash });
+  const context = characterizationContext(prep, gate.snapshotHash);
+  writeCharacterization(prep, records, { snapshotHash: gate.snapshotHash, context });
 
   let ok = JSON.stringify(red) === JSON.stringify(sc.red) && records.length === ALL.length;
   if (sc.message) ok = ok && records.every((r) => sc.message.test(r.failures.join('\n')));
@@ -155,6 +156,18 @@ for (const sc of SCENARIOS.filter((s) => !only || s.id === only)) {
     // Lo que se graba son los datos reales del legacy: la cantidad que no llega es 0 (`|| 0`).
     const listed = JSON.parse(fs.readFileSync(path.join(legacyDir, 'recordings', 'characterization', 'FL-ITM-003.json'), 'utf8')).steps[2].data.items;
     ok = ok && listed.some((i) => i.sku === 'b' && i.quantity === 0);
+    // Una segunda ejecución sin cambios no toca el legacy (R3 de la fase 2): los cuatro conservan su grabación, y el
+    // sello sale byte a byte el de la ejecución entera.
+    const sealFile = path.join(specDir, 'characterized.yaml');
+    const fullSeal = fs.readFileSync(sealFile, 'utf8');
+    const reuse = reusableRecords(prep, prep.planned, context);
+    let calls = 0;
+    const counted = { ...ctx, http: (req) => (calls++, ctx.http(req)), reset: () => (calls++, ctx.reset()) };
+    const again = await runCharacterization(counted, prep.planned, { reuse });
+    writeCharacterization(prep, again, { snapshotHash: gate.snapshotHash, context });
+    const reused = reuse.size === ALL.length && calls === 0 && fs.readFileSync(sealFile, 'utf8') === fullSeal;
+    console.log(`  ${reused ? 'OK   ' : 'ROJO '} sin cambios: ${reuse.size}/${ALL.length} reutilizados, ${calls} llamada(s) al legacy, sello ${fs.readFileSync(sealFile, 'utf8') === fullSeal ? 'idéntico' : 'distinto'}`);
+    ok = ok && reused;
   }
   if (sc.before) await freshSandbox();
   results.push({ id: sc.id, ok, red });

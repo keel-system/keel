@@ -2,7 +2,7 @@ import path from 'node:path';
 import pc from 'picocolors';
 import { containerRuntime, resolveRuntime } from '../lib/containers.js';
 import { abortedBy, hypothesisTally, runCharacterization, tally } from '../lib/characterize.js';
-import { legacyContext, prepareCharacterization, verifyGate, writeCharacterization } from '../lib/characterize-legacy.js';
+import { characterizationContext, legacyContext, prepareCharacterization, reusableRecords, verifyGate, writeCharacterization } from '../lib/characterize-legacy.js';
 
 // Paso 5: `keel-recover characterize legacy/<servicio>`. Ejecuta los flujos keep, fix y frontier de
 // specs/<servicio>/validation-scenarios.md contra el sandbox en verde y escribe el sello, las
@@ -33,9 +33,15 @@ export async function characterize(legacyArg, options) {
     process.exit(1);
   }
 
+  // Con --only se ejecuta lo pedido; con --full, todo. Si no, un flujo en verde que no cambió no se repite.
+  const context = characterizationContext(prep, gate.snapshotHash);
+  const reuse = only || options.full ? new Map() : reusableRecords(prep, planned, context);
   const records = await runCharacterization(ctx, planned, {
-    log: (r) => console.log(`${r.ok ? pc.green('✓') : pc.red('✗')} ${r.id.padEnd(12)} ${r.mark.padEnd(8)}${r.ok ? '' : pc.red(`  ${r.failures[0]}`)}`),
+    reuse,
+    log: (r) =>
+      console.log(`${r.ok ? pc.green('✓') : pc.red('✗')} ${r.id.padEnd(12)} ${r.mark.padEnd(8)}${r.reused ? pc.dim('  sin cambios: la grabación anterior') : ''}${r.ok ? '' : pc.red(`  ${r.failures[0]}`)}`),
   });
+  if (reuse.size) console.log(pc.dim(`\n${reuse.size} de ${planned.length} flujo(s) sin cambios desde su ejecución en verde; --full los repite`));
   const aborted = abortedBy(records);
   if (aborted) {
     console.error(pc.red(`
@@ -44,7 +50,7 @@ export async function characterize(legacyArg, options) {
     process.exit(2);
   }
   // Con --only no hay sello ni informe: un sello parcial diría que lo no ejecutado no existe.
-  const written = writeCharacterization(prep, records, { seal: !only, snapshotHash: gate.snapshotHash });
+  const written = writeCharacterization(prep, records, { seal: !only, snapshotHash: gate.snapshotHash, context });
 
   const t = tally(records);
   console.log(`\nkeep ${t.keep.ok}/${t.keep.total} · fix ${t.fix.ok}/${t.fix.total} (el defecto sigue en el legacy) · frontier ${t.frontier.ok}/${t.frontier.total} · new ${prep.newFlows} (no aplica)`);

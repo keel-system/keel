@@ -100,6 +100,7 @@ program
   .argument('<legacy>', 'directorio legacy/<servicio>/ del workspace')
   .option('--spec <dir>', 'el diseño recuperado (por defecto, specs/<servicio> del mismo workspace)')
   .option('--only <ids>', 'solo estos flujos, separados por comas (no escribe ni el sello ni FIDELITY.md)')
+  .option('--full', 'ejecuta todos los flujos; sin él, uno en verde cuyo bloque, marca, contract-map.yaml, snapshot y versión de keel-recover no cambiaron conserva su grabación')
   .option('--runtime <podman|docker>', 'runtime de contenedores (por defecto, el primero en marcha)')
   .action((legacy, options) => characterize(legacy, options));
 
