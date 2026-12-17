@@ -215,3 +215,22 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
 - R3: el mismo sello y los mismos `FIDELITY.md` y `PARITY-*.md` con menos tokens por fase, frente a R0.
 - R4-R6: una corrida en la nube por legacy con su puntuación (R5) y su coste. La paridad en verde, o cada
   diferencia sin declarar convertida en `RG-*`.
+
+## Estado (se actualiza al cerrar cada incremento)
+
+- **R0 y R1** hechos (0f93a315): `docs/recover-bench/corridas/2026-12-17-linea-base-nube.md`.
+- **R2** hecho en código (cd64ede3); su medida es la corrida de show-ticketing de R6.
+- **R3** (93aed4cf): `characterize` incremental, medido en vivo. Descartadas con motivo: saltar `fixtures` (segundos,
+  sin tokens) y saltar `keel-gap-sweep` (en el cierre `gaps` nunca está en verde: lo escribe el barrido). Las piezas de
+  tokens (resumen de grabaciones, presupuesto de turnos) esperan a la tabla por subagente de la primera corrida de R4.
+- **R4** construido: `scripts/cloud-runs/recover-runs.js` + `provision-recover.sh` + `lib/recover-triage.js`;
+  `--setup-only` en verde sobre realworld-node (lote 20261217-0816), y su corrida completa con keel-go en marcha.
+- **R5** construido: `scripts/cloud-runs/recover-score.js` (la entrada) y el agente `recover-classifier`; su puerta
+  (reproducir la puntuación de shop-api) en curso.
+
+### Huecos `RG-*` abiertos (para R7)
+
+| id | Causa | Qué | Origen |
+|---|---|---|---|
+| RG-1 | herramienta | Un legacy en un subdirectorio de su repo (shop-api: `backend/`) pierde el commit (`gitSource` exige `.git` en la raíz) y las declaraciones de la raíz (el compose con postgres 9.4.5, SA-ENV-07). Arreglo: `init <repo> --subdir <dir>`, con la raíz para git y las declaraciones marcadas como del repo; no subir a buscar `.git` (las fixtures viven dentro de keel-system) | puntuación de shop-api, 2026-10-23 |
+| RG-2 | herramienta | El orden aleatorio de una colección no se ve con una sola ejecución (SA-RULE-11): repetir cada sonda una vez y avisar de las colecciones que solo cambian de orden | puntuación de shop-api, 2026-10-23 |

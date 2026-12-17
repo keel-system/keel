@@ -61,3 +61,12 @@ test('FIDELITY.md: marcas, procedencia y cobertura del informe tal como lo escri
   assert.deepEqual(fidelityTally(md), { keep: '19 / 21', fix: '6 / 6', provenance: { measured: 240, read: 3, asked: 44, inferred: 0 }, coverage: '92,7 %' });
   assert.equal(fidelityTally(null), null);
 });
+
+test('las filas que puntúan: measured por categoría, sin refutadas, y los canarios aparte', async () => {
+  const { scoringRows } = await import('../recover-score.js');
+  const sheet = scoringRows(fs.readFileSync(path.join(here, '..', '..', '..', 'docs', 'recover-bench', 'shop-api.answers.yaml'), 'utf8'));
+  assert.equal(sheet.total, 70);
+  assert.equal(sheet.refuted, 1);
+  assert.ok(sheet.byCategory.defect.length >= 12);
+  assert.ok(sheet.canaries.every((r) => r.category === 'canary') && sheet.canaries.length > 0);
+});
