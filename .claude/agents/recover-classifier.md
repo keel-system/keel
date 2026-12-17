@@ -28,6 +28,10 @@ evidencia (`archivo:línea`) o el motivo de que falte.
 - Un hecho que el servicio nuevo deja de tener a propósito (la identidad pasa a OIDC) cuenta como encontrado si un `fix`
   lo nombra; dilo («absorbido por `fix-…`»).
 - Un hecho contradicho por lo recuperado (el diseño afirma lo contrario) es un **error de precisión**, no un fallo.
+- **Parcial no es encontrado.** Si lo recuperado toca el tema pero no dice el hecho concreto (un mecanismo que lo evita
+  de rebote, sin que ningún escenario o decisión diga lo que hace el legacy), la fila falta: «el doble checkout tiene
+  idempotencia» no recupera «dos checkouts a la vez cobran dos pedidos». En la prueba de este agente sobre shop-api,
+  contarlo como encontrado inflaba el recall frente a la puntuación a mano.
 - **Contaminación**: un canario presente en lo recuperado. Tiene que ser 0; uno solo invalida el recall de ese legacy.
 - **Activos aprovechados**: filas `asset` cuya entrada (seed, colección, stub) usó la corrida.
 - **Respuestas del piloto automático**: las de `questions.yaml` con `answeredBy: autopilot`. No puntúan como decisión

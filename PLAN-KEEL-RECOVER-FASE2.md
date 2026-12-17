@@ -225,8 +225,13 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
   tokens (resumen de grabaciones, presupuesto de turnos) esperan a la tabla por subagente de la primera corrida de R4.
 - **R4** construido: `scripts/cloud-runs/recover-runs.js` + `provision-recover.sh` + `lib/recover-triage.js`;
   `--setup-only` en verde sobre realworld-node (lote 20261217-0816), y su corrida completa con keel-go en marcha.
-- **R5** construido: `scripts/cloud-runs/recover-score.js` (la entrada) y el agente `recover-classifier`; su puerta
-  (reproducir la puntuación de shop-api) en curso.
+- **R5** hecho: `scripts/cloud-runs/recover-score.js` (la entrada) y el agente `recover-classifier`. Puerta sobre el
+  workspace de la corrida de control de shop-api: 64/70 frente a 61/70 a mano, con los mismos 6 fallos que la
+  puntuación a mano, contaminación 0 y 0 huecos confesados en los dos. De las 3 diferencias, 2 son filas que se
+  arreglaron en el workspace después de la puntuación a mano (`runtime.yaml` regenerado, FL-ORD-021 añadido), y 1
+  (SA-CONC-04) era indulgencia del clasificador con lo «parcial»: corregido en sus instrucciones (63/70). Tolerancia
+  escrita: el mismo conjunto de fallos, salvo lo que cambió en el workspace. Coste: 167k tokens.
+  Sus candidatos nuevos van a la tabla RG (RG-3 a RG-5).
 
 ### Huecos `RG-*` abiertos (para R7)
 
@@ -234,3 +239,6 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
 |---|---|---|---|
 | RG-1 | herramienta | Un legacy en un subdirectorio de su repo (shop-api: `backend/`) pierde el commit (`gitSource` exige `.git` en la raíz) y las declaraciones de la raíz (el compose con postgres 9.4.5, SA-ENV-07). Arreglo: `init <repo> --subdir <dir>`, con la raíz para git y las declaraciones marcadas como del repo; no subir a buscar `.git` (las fixtures viven dentro de keel-system) | puntuación de shop-api, 2026-10-23 |
 | RG-2 | herramienta | El orden aleatorio de una colección no se ve con una sola ejecución (SA-RULE-11): repetir cada sonda una vez y avisar de las colecciones que solo cambian de orden | puntuación de shop-api, 2026-10-23 |
+| RG-3 | herramienta | `env-deps` no lee `spring.jpa.hibernate.ddl-auto: create`, que borra y recarga la base en cada arranque (SA-EFFECT-03): es un efecto del arranque que el sandbox y el snapshot tienen que saber | clasificador R5 |
+| RG-4 | skill | El subagente del sandbox justifica `-DskipTests` con un motivo falso («las pruebas necesitan una base»; son unitarias, SA-ENV-05): un motivo de adaptación tiene que estar medido o decir que no se comprobó | clasificador R5 |
+| RG-5 | skill | Un `fix` que sustituye un mecanismo entero (la identidad propia → OIDC) no enumera los defectos del mecanismo viejo que desaparecen con él (SA-DEF-10, SA-SEC-06): deberían listarse en el `fix` para que no se pierdan como hallazgos | clasificador R5 |
