@@ -49,6 +49,7 @@
           "evidence": { "type": "string", "minLength": 3, "description": "La grabación (recordings/<ronda>/<id>.json) o el archivo:línea que muestra lo que hace el legacy." },
           "answer": { "type": ["string", "null"], "description": "Lo que contestó el humano: el label de una opción o su texto libre. Lo escribe el orquestador." },
           "date": { "type": "string", "format": "date", "description": "Cuándo lo contestó (AAAA-MM-DD)." },
+          "answeredBy": { "enum": ["human", "autopilot"], "description": "Quién decidió. `autopilot` solo en una corrida de medida sin nadie delante (KEEL_RECOVER_AUTOPILOT=recommended): la opción recomendada, que el humano revisa después. Sin él, el humano." },
           "applied": { "type": "boolean", "description": "true cuando el diseñador ya lo aplicó al diseño (provenance.yaml, decisions.yaml o las capas)." }
         }
       }

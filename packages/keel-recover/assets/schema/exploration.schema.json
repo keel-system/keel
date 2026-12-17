@@ -15,6 +15,7 @@
       "additionalProperties": false,
       "properties": {
         "date": { "type": "string", "format": "date" },
+        "answeredBy": { "enum": ["human", "autopilot"], "description": "Quién decidió. `autopilot` solo en una corrida de medida sin nadie delante (KEEL_RECOVER_AUTOPILOT=recommended): la opción recomendada, que el humano revisa después. Sin él, el humano." },
         "rounds": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Las rondas grabadas al cerrar (round-1, round-2…)." },
         "coverage": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "La cobertura acumulada de líneas o sentencias al cerrar, en %." },
         "reason": { "type": "string", "minLength": 5, "description": "Por qué se cierra: la cobertura dejó de subir, el presupuesto de rondas, lo que queda es código muerto…" }

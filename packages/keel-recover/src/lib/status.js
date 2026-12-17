@@ -19,7 +19,7 @@ import { validateAs } from './schema.js';
 export const PHASES = ['init', 'sandbox', 'observe', 'explore', 'design', 'characterize', 'close', 'build', 'generate', 'parity', 'done'];
 
 /** Los generadores a los que puede ir un diseño recuperado (`services/<servicio>-<tech>`). */
-export const GENERATORS = ['spring', 'nest', 'dotnet'];
+export const GENERATORS = ['spring', 'nest', 'dotnet', 'go'];
 
 /** Los criterios de `--ready` que son de la fase de diseño; el resto, menos `characterized`, son del cierre. */
 const DESIGN_CRITERIA = ['provenance'];
