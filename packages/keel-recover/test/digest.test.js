@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmpDir } from './helpers/tmp.js';
-import { digestRecording, digestRecordings, recordedRounds } from '../src/lib/digest.js';
+import { danglingReferences, digestRecording, digestRecordings, recordedRounds } from '../src/lib/digest.js';
 
 function legacyWith(rounds) {
   const dir = tmpDir('digest-');
@@ -44,6 +44,29 @@ test('una grabación: el token, el paso en paralelo, los CAMPOS que cambian y lo
   assert.doesNotMatch(text, /mía/);
   assert.match(text, /^ {4}out POST http:\/\/payment\/paymentAuth -> 200$/m);
   assert.match(text, /desenlaces \(5 repeticiones\): 3× 200,200 · 2× 200,409/);
+});
+
+test('una referencia colgante: la fila escrita nombra el id de algo que la sonda creó y ya no está (RW-DEF-03)', () => {
+  const rec = {
+    id: 'R2-003',
+    steps: [
+      { request: { method: 'POST', path: '/api/articles/a/comments' }, response: { status: 200, body: { comment: { id: '<oid#1>' } } } },
+      { request: { method: 'DELETE', path: '/api/articles/b/comments/<oid#1>' }, response: { status: 204 } },
+    ],
+    effects: { db: { articles: { added: [{ _id: '<oid#2>', comments: ['<oid#1>'], author: '<oid#3>' }, { _id: '<oid#4>', comments: [] }], removed: [], changed: [] }, users: { added: [{ _id: '<oid#3>' }], removed: [], changed: [] } } },
+  };
+  assert.deepEqual(danglingReferences(rec), [{ table: 'articles', field: 'comments', ref: '<oid#1>' }]);
+  assert.match(digestRecording(rec), /⚠ referencia colgante: articles\.comments nombra <oid#1>/);
+  // el comentario sigue en la base: no cuelga; y un id que la sonda nunca vio (seed) tampoco se acusa
+  const kept = structuredClone(rec);
+  kept.effects.db.comments = { added: [{ _id: '<oid#1>' }], removed: [], changed: [] };
+  assert.deepEqual(danglingReferences(kept), []);
+  const seed = structuredClone(rec);
+  seed.steps[0].response.body = {};
+  assert.deepEqual(danglingReferences(seed), []);
+  // una fila borrada que otra sigue nombrando sí cuelga, aunque su id no saliera en ninguna respuesta
+  seed.effects.db.comments = { added: [], removed: [{ _id: '<oid#1>' }], changed: [] };
+  assert.deepEqual(danglingReferences(seed), [{ table: 'articles', field: 'comments', ref: '<oid#1>' }]);
 });
 
 test('el ancho corta cada línea con «…»', () => {

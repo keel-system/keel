@@ -14,7 +14,18 @@ import { tmpDir } from './helpers/tmp.js';
 import { CONTRACT_MAP, PROVENANCE, SCENARIOS, fakeStock, writeStockDesign } from './helpers/stock-design.js';
 import { abortedBy, ambiguousErrors, check, forgeToken, hypothesisTally, plannedFlows, readFlowBlock, runCharacterization, runFlow, sealDocument, tally } from '../src/lib/characterize.js';
 import { characterizationContext, prepareCharacterization, reusableRecords, writeCharacterization } from '../src/lib/characterize-legacy.js';
-import { renderFidelity, routeKey, routesWithoutOperation } from '../src/lib/fidelity.js';
+import { middlewareWithoutDecision, renderFidelity, routeKey, routesWithoutOperation } from '../src/lib/fidelity.js';
+
+test('FIDELITY.md: el middleware que ningún archivo de decisión nombra (RW-SURF-02, methodOverride)', () => {
+  const surface = { http: { middleware: [{ name: 'jsonParser' }, { name: 'methodOverride' }, { name: 'session' }, { name: 'jsonParser' }, { name: '<anonymous>' }] } };
+  const decided = 'decisions:\n  - jsonParser: sin efecto\n  - { id: fix-session, legacy: "session de express" }';
+  assert.deepEqual(middlewareWithoutDecision(surface, decided), ['methodOverride']);
+  assert.equal(middlewareWithoutDecision({ http: {} }, decided), null);
+  const md = renderFidelity({ service: 's', legacy: { name: 'l' }, records: [], map: { legacy: { operations: {} } }, surface, decisionText: decided });
+  assert.match(md, /Middleware del legacy sin decidir\*\* \(1\)[^\n]*\n {2}- `methodOverride`/);
+  // sin textos de decisión que leer (una llamada vieja) no se acusa nada
+  assert.doesNotMatch(renderFidelity({ service: 's', legacy: { name: 'l' }, records: [], map: { legacy: { operations: {} } }, surface }), /Middleware/);
+});
 
 const marks = (scenarios = SCENARIOS) => readCharacterization(scenarios, PROVENANCE).flows;
 

@@ -27,7 +27,51 @@ function changedFields(before, after) {
   return [...keys].filter((k) => JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k])).sort();
 }
 
-function effectLines(effects = {}, width) {
+const ID_KEYS = ['_id', 'id'];
+const PLACEHOLDER = /^<[a-z]+#\d+>$/;
+
+/** Todos los marcadores de id (`<oid#1>`) que aparecen dentro de un valor, en cualquier profundidad. */
+function placeholdersIn(value, into = new Set()) {
+  if (typeof value === 'string') {
+    if (PLACEHOLDER.test(value)) into.add(value);
+  } else if (Array.isArray(value)) {
+    for (const v of value) placeholdersIn(v, into);
+  } else if (value && typeof value === 'object') {
+    for (const v of Object.values(value)) placeholdersIn(v, into);
+  }
+  return into;
+}
+
+/**
+ * Las referencias colgantes del estado final de una sonda: una fila escrita (añadida o cambiada) que nombra en un campo
+ * el id de algo que la sonda creó (su id salió en una respuesta) o borró, y que ya no está en la base. Es un defecto del
+ * legacy que el HTTP no enseña (medido en conduit, RW-DEF-03: borrar un comentario por la ruta de otro artículo dejaba
+ * su id en `articles.comments`, y el flujo se conservó como `keep` porque sus respuestas estaban en verde).
+ */
+export function danglingReferences(rec) {
+  const db = rec.effects?.db ?? {};
+  const present = new Set();
+  const gone = new Set();
+  for (const d of Object.values(db)) {
+    for (const row of [...(d.added ?? []), ...(d.changed ?? []).map((c) => c.after)]) for (const k of ID_KEYS) if (row?.[k] != null) present.add(String(row[k]));
+    for (const row of d.removed ?? []) for (const k of ID_KEYS) if (row?.[k] != null) gone.add(String(row[k]));
+  }
+  for (const step of rec.steps ?? []) placeholdersIn(step.response?.body, gone);
+  const out = [];
+  for (const [table, d] of Object.entries(db)) {
+    for (const row of [...(d.added ?? []), ...(d.changed ?? []).map((c) => c.after)]) {
+      for (const [field, value] of Object.entries(row ?? {})) {
+        if (ID_KEYS.includes(field)) continue;
+        for (const ref of placeholdersIn(value)) {
+          if (gone.has(ref) && !present.has(ref)) out.push({ table, field, ref });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function effectLines(effects = {}, width, rec = null) {
   const out = [];
   for (const [table, d] of Object.entries(effects.db ?? {})) {
     const parts = [];
@@ -46,6 +90,9 @@ function effectLines(effects = {}, width) {
     out.push(clip(`    out ${o.method} ${o.host ?? ''}${o.url} -> ${o.status ?? '?'}${o.matched === false ? ' (sin stub)' : ''}${o.body ? ` ${json(o.body)}` : ''}`, width));
   }
   for (const m of effects.mail ?? []) out.push(clip(`    mail ${json(m.to)} ${m.subject ?? ''}`, width));
+  for (const r of rec ? danglingReferences(rec) : []) {
+    out.push(`    ⚠ referencia colgante: ${r.table}.${r.field} nombra ${r.ref}, que la sonda creó o borró y ya no está en la base`);
+  }
   return out;
 }
 
@@ -66,7 +113,7 @@ function stepLine(step, width) {
 export function digestRecording(rec, { width = 220 } = {}) {
   const lines = [`## ${rec.id} [${rec.class ?? 'basic'}]${rec.why ? ` ${clip(String(rec.why).replace(/\s+/g, ' '), width)}` : ''}`];
   for (const step of rec.steps ?? []) lines.push(stepLine(step, width));
-  lines.push(...effectLines(rec.effects, width));
+  lines.push(...effectLines(rec.effects, width, rec));
   if (rec.outcomes) {
     const n = Object.values(rec.outcomes).reduce((a, b) => a + b, 0);
     lines.push(`    desenlaces (${n} repeticiones): ${Object.entries(rec.outcomes).map(([k, v]) => `${v}× ${k}`).join(' · ')}`);

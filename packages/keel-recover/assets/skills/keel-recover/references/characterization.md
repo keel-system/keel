@@ -69,6 +69,9 @@ legacy:
   statusClasses: { ok: 200, created: 200, no-content: 204 }
   auth: { scheme: Token }                # Authorization: Token <jwt>
   # errorCode: error.code                # solo si el legacy lleva un code; si no, el code no se compara
+  # Un `when` con `matches` lleva el MENSAJE literal del legacy cuando es lo único que distingue el error («can't be
+  # blank», «is invalid», «is already taken»): un patrón genérico (/taken/) pierde los textos que un cliente muestra
+  # y deja dos errores del mismo status sin distinguir (RW-ERR-01).
   errors:                                # el status con que el legacy responde cada error del diseño (diferencia del método)
     ARTICLE_NOT_FOUND: { status: 404, reason: ask-error-status }
     USERNAME_TAKEN: { status: 422, when: { path: errors.username, matches: "taken" }, reason: ask-error-status }

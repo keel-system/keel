@@ -226,7 +226,9 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
   llena su contexto (359k de máximo, 14M de 32.5M en la tarea de diseño inicial) son las lecturas de la documentación
   del DSL (~200k caracteres), no las grabaciones. El presupuesto de turnos se descarta: recortaría un diseño de 70
   turnos sin decir qué deja sin hacer.
-- **R4** construido: `scripts/cloud-runs/recover-runs.js` + `provision-recover.sh` + `lib/recover-triage.js`;
+- **R4** hecho: la corrida de realworld-node llegó sola a `generate` (33/33 keep, 13/13 fix, 32.5M tokens) y la
+  puntuación da 41/48 con contaminación 0 (`docs/recover-bench/corridas/2026-12-17-r4-realworld-node-nube.md`). La
+  paridad la cierra la misma corrida en R6, con RG-6 y RG-7 arreglados. Lo construido: `scripts/cloud-runs/recover-runs.js` + `provision-recover.sh` + `lib/recover-triage.js`;
   `--setup-only` en verde sobre realworld-node (lote 20261217-0816), y su corrida completa con keel-go en marcha.
 - **R5** hecho: `scripts/cloud-runs/recover-score.js` (la entrada) y el agente `recover-classifier`. Puerta sobre el
   workspace de la corrida de control de shop-api: 64/70 frente a 61/70 a mano, con los mismos 6 fallos que la
@@ -247,3 +249,9 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
 | RG-5 | skill | **Hecho** (87e4439f). Un `fix` que sustituye un mecanismo entero (la identidad propia → OIDC) no enumera los defectos del mecanismo viejo que desaparecen con él (SA-DEF-10, SA-SEC-06): deberían listarse en el `fix` para que no se pierdan como hallazgos | clasificador R5 |
 | RG-6 | skill | **Hecho**. Un `PUT` con semántica parcial (ausente no se toca, null vacía) se diseñó como `PUT`, y los cuatro generadores solo distinguen ausente, null y valor en un `PATCH`: FL-USR-007 en rojo con keel-go (51/52). Arreglo: fila en `evidence-to-dsl.md`: en el diseño es `PATCH` y `contract-map` conserva el `PUT`; el bloque `keel-flow` lleva el paso con `null` | corrida de realworld-node, 2026-12-17 |
 | RG-7 | herramienta (nube) | **Hecho**. Sin humano, `/keel-generate-<tech>` para ante un rojo o un `blocker` y pregunta: sin `design-gaps.yaml` la fase no pasa a `parity` y el driver paraba. Arreglo: una segunda pasada que cierra la generación tal como está (informe y design-gaps con los rojos, sin commit) | corrida de realworld-node, 2026-12-17 |
+| RG-8 | herramienta + skill | **Hecho**. Un flujo cuyo HTTP sale en verde y deja una referencia colgante en la base (borrar un comentario por la ruta de otro artículo deja su id en el artículo real, RW-DEF-03) se conservó como `keep`. Arreglo: `digest` marca `⚠ referencia colgante` (una fila escrita que nombra algo que la sonda creó o borró y no está; una sola en las cinco rondas de conduit, la buena) y la skill exige decidirla | puntuación de realworld-node R4 |
+| RG-9 | skill | **Hecho**. El motivo de la versión del motor era un límite recordado («< 6»), no el medido (≤ 3.4, `$pushAll`), RW-ENV-06 | puntuación de realworld-node R4 |
+| RG-10 | skill | **Hecho**. `legacy.errors` con un patrón genérico (/taken/) pierde los mensajes literales («can't be blank», «is invalid»), RW-ERR-01 | puntuación de realworld-node R4 |
+| RG-11 | skill | **Hecho**. Las respuestas del framework sondeadas (404 de ruta desconocida) no llegaban a ningún artefacto, RW-ERR-03 | puntuación de realworld-node R4 |
+| RG-12 | herramienta + skill | **Hecho**. `methodOverride` en `surface.yaml` sin decidir y «Frontera: Ninguna» (RW-SURF-02, RW-FRONT-02). Arreglo: `FIDELITY.md` lista los middleware que ningún archivo de decisión nombra, y la skill pide decidir cada uno | puntuación de realworld-node R4 |
+| RG-13 | skill | **Hecho**. Un `fix` que retira las credenciales no deja los parámetros del hash para migrarlas (RW-RULE-10) | puntuación de realworld-node R4 |

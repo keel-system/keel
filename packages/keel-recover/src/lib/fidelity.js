@@ -36,6 +36,20 @@ export function routesWithoutOperation(surface, map) {
   return routes.filter((r) => r.method !== '*' && !mapped.has(routeKey(r.method, r.path))).map((r) => `${String(r.method).toUpperCase()} ${r.path}`);
 }
 
+/**
+ * Los middleware del legacy (`surface.yaml → http.middleware`) que ningún texto de decisión nombra: `provenance.yaml`,
+ * `decisions.yaml`, `contract-map.yaml` ni `questions.yaml`. Un middleware puede cambiar el contrato sin ser una ruta
+ * (`methodOverride` acepta `X-HTTP-Method-Override`; medido en conduit, RW-SURF-02: nadie lo decidió y el informe
+ * decía «Frontera: Ninguna»). Cada uno se decide: sin efecto en el contrato, un `fix` que lo quita o frontera.
+ */
+export function middlewareWithoutDecision(surface, decisionText) {
+  const list = surface?.http?.middleware;
+  if (!Array.isArray(list)) return null;
+  const text = String(decisionText ?? '').toLowerCase();
+  const names = [...new Set(list.map((m) => m?.name).filter((n) => n && !n.startsWith('<')))];
+  return names.filter((n) => !text.includes(n.toLowerCase())).sort();
+}
+
 /** unobserved.yaml no tiene forma fija: cada lista de primer nivel, con lo que traiga cada entrada. */
 export function unobservedItems(doc) {
   const out = [];
@@ -72,7 +86,7 @@ export function levelCounts(provenance) {
  * @param {object|null} input.unobserved unobserved.yaml
  * @param {object} input.map            contract-map.yaml
  */
-export function renderFidelity({ service, legacy, records, newFlows = 0, proseOnlyFixes = 0, provenance = null, coverage = null, surface = null, unobserved = null, map }) {
+export function renderFidelity({ service, legacy, records, newFlows = 0, proseOnlyFixes = 0, provenance = null, coverage = null, surface = null, unobserved = null, map, decisionText = null }) {
   const out = [];
   const add = (...lines) => out.push(...lines);
   add(
@@ -132,6 +146,11 @@ export function renderFidelity({ service, legacy, records, newFlows = 0, proseOn
     add(`- **Rutas del legacy sin operación en el diseño** (${routes.length}): cada una es un \`fix\` que la quita, frontera o un hueco del diseño.`);
     for (const r of routes) add(`  - \`${r}\``);
   }
+  const middleware = decisionText === null ? null : middlewareWithoutDecision(surface, decisionText);
+  if (middleware?.length) {
+    add(`- **Middleware del legacy sin decidir** (${middleware.length}): ningún archivo de decisión (\`provenance.yaml\`, \`decisions.yaml\`, \`contract-map.yaml\`, \`questions.yaml\`) lo nombra. Cada uno es sin efecto en el contrato, un \`fix\` que lo quita o frontera.`);
+    for (const m of middleware) add(`  - \`${m}\``);
+  } else if (middleware) add('- **Middleware del legacy sin decidir**: ninguno.');
   const items = unobservedItems(unobserved);
   if (unobserved === null) add('- **Lo no observado**: no hay `unobserved.yaml`.');
   else if (items.length === 0) add('- **Lo no observado** (`unobserved.yaml`): nada.');

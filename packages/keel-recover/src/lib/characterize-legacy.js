@@ -189,6 +189,15 @@ export function writeCharacterization(prep, records, { seal = true, snapshotHash
       surface: readYaml(path.join(prep.legacyDir, 'surface.yaml')),
       unobserved: readYaml(path.join(prep.legacyDir, 'unobserved.yaml')),
       map: prep.map,
+      decisionText: [
+        path.join(prep.specDir, 'provenance.yaml'),
+        path.join(prep.specDir, 'decisions.yaml'),
+        path.join(prep.legacyDir, 'contract-map.yaml'),
+        path.join(prep.legacyDir, 'questions.yaml'),
+      ]
+        .filter((f) => fs.existsSync(f))
+        .map((f) => fs.readFileSync(f, 'utf8'))
+        .join('\n'),
     })
   );
   written.push(fidelityFile);
