@@ -127,14 +127,32 @@ function matches(actual, expected, absentIsNull) {
 export function check(expectation, res, { side, semantics = {} }) {
   const fails = [];
   const statusOf = (s) => (typeof s === 'number' ? s : side.statusClasses?.[s]);
-  if (expectation.status !== undefined) {
-    const want = statusOf(expectation.status);
-    if (want === undefined) fails.push(`la clase de status «${expectation.status}» no tiene valor en contract-map.yaml`);
-    else if (res.status !== want) fails.push(`status ${res.status}, se esperaba ${want}${typeof expectation.status === 'string' ? ` (${expectation.status})` : ''}`);
-  }
-  if (expectation.code && side.errorCode) {
-    const got = pick(res.raw, side.errorCode);
-    if (got !== expectation.code) fails.push(`code ${JSON.stringify(got)}, se esperaba ${expectation.code}`);
+  // Un error del diseño que este lado responde a su manera (el método fija 404 VENUE_NOT_FOUND y el legacy da 400 con
+  // un mensaje): `errors` lo traduce, y el flujo sigue siendo keep. Lo que distingue ese error de otro con el mismo
+  // status es su `code` propio o su `when`; sin ninguno, el status solo (y FIDELITY.md lo dice: `ambiguousErrors`).
+  const translated = expectation.code ? side.errors?.[expectation.code] : undefined;
+  if (translated) {
+    if (res.status !== translated.status) fails.push(`status ${res.status}, se esperaba ${translated.status} (${expectation.code} en este lado)`);
+    if (translated.code !== undefined) {
+      const got = side.errorCode ? pick(res.raw, side.errorCode) : undefined;
+      if (got !== translated.code) fails.push(`code ${JSON.stringify(got)}, se esperaba ${JSON.stringify(translated.code)} (${expectation.code} en este lado)`);
+    }
+    if (translated.when) {
+      const got = pick(res.raw, translated.when.path);
+      if (typeof got !== 'string' || !new RegExp(translated.when.matches).test(got)) {
+        fails.push(`${translated.when.path} = ${JSON.stringify(got)}, no dice ${expectation.code} (/${translated.when.matches}/)`);
+      }
+    }
+  } else {
+    if (expectation.status !== undefined) {
+      const want = statusOf(expectation.status);
+      if (want === undefined) fails.push(`la clase de status «${expectation.status}» no tiene valor en contract-map.yaml`);
+      else if (res.status !== want) fails.push(`status ${res.status}, se esperaba ${want}${typeof expectation.status === 'string' ? ` (${expectation.status})` : ''}`);
+    }
+    if (expectation.code && side.errorCode) {
+      const got = pick(res.raw, side.errorCode);
+      if (got !== expectation.code) fails.push(`code ${JSON.stringify(got)}, se esperaba ${expectation.code}`);
+    }
   }
   for (const [p, v] of Object.entries(expectation.body ?? {})) {
     const got = pick(res.data, p);
@@ -142,6 +160,22 @@ export function check(expectation, res, { side, semantics = {} }) {
   }
   return fails;
 }
+
+/**
+ * Los errores que `errors` traduce a un status que comparten con otro error del mismo lado sin nada que los distinga
+ * (ni `code` ni `when`): contra ese lado, el flujo no sabe cuál de los dos respondió. No es un rojo (puede no haber
+ * con qué distinguirlos), pero FIDELITY.md lo lista, porque el keep afirma menos de lo que parece.
+ */
+export function ambiguousErrors(side) {
+  const byStatus = new Map();
+  for (const [code, t] of Object.entries(side?.errors ?? {})) {
+    if (t.code !== undefined || t.when) continue;
+    byStatus.set(t.status, [...(byStatus.get(t.status) ?? []), code]);
+  }
+  return [...byStatus].filter(([, codes]) => codes.length > 1).map(([status, codes]) => ({ status, codes: codes.sort(cmpText) }));
+}
+
+const cmpText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 

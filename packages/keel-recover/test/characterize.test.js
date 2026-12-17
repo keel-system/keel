@@ -12,7 +12,7 @@ import YAML from 'yaml';
 import { loadCharacterized, loadProvenance, readCharacterization, resolveCharacterized } from '@keel-system/keel-core';
 import { tmpDir } from './helpers/tmp.js';
 import { CONTRACT_MAP, PROVENANCE, SCENARIOS, fakeStock, writeStockDesign } from './helpers/stock-design.js';
-import { abortedBy, check, forgeToken, hypothesisTally, plannedFlows, readFlowBlock, runCharacterization, runFlow, sealDocument, tally } from '../src/lib/characterize.js';
+import { abortedBy, ambiguousErrors, check, forgeToken, hypothesisTally, plannedFlows, readFlowBlock, runCharacterization, runFlow, sealDocument, tally } from '../src/lib/characterize.js';
 import { prepareCharacterization, writeCharacterization } from '../src/lib/characterize-legacy.js';
 import { renderFidelity, routeKey, routesWithoutOperation } from '../src/lib/fidelity.js';
 
@@ -332,4 +332,75 @@ test('un fix con noFlow y sin bloque (una carrera) no se planifica contra el leg
   assert.deepEqual(plannedFlows(text, flows), [], 'su prueba contra el legacy es noFlow.proof');
   const md = renderFidelity({ service: 's', legacy: { name: 'l' }, records: [], proseOnlyFixes: 1, map: { legacy: { operations: {} } } });
   assert.match(md, /\| `fix` con `noFlow` \| no aplica \| 1 flujo\(s\)/);
+});
+
+test('errors: el error del diseño que el legacy responde a su manera se comprueba con su status, y el flujo sigue keep', () => {
+  // El método fija 404 VENUE_NOT_FOUND; el legacy responde 400 con un mensaje. Sin `errors` sería un fix, y el
+  // comportamiento de negocio (que el recinto no existe) no se contrastaría con el legacy.
+  const legacy = {
+    errorCode: undefined,
+    errors: {
+      VENUE_NOT_FOUND: { status: 400, when: { path: 'message', matches: 'no existe el recinto' } },
+      VENUE_ALREADY_EXISTS: { status: 400, when: { path: 'message', matches: 'ya existe' } },
+      ACCESS_DENIED: { status: 401 },
+    },
+  };
+  const want = { status: 404, code: 'VENUE_NOT_FOUND' };
+  assert.deepEqual(check(want, { status: 400, raw: { message: 'no existe el recinto 7' } }, { side: legacy }), []);
+  // sabotaje: el mismo 400 por OTRA causa no pasa por el error traducido
+  assert.deepEqual(check(want, { status: 400, raw: { message: 'ya existe' } }, { side: legacy }), [
+    'message = "ya existe", no dice VENUE_NOT_FOUND (/no existe el recinto/)',
+  ]);
+  // sabotaje: otro status
+  assert.deepEqual(check(want, { status: 500, raw: { message: 'no existe el recinto 7' } }, { side: legacy }), [
+    'status 500, se esperaba 400 (VENUE_NOT_FOUND en este lado)',
+  ]);
+  // sin discriminador, solo el status
+  assert.deepEqual(check({ status: 403, code: 'ACCESS_DENIED' }, { status: 401, raw: {} }, { side: legacy }), []);
+  // el otro lado no traduce: el diseño se compara tal cual
+  const keel = { errorCode: 'code' };
+  assert.deepEqual(check(want, { status: 404, raw: { code: 'VENUE_NOT_FOUND' } }, { side: keel }), []);
+  assert.equal(check(want, { status: 400, raw: { message: 'no existe el recinto' } }, { side: keel }).length, 2);
+});
+
+test('errors con el code propio del lado: se compara ese, no el del diseño', () => {
+  const side = { errorCode: 'error.kind', errors: { VENUE_NOT_FOUND: { status: 400, code: 'E_NOT_FOUND' } } };
+  const want = { status: 404, code: 'VENUE_NOT_FOUND' };
+  assert.deepEqual(check(want, { status: 400, raw: { error: { kind: 'E_NOT_FOUND' } } }, { side }), []);
+  assert.deepEqual(check(want, { status: 400, raw: { error: { kind: 'E_DUP' } } }, { side }), [
+    'code "E_DUP", se esperaba "E_NOT_FOUND" (VENUE_NOT_FOUND en este lado)',
+  ]);
+});
+
+test('errors que comparten status sin nada que los distinga son ambiguos (FIDELITY.md lo dice)', () => {
+  const side = {
+    errors: {
+      VENUE_NOT_FOUND: { status: 400 },
+      HALL_NOT_FOUND: { status: 400 },
+      VENUE_ALREADY_EXISTS: { status: 400, when: { path: 'message', matches: 'ya existe' } },
+      ACCESS_DENIED: { status: 401 },
+    },
+  };
+  assert.deepEqual(ambiguousErrors(side), [{ status: 400, codes: ['HALL_NOT_FOUND', 'VENUE_NOT_FOUND'] }]);
+  assert.deepEqual(ambiguousErrors({}), []);
+});
+
+test('FIDELITY.md lista las traducciones del método aparte de los fix, y las que no se distinguen', () => {
+  const map = {
+    legacy: {
+      operations: {},
+      errors: {
+        VENUE_NOT_FOUND: { status: 400, reason: 'fix-business-status, decidido el 2026-10-26' },
+        HALL_NOT_FOUND: { status: 400 },
+        ACCESS_DENIED: { status: 401, when: { path: 'message', matches: 'rol' } },
+      },
+    },
+  };
+  const md = renderFidelity({ service: 's', legacy: { name: 'l' }, records: [], map });
+  assert.match(md, /## Traducciones del método/);
+  assert.match(md, /\| `ACCESS_DENIED` \| 401 \| `message` ~ \/rol\/ \|/);
+  assert.match(md, /\| `VENUE_NOT_FOUND` \| 400 \| solo el status \| fix-business-status/);
+  assert.match(md, /\*\*Sin distinguir\.\*\*[\s\S]*- 400: `HALL_NOT_FOUND`, `VENUE_NOT_FOUND`/);
+  const none = renderFidelity({ service: 's', legacy: { name: 'l' }, records: [], map: { legacy: { operations: {} } } });
+  assert.match(none, /## Traducciones del método[^\n]*\n\nNinguna\./);
 });

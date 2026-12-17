@@ -9,6 +9,7 @@
 // se escribe no se puede comparar.
 
 import { EXECUTED_MARKS, PROVENANCE_LEVELS } from '@keel-system/keel-core';
+import { ambiguousErrors } from './characterize.js';
 
 const MEANING = {
   keep: 'el legacy hace lo que el diseño afirma',
@@ -149,6 +150,23 @@ export function renderFidelity({ service, legacy, records, newFlows = 0, proseOn
   for (const f of fixes) {
     const flows = records.filter((r) => r.mark === 'fix' && r.ref === f.id).map((r) => r.id);
     add(`- \`${f.id}\`: el legacy ${cell(f.legacy)} → ${cell(f.reason)}${flows.length ? ` (${flows.join(', ')})` : ''}`);
+  }
+  add('', '## Traducciones del método (`contract-map.yaml` → `legacy.errors`)', '');
+  // Lo que el método fija y el legacy responde a su manera: no es un defecto del negocio, así que el flujo sigue
+  // keep y se contrasta con el legacy. Aparte de los fix para que no se lean como diferencias de comportamiento.
+  const translated = Object.entries(map?.legacy?.errors ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (translated.length === 0) add('Ninguna.');
+  else {
+    add('| Error del diseño | En el legacy | Cómo se distingue | Por qué |', '|---|---|---|---|');
+    for (const [code, t] of translated) {
+      const how = t.code !== undefined ? `code \`${cell(t.code)}\`` : t.when ? `\`${cell(t.when.path)}\` ~ /${cell(t.when.matches)}/` : 'solo el status';
+      add(`| \`${code}\` | ${t.status} | ${how} | ${cell(t.reason ?? '')} |`);
+    }
+    const ambiguous = ambiguousErrors(map.legacy);
+    if (ambiguous.length) {
+      add('', '**Sin distinguir.** Contra el legacy, un flujo que espera uno de estos errores pasa con cualquiera de los otros del mismo status: el `keep` afirma menos de lo que parece. Se distinguen con `code` o `when`.', '');
+      for (const a of ambiguous) add(`- ${a.status}: ${a.codes.map((c) => `\`${c}\``).join(', ')}`);
+    }
   }
   add('', '## Frontera del DSL', '');
   const frontier = provenance?.frontier ?? [];

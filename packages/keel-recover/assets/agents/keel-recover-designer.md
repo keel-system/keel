@@ -58,7 +58,10 @@ se cuenta en el reporte no la confirma nadie (medido en la corrida shop-api: onc
 
 1. **`design`**: las capas, `provenance.yaml`, `decisions.yaml → structural` (con `origin`), los escenarios marcados
    con su bloque `keel-flow`, y `legacy/<servicio>/contract-map.yaml`. Un cuerpo desnudo del legacy (una lista o un
-   escalar donde el diseño tiene un objeto) lleva `unwrap: <campo>` en su operación desde el principio. Si algún `Given`
+   escalar donde el diseño tiene un objeto) lleva `unwrap: <campo>` en su operación desde el principio. Una diferencia
+   que impone el método y solo cambia la forma (prefijo, envolturas, página, el status de un error del diseño) se
+   traduce en el mapa (`legacy.errors` para el status de cada `code`, con `when` si comparte status con otro) y el flujo
+   sigue `keep`: no es un `fix` (regla 3 de `references/characterization.md`). Si algún `Given`
    cuenta con datos del snapshot (el seed del legacy, registros que ninguna operación crea), escribe también
    `contract-map.yaml → data` (de qué tabla sale cada entidad, solo las excepciones; ver `references/characterization.md`)
    y los actores del lado `keel` con su `email` y sus `roles` si el llamante se identifica por email. No escribas

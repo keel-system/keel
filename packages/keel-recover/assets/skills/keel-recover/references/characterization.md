@@ -23,7 +23,7 @@
 
 1. **Por defecto, `keep`.** Lo que el legacy hace y nadie ha dicho que esté mal es comportamiento del sistema, aunque sea raro.
 2. **Un `fix` lo decide el humano, nunca tú.** Propónlo con la grabación delante («el legacy responde 422 a un username repetido; Keel exige 409 para una unicidad: ¿se corrige?») y pregunta con `AskUserQuestion`. Para un refactor, la lista de `fix` **es** su backlog: que se vea entera.
-3. **Lo que exige el método no es opcional**, pero sigue siendo un `fix`: el contrato del cable (envolturas, forma del error, paginación), la identidad delegada en un proveedor OIDC, el 409 de una unicidad. Se declaran igual, con su flujo, para que la paridad del paso 7 sepa que esa diferencia es buscada.
+3. **Lo que exige el método no es opcional, y tampoco es un `fix` cuando el mapa lo traduce.** El contrato del cable cambia la *forma* y no el comportamiento, y `contract-map.yaml` ya traduce esa forma: la ruta y su prefijo, la envoltura del cuerpo y de la respuesta, la página y la lista (`operations`), el status de un comando sin cuerpo (`statusClasses`) y el status de cada error del diseño (`legacy.errors`: el legacy da 400 donde el método fija 404 `VENUE_NOT_FOUND`, o 401 donde fija 403 `ACCESS_DENIED`). Con la diferencia traducida, el flujo sigue siendo `keep` y su comportamiento de negocio se contrasta con el legacy. Marcarlo `fix` solo comprobaría que el legacy sigue respondiendo distinto, y no que hace lo mismo (medido en ticker-svc: 18 de 22 flujos en `fix`, casi todos por el cable, y un solo `keep`). La pregunta `scope: method` contestada es el registro de la decisión, y su id va en el `reason` de la traducción. **No** se escribe como `fix-*`, porque ningún flujo la demostraría. Siguen siendo `fix` las del método que cambian el comportamiento y no la forma: la identidad delegada en un proveedor OIDC (desaparecen el login y la contraseña), un 409 donde el legacy aceptaba el duplicado o un 400 de validación donde el legacy daba un 500 o guardaba el dato.
 4. **Un `keep` que no puedes demostrar con una grabación no es un `keep`**: es una sonda que falta. Escríbela en la ronda siguiente antes de escribir el flujo.
 
 ## Los pasos ejecutables: el bloque ```` ```keel-flow ````
@@ -59,7 +59,7 @@ steps:
 
 ## `legacy/<servicio>/contract-map.yaml`
 
-Los escenarios se escriben una vez, en operaciones del diseño; el mapa los traduce a cada lado (schema `contract-map.schema.json`). Vive con la evidencia, no con el diseño: cita rutas del legacy. Cada diferencia de forma entre el legacy y Keel (envolturas, paginación, la credencial) es un `fix` declarado.
+Los escenarios se escriben una vez, en operaciones del diseño; el mapa los traduce a cada lado (schema `contract-map.schema.json`). Vive con la evidencia, no con el diseño: cita rutas del legacy. Una diferencia de **forma** entre el legacy y Keel (envolturas, paginación, status de los errores, la credencial) se traduce aquí y no es un `fix`: ver la regla 3 de arriba.
 
 ```yaml
 kind: contract-map
@@ -69,6 +69,11 @@ legacy:
   statusClasses: { ok: 200, created: 200, no-content: 204 }
   auth: { scheme: Token }                # Authorization: Token <jwt>
   # errorCode: error.code                # solo si el legacy lleva un code; si no, el code no se compara
+  errors:                                # el status con que el legacy responde cada error del diseño (diferencia del método)
+    ARTICLE_NOT_FOUND: { status: 404, reason: ask-error-status }
+    USERNAME_TAKEN: { status: 422, when: { path: errors.username, matches: "taken" }, reason: ask-error-status }
+    # dos errores con el mismo status y nada que los distinga (`when` sobre el mensaje, o `code` con errorCode) son
+    # ambiguos: el keep pasaría con cualquiera de los dos, y FIDELITY.md los lista como «sin distinguir»
   actors:
     profile: { via: op, op: registerProfile, input: { username: "{{actor}}" }, token: token }
     none: { via: forge, secret: <el de la configuración de desarrollo del repo>, claims: { id: "{{random}}", username: ghost } }

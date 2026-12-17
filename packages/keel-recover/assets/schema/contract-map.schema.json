@@ -190,6 +190,31 @@
           "type": "string",
           "description": "Dónde lleva este lado el `code` del error en el cuerpo (ruta con puntos). Sin él, el `code` esperado no se compara en este lado."
         },
+        "errors": {
+          "type": "object",
+          "description": "Los errores del diseño que este lado responde a su manera: una diferencia que impone el MÉTODO (el legacy da 400 donde el diseño fija 404 VENUE_NOT_FOUND, o 401 donde fija 403 ACCESS_DENIED), no un defecto del negocio. Un paso que espera ese `code` se comprueba con este status, y el flujo sigue siendo keep. Lo que distingue el error de otro con el mismo status: `code` (el del lado, en `errorCode`) o `when` (un campo del cuerpo que lo dice).",
+          "propertyNames": { "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "additionalProperties": {
+            "type": "object",
+            "required": ["status"],
+            "additionalProperties": false,
+            "properties": {
+              "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+              "code": { "type": "string", "minLength": 1, "description": "El code que da este lado para ese error, en `errorCode`." },
+              "when": {
+                "type": "object",
+                "required": ["path", "matches"],
+                "additionalProperties": false,
+                "description": "Un campo del cuerpo crudo que dice qué error es (el mensaje del legacy).",
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "matches": { "type": "string", "minLength": 1, "description": "Expresión regular." }
+                }
+              },
+              "reason": { "type": "string", "minLength": 5, "description": "La pregunta de método o la evidencia que lo fija." }
+            }
+          }
+        },
         "actors": {
           "type": "object",
           "description": "Cómo obtiene su credencial cada clase de actor.",
