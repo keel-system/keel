@@ -245,6 +245,14 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
   por RG-15. **Siguiente**: leer el TRIAGE.md y el final de cada `agent-*-recover.jsonl`, abrir los
   RG, puntuar con recover-classifier y relanzar solo las afectadas.
 
+- **Eficiencia en tokens (2026-12-17, pedida por el usuario)**: coste de cada lectura = su tamaño × los turnos que la
+  arrastran, sobre los jsonl de R4 y R6. El diseñador es el 88 %; dentro de él, la mitad es leer el método (skill, docs
+  del DSL, schemas), y casi todo en el diseño inicial: ~300k caracteres leídos al principio y arrastrados 70 turnos
+  (14.1M de 32.5M). Las tareas siguientes leen poco. Medida: el diseño inicial pasa a dos agentes nuevos, `design`
+  (capas, procedencia, mapa) y `scenarios` (pre-barrido y escenarios), para que la documentación de las capas no se
+  arrastre a los escenarios. Se mide en la próxima corrida contra los 14.1M. Descartado: otro modelo para el
+  explorador o el sandbox (son el 5 %), y el presupuesto de turnos. Las corridas, de una en una.
+
 ### Huecos `RG-*` abiertos (para R7)
 
 | id | Causa | Qué | Origen |

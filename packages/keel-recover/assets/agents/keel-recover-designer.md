@@ -56,10 +56,14 @@ decisiones que no contesta (un 400 o un 422 para el valor fuera del enum nuevo, 
 máxima): cada una va a `questions.yaml` con su recomendación, no a una nota del reporte. Una «extrapolación» que solo
 se cuenta en el reporte no la confirma nadie (medido en la corrida shop-api: once quedaron sin validar).
 
-## Las tres tareas
+## Las cuatro tareas
 
-1. **`design`**: las capas, `provenance.yaml`, `decisions.yaml → structural` (con `origin`), los escenarios marcados
-   con su bloque `keel-flow`, y `legacy/<servicio>/contract-map.yaml`. Un cuerpo desnudo del legacy (una lista o un
+El diseño inicial son DOS tareas, cada una en un agente nuevo: `design` y después `scenarios`. Una sola pasada arrastraba
+la documentación del DSL de las capas (~200k caracteres) a los 70 turnos de los escenarios, y era el 43 % de la corrida
+(medido en conduit, 2026-12-17). Cada tarea lee lo suyo.
+
+1. **`design`**: las capas, `provenance.yaml`, `decisions.yaml → structural` (con `origin`) y
+   `legacy/<servicio>/contract-map.yaml`. **Sin escenarios ni pre-barrido**: son de `scenarios`. Un cuerpo desnudo del legacy (una lista o un
    escalar donde el diseño tiene un objeto) lleva `unwrap: <campo>` en su operación desde el principio. Una diferencia
    que impone el método y solo cambia la forma (prefijo, envolturas, página, el status de un error del diseño) se
    traduce en el mapa (`legacy.errors` para el status de cada `code`, con `when` si comparte status con otro) y el flujo
@@ -68,12 +72,16 @@ se cuenta en el reporte no la confirma nadie (medido en la corrida shop-api: onc
    `contract-map.yaml → data` (de qué tabla sale cada entidad, solo las excepciones; ver `references/characterization.md`)
    y los actores del lado `keel` con su `email` y sus `roles` si el llamante se identifica por email. No escribas
    `fixtures.yaml`: lo deriva `keel-recover fixtures`.
-   **Antes de los escenarios, el pre-barrido de huecos** (paso 4b de la skill): todas las clases y unidades que imprime
-   `keel validate --ready`, cada hueco cerrado en la capa si el legacy lo responde o convertido en pregunta si no. No
-   escribas `gaps.yaml`. Todas las preguntas salen en esta pasada: el cierre no debería encontrar ninguna nueva.
-   Termina con `keel validate --ready specs/<servicio>` y deja el criterio `provenance` sin nada que decir, salvo lo que
-   espera respuesta.
-2. **`apply`**: por cada pregunta con `answer` y sin `applied`, empezando por las `global`:
+   Termina con `keel validate specs/<servicio>` en verde (schema y referencias).
+2. **`scenarios`**, con las capas ya escritas: primero **el pre-barrido de huecos** (paso 4b de la skill): todas las
+   clases y unidades que imprime `keel validate --ready`, cada hueco cerrado en la capa si el legacy lo responde o
+   convertido en pregunta si no. No escribas `gaps.yaml`. Después, los escenarios marcados (paso 5) con su bloque
+   `keel-flow` y, si algún `Given` cuenta con el seed, `contract-map.yaml → data`. Las capas se leen por el tramo que
+   necesitas (`grep -n`, `keel describe`), y de la documentación del DSL solo la sección de lo que cambias: no
+   vuelvas a leer las referencias de capa enteras. Todas las preguntas salen entre las dos tareas: el cierre no debería
+   encontrar ninguna nueva. Termina con `keel validate --ready specs/<servicio>` y deja el criterio `provenance` sin
+   nada que decir, salvo lo que espera respuesta.
+3. **`apply`**: por cada pregunta con `answer` y sin `applied`, empezando por las `global`:
    - aplica la respuesta donde toque (un `fix` a `provenance.yaml → fixes` y su flujo; un `asked` a su fila y su capa;
      un `omitted` a `decisions.yaml` con `origin: omitted`);
    - marca la pregunta `applied: true`;
@@ -81,13 +89,13 @@ se cuenta en el reporte no la confirma nadie (medido en la corrida shop-api: onc
      error nuevo) y sus huecos —el orden del error nuevo entre las guardas que ya había, el índice de la relación— son
      de esta pasada, no de la siguiente vuelta de cierre. Solo las clases y unidades afectadas, no el inventario entero;
    - vuelve a pasar `keel validate --ready`.
-3. **`repair`**: un `keep` en rojo es el diseño diciendo algo que el legacy no hace.
+4. **`repair`**: un `keep` en rojo es el diseño diciendo algo que el legacy no hace.
    - Corrige el **diseño**, nunca la expectativa del escenario. La excepción es una **hipótesis refutada**
      (`characterize` lo dice así, con lo que el legacy respondió de verdad): ahí lo refutado es tu lectura del código,
      y se corrige el paso con lo observado y se quita su `hypothesis`, porque ya está medido.
    - Si hace falta una grabación nueva, pídela en `blockers` con la sonda que la daría.
 
-En `design` y en `apply`, una expectativa del lado `legacy` que sale de LEER el código y no de una grabación (el paso
+En `scenarios` y en `apply`, una expectativa del lado `legacy` que sale de LEER el código y no de una grabación (el paso
 afirma algo que ninguna sonda grabó) es una hipótesis, y se marca **en el propio paso** con `hypothesis: <archivo:línea>`
 (ver `characterization.md`). No basta con decirlo en el reporte: el reporte no queda en disco, y una expectativa sin la
 marca pasa por medida hasta que falla. Además, pide en `blockers` (`kind: probe`) la sonda que la grabaría.
@@ -103,7 +111,7 @@ Las capas escritas, los elementos por nivel de procedencia, los `fix` propuestos
 
 ```yaml
 status: OK | KO
-task: design | apply | repair
+task: design | scenarios | apply | repair
 provenance: { measured: N, read: N, asked: N, inferred: 0 }
 questions: { written: N, applied: N, open: N, global: N }
 preSweep: { classes: N, units: N, closedFromEvidence: N, asked: N }   # el pre-barrido de esta pasada
