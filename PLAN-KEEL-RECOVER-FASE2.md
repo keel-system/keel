@@ -240,8 +240,9 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
 
 - **R6** corrida 1 (lote `D:/keel-eval/recover-runs/20261217-1217`, 1e9c43aa): ninguna llegó a generar. realworld-node
   y show-ticketing paran en `close` (24/24 y 14/14 keep), shop-api en `design`, sockshop-orders en `characterize`
-  (9/15 keep) y sockshop-shipping en `build` (sin generador, como estaba previsto). Las cuatro primeras paran porque la
-  fase no avanza en dos pasadas. **Siguiente**: leer el TRIAGE.md y el final de cada `agent-*-recover.jsonl`, abrir los
+  (9/15 keep) y sockshop-shipping en `build` (sin generador, como estaba previsto). realworld-node, shop-api y show-ticketing
+  murieron por el límite de 5 h de la cuenta (cinco corridas a la vez; desde ahora, de una en una), y sockshop-orders
+  por RG-15. **Siguiente**: leer el TRIAGE.md y el final de cada `agent-*-recover.jsonl`, abrir los
   RG, puntuar con recover-classifier y relanzar solo las afectadas.
 
 ### Huecos `RG-*` abiertos (para R7)
@@ -262,3 +263,4 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
 | RG-12 | herramienta + skill | **Hecho**. `methodOverride` en `surface.yaml` sin decidir y «Frontera: Ninguna» (RW-SURF-02, RW-FRONT-02). Arreglo: `FIDELITY.md` lista los middleware que ningún archivo de decisión nombra, y la skill pide decidir cada uno | puntuación de realworld-node R4 |
 | RG-13 | skill | **Hecho**. Un `fix` que retira las credenciales no deja los parámetros del hash para migrarlas (RW-RULE-10) | puntuación de realworld-node R4 |
 | RG-14 | skill | **Hecho**. El piloto automático paraba en toda pregunta del sandbox: shop-api (padre `BUILD-SNAPSHOT` desaparecido; la recomendada pedía aportarlo) y sockshop-shipping (versión de RabbitMQ de producción) no llegaron a sondear. Arreglo: la pregunta del sandbox se contesta con la mejor opción ejecutable sin nada de fuera, con su coste en fidelidad; solo para un `REJECTED` sin sustituto | tanda R6, 2026-12-17 |
+| RG-15 | herramienta | **Hecho**. Un `keep` que necesita un tercero distinto (servicio caído, pago rechazado, envío con 500, pago lento) no se podía caracterizar: el bloque `keel-flow` no tenía `setup` (sockshop-orders: 6 de 15 `keep` sin ejecutar y la corrida parada en `characterize`). Arreglo: `setup.stubs` en el bloque, programados en el WireMock del sandbox y quitados al terminar. Pendiente: la paridad no programa stubs en el servicio nuevo, y esos flujos salen ahí en rojo con su motivo | tanda R6, 2026-12-17 |

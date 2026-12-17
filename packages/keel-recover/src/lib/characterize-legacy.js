@@ -8,6 +8,7 @@ import { verifyCriterion } from './probe.js';
 import { toolRequestAsync } from './tool-http.js';
 import { flushCaches } from './caches.js';
 import { databaseAdapter } from './db/index.js';
+import { addMapping, removeMapping } from './stubs.js';
 import { loadContractMap, plannedFlows, sealDocument } from './characterize.js';
 import { renderFidelity } from './fidelity.js';
 
@@ -130,6 +131,15 @@ export function legacyContext(prep, rt, { snapshotHash = null } = {}) {
       const r = await toolRequestAsync(rt, tool, { method, url, headers, body, timeoutSeconds: 20 });
       return { status: r.status, body: r.body, cookies: r.cookies ?? {} };
     },
+    // `setup.stubs` de un flujo: en el WireMock del sandbox, quitados al terminar el flujo.
+    ...(spec.stubs
+      ? {
+          addStub: async (mapping) => {
+            const r = addMapping(rt, tool, spec.stubs, mapping);
+            return r.ok ? { ok: true, undo: async () => removeMapping(rt, tool, spec.stubs, r.id) } : r;
+          },
+        }
+      : {}),
     reset: async () => {
       if (db) {
         const r = dba.restoreSnapshot(rt, db, spec.database);

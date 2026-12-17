@@ -294,6 +294,26 @@ export async function runFlow(ctx, planned) {
     record.aborted = true;
     return record;
   }
+  // El entorno del flujo (`setup.stubs`, RG-15: los keep de sockshop-orders que necesitan un tercero caído o un pago
+  // rechazado no se podían caracterizar). Un lado que no programa stubs no ejecuta el flujo: contra el tercero de
+  // siempre, su verde o su rojo no dirían nada.
+  const setupStubs = planned.flow.setup?.stubs ?? [];
+  let undo = [];
+  if (setupStubs.length) {
+    if (!ctx.addStub) {
+      record.failures.push(`el flujo programa ${setupStubs.length} stub(s) (setup.stubs) y el lado ${ctx.sideName} no programa stubs`);
+      return record;
+    }
+    for (const m of setupStubs) {
+      const r = await ctx.addStub(m);
+      if (!r.ok) {
+        record.failures.push(`setup.stubs: ${r.error}`);
+        for (const u of undo) await u();
+        return record;
+      }
+      undo.push(r.undo);
+    }
+  }
   const vars = {};
   try {
     const tokens = await credentials(ctx, planned.flow, vars);
@@ -321,6 +341,11 @@ export async function runFlow(ctx, planned) {
     }
   } catch (err) {
     record.failures.push(err.message);
+  } finally {
+    for (const u of undo) {
+      const r = await u();
+      if (r && r.ok === false) record.failures.push(`no se pudo quitar un stub del setup: ${r.error}`);
+    }
   }
   record.ok = record.failures.length === 0;
   return record;

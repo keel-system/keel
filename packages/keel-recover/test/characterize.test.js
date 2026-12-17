@@ -471,3 +471,44 @@ test('characterize no repite un flujo en verde que no cambió: mismo sello que l
   fs.appendFileSync(path.join(legacyDir, 'contract-map.yaml'), '\n# otro comentario\n');
   assert.notEqual(characterizationContext(prep, 'abc').contractMap, ctx0.contractMap);
 });
+
+test('setup.stubs (RG-15): se programan antes del primer paso, se quitan al terminar aunque falle, y un lado sin stubs no ejecuta', async () => {
+  const side = { statusClasses: { created: 201 }, operations: { createOrder: { method: 'POST', path: '/orders' } } };
+  const planned = (expectStatus) => ({
+    id: 'FL-ORD-011',
+    mark: 'keep',
+    sha256: '0'.repeat(64),
+    flow: { setup: { stubs: [{ request: { url: '/paymentAuth' }, response: { status: 200, jsonBody: { authorised: false } } }] }, steps: [{ op: 'createOrder', input: {}, expect: { status: expectStatus } }] },
+  });
+  const log = [];
+  const ctx = {
+    side,
+    sideName: 'legacy',
+    semantics: {},
+    base: 'http://x',
+    reset: async () => ({ ok: true }),
+    http: async () => {
+      log.push(`http con ${log.filter((l) => l.startsWith('+')).length - log.filter((l) => l === '-').length} stub(s)`);
+      return { status: 406, body: { message: 'Payment declined' } };
+    },
+    addStub: async (m) => {
+      log.push(`+${m.request.url}`);
+      return { ok: true, undo: async () => (log.push('-'), { ok: true }) };
+    },
+  };
+  assert.deepEqual((await runFlow(ctx, planned(406))).failures, []);
+  assert.deepEqual(log, ['+/paymentAuth', 'http con 1 stub(s)', '-']);
+  log.length = 0;
+  const red = await runFlow(ctx, planned(201));
+  assert.equal(red.ok, false);
+  assert.equal(log.at(-1), '-', 'el stub se quita también con el flujo en rojo');
+  // la paridad (sin addStub) no lo ejecuta contra el tercero de siempre
+  let called = false;
+  const noStubs = await runFlow({ ...ctx, sideName: 'keel', addStub: undefined, http: async () => ((called = true), { status: 201 }) }, planned(406));
+  assert.equal(called, false);
+  assert.match(noStubs.failures[0], /programa 1 stub\(s\) \(setup\.stubs\) y el lado keel no programa stubs/);
+  // el bloque con setup valida contra el schema
+  const fenced = (t) => '```keel-flow\n' + t + '```\n';
+  assert.equal(readFlowBlock(fenced('setup:\n  stubs:\n    - request: { url: /x }\nsteps:\n  - op: createOrder\n')).error, null);
+  assert.match(readFlowBlock(fenced('setup:\n  db: down\nsteps:\n  - op: createOrder\n')).error, /additional properties \(db\)/);
+});
