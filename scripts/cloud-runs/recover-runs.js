@@ -6,6 +6,7 @@
 //   node scripts/cloud-runs/recover-runs.js launch <legacy,…|all> [--tech <t>] [--size medium] [--ttl 12h]
 //        [--model <id>, default claude-sonnet-5-5] [--setup-only] [--dir <carpeta de lotes>] [--verbose]
 //        --tech: otro generador que el del manifiesto (solo con un legacy)
+//   node scripts/cloud-runs/recover-runs.js start  <lote> [--legacy <id>]  lanza el recorrido en los preparados con --setup-only
 //   node scripts/cloud-runs/recover-runs.js status <lote>
 //   node scripts/cloud-runs/recover-runs.js watch  <lote> [--every <min>]   trae, hace el triage y DETIENE cada sandbox al terminar
 //   node scripts/cloud-runs/recover-runs.js fetch  <lote> [--legacy <id>]
@@ -203,6 +204,20 @@ async function main() {
   const command = options._[0];
   if (command === 'launch') return launch(options);
   if (command === 'status') return status(options);
+  if (command === 'start') {
+    const batchDir = resolveBatchDir(options._[1], options.dir);
+    const batch = readBatch(batchDir);
+    batch.setupOnly = false;
+    for (const [id, run] of Object.entries(batch.runs)) {
+      if (run.state !== 'ready' || (options.legacy && options.legacy !== id)) continue;
+      // el script es idempotente: lo ya preparado (toolchain, keel-system, legacy, workspace) no se repite
+      await execInSandbox(run.name, `cd ${REMOTE_WORKSPACE} && bash ${RECOVER_SCRIPT} ${id} --model ${batch.model}`, { prefix: `[${id}] `, quiet: !options.verbose });
+      run.state = 'running';
+      console.log(`[${id}] running`);
+    }
+    writeBatch(batchDir, batch);
+    return undefined;
+  }
   if (command === 'watch') return watch(options);
   if (command === 'triage') return console.log(Object.keys(triage(resolveBatchDir(options._[1], options.dir))).length ? 'TRIAGE.md escrito' : 'nada traído');
   if (command === 'fetch') {

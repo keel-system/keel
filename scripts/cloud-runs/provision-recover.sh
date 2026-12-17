@@ -64,7 +64,7 @@ if [ ! -d keel-system ]; then
   git -C keel-system log --oneline -1
   # Los comentarios del código de los generadores citan aún algún diseño del banco: es el residuo conocido, y R5 lo
   # mide con los canarios de la hoja.
-  (cd keel-system && rm -rf .git docs fixtures completed_plans guides ./*.md packages/*/test packages/*/scripts packages/*/README.md)
+  (cd keel-system && rm -rf .git docs fixtures completed_plans guides scripts ./*.md packages/*/test packages/*/scripts packages/*/README.md)
 fi
 (cd keel-system && npm ci --no-audit --no-fund >/dev/null \
   && sudo npm link --workspace packages/keel-core --workspace packages/keel-recover \
