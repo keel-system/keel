@@ -76,13 +76,14 @@ if [ ! -d legacy-src ]; then
   git -C legacy-src checkout -q "$COMMIT"
 fi
 git -C legacy-src log --oneline -1
-LEGACY_PATH="$WORKSPACE/legacy-src${SUBDIR:+/$SUBDIR}"
+LEGACY_PATH="$WORKSPACE/legacy-src"
 
 step "workspace de diseño"
 mkdir -p ws
 cd ws
 [ -f AGENTS.md ] || keel init
-[ -d "legacy/$SERVICE" ] || keel-recover init "$LEGACY_PATH" --name "$SERVICE"
+# un legacy en un subdirectorio de su repo (shop-api: backend/) toma el commit y la CI y el compose de la raíz (RG-1)
+[ -d "legacy/$SERVICE" ] || keel-recover init "$LEGACY_PATH" --name "$SERVICE" ${SUBDIR:+--subdir "$SUBDIR"}
 git init -q 2>/dev/null || true
 git add -A && git -c user.name=keel -c user.email=keel@localhost commit -qm "init: $LEGACY_ID" 2>/dev/null || true
 

@@ -111,3 +111,32 @@ test('el compose y el sandbox.yaml de la fixture en vivo pasan los criterios est
   assert.deepEqual(sb.errors, []);
   assert.deepEqual(staticCriteria(sb).filter((c) => !c.ok), []);
 });
+
+test('--subdir: un legacy que es un subdirectorio de su repo toma el commit y el compose de la raíz (RG-1)', () => {
+  const repo = tmpDir('keel-recover-subdir-');
+  fs.cpSync(path.join(LEGACY_DIR, 'java8-maven'), path.join(repo, 'backend'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'frontend'));
+  fs.writeFileSync(path.join(repo, 'frontend', 'Dockerfile'), 'FROM node:10\n');
+  fs.writeFileSync(path.join(repo, 'docker-compose.yml'), 'services:\n  db:\n    image: postgres:9.4.5\n');
+  const git = (...args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '-A');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x');
+  const commit = git('rev-parse', 'HEAD').stdout.trim();
+  const ws = tmpDir('keel-recover-subdir-ws-');
+  fs.writeFileSync(path.join(ws, 'AGENTS.md'), '# ws\n');
+  fs.mkdirSync(path.join(ws, 'schema'));
+  fs.writeFileSync(path.join(ws, 'schema', 'service.schema.json'), '{}');
+
+  const byPath = (plan, p) => YAML.parse(plan.files.find((f) => f.path === p).content);
+  const sub = planInit({ workspace: ws, repo, name: 'shop', subdir: 'backend' });
+  const runtime = byPath(sub, 'legacy/shop/runtime.yaml');
+  assert.equal(runtime.source.commit, commit, 'el commit del repo, no null');
+  assert.match(sub.files.find((f) => f.path === 'legacy/shop/runtime.yaml').content, /\.\.\/docker-compose\.yml:3/, 'la versión del motor declarada en la raíz entra con su evidencia');
+  assert.doesNotMatch(sub.files.find((f) => f.path === 'legacy/shop/runtime.yaml').content, /frontend\/Dockerfile/, 'el Dockerfile de otro directorio del repo (el frontend) es de otro servicio');
+  assert.equal(byPath(sub, 'legacy/shop/legacy.yaml').repoRoot.endsWith('..'), false);
+
+  // sin --subdir, el mismo directorio no hereda el commit de nadie (las fixtures viven dentro de keel-system)
+  const plain = planInit({ workspace: ws, repo: path.join(repo, 'backend'), name: 'shop' });
+  assert.equal(byPath(plain, 'legacy/shop/runtime.yaml').source, undefined);
+});

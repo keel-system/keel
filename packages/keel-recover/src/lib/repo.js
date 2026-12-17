@@ -31,12 +31,27 @@ const ALWAYS_READ = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml',
  * y la lista va ordenada: lo que sale de aquí tiene que ser igual byte a byte en Windows y en
  * Linux, y en dos ejecuciones seguidas.
  */
-export function openRepo(root) {
+export function openRepo(root, { repoRoot = null, outerFilter = null } = {}) {
   const abs = path.resolve(root);
   if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
     throw new Error(`no existe el directorio del legacy: ${root}`);
   }
   const files = walk(abs);
+  // Un legacy que es un subdirectorio de su repo (shop-api: `backend/`): lo que el repo declara POR ENCIMA de él (la CI,
+  // el compose, un Dockerfile de la raíz) también es suyo, y entra con su ruta relativa al legacy (`../docker-compose.yml`).
+  // Solo lo que pasa `outerFilter`: el resto del repo (otro servicio, el frontend) no es este legacy.
+  const outerRoot = repoRoot ? path.resolve(repoRoot) : null;
+  const subdir = outerRoot ? path.relative(outerRoot, abs).replace(/\\/g, '/') : '';
+  if (outerRoot) {
+    if (!subdir || subdir.startsWith('..') || path.isAbsolute(subdir)) throw new Error(`${root} no está dentro del repo ${repoRoot}`);
+    const up = subdir.split('/').map(() => '..').join('/');
+    for (const rel of walk(outerRoot)) {
+      if (rel === subdir || rel.startsWith(`${subdir}/`)) continue;
+      if (outerFilter && !outerFilter(rel)) continue;
+      files.push(`${up}/${rel}`);
+    }
+    files.sort(cmp);
+  }
   const cache = new Map();
   const text = (rel) => {
     if (!cache.has(rel)) {
@@ -57,6 +72,8 @@ export function openRepo(root) {
   };
   return {
     root: abs,
+    repoRoot: outerRoot,
+    subdir,
     files,
     has: (rel) => files.includes(rel),
     text,
@@ -94,10 +111,12 @@ export function cmp(a, b) {
  * directorio cualquiera dentro de otro repo heredaría el commit de ese otro repo, y eso no es la
  * huella del legacy.
  */
-export function gitSource(root, buildFiles = []) {
-  if (!fs.existsSync(path.join(root, '.git'))) return null;
+export function gitSource(root, buildFiles = [], { repoRoot = null, subdir = '' } = {}) {
+  // Con el repo por encima (`--subdir` en init), el commit es el de su raíz, y los archivos de build se nombran desde ella.
+  const gitRoot = repoRoot ?? root;
+  if (!fs.existsSync(path.join(gitRoot, '.git'))) return null;
   const log = (...args) =>
-    execFileSync('git', ['-C', root, 'log', '-1', '--format=%H %aI', ...args], {
+    execFileSync('git', ['-C', gitRoot, 'log', '-1', '--format=%H %aI', ...args], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
@@ -109,7 +128,7 @@ export function gitSource(root, buildFiles = []) {
     // «Add deprecation notice» años después), sino la de la última vez que se tocó el build.
     const files = buildFiles.filter((f) => fs.existsSync(path.join(root, f)));
     if (files.length) {
-      const [, built] = log('--', ...files).split(' ');
+      const [, built] = log('--', ...files.map((f) => (subdir ? `${subdir}/${f}` : f))).split(' ');
       if (built) source.build_changed = { date: built.slice(0, 10), files };
     }
     return source;

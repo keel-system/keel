@@ -18,12 +18,21 @@ const CI_SYSTEMS = [
 ];
 
 export function ciSystemOf(rel) {
-  for (const [re, system] of CI_SYSTEMS) if (re.test(rel)) return system;
+  // `../.travis.yml`: la CI de la raíz del repo cuando el legacy es un subdirectorio
+  const bare = rel.replace(/^(\.\.\/)+/, '');
+  for (const [re, system] of CI_SYSTEMS) if (re.test(bare)) return system;
   return null;
 }
 
 const DOCKERFILE = /(^|\/)(Dockerfile|Containerfile)(\.[^/]+)?$|\.Dockerfile$/;
 const COMPOSE = /(^|\/)(docker-)?compose[^/]*\.ya?ml$/;
+
+/**
+ * Lo que del repo por encima del legacy se lee como declaración de su runtime: la CI, y los compose y Dockerfiles de la
+ * RAÍZ. Los de otro directorio son de otro servicio del mismo repo (el Dockerfile del frontend Angular de shop-api
+ * declararía Node para un legacy Java).
+ */
+export const isDeclarationFile = (rel) => Boolean(ciSystemOf(rel)) || (!rel.includes('/') && (DOCKERFILE.test(rel) || COMPOSE.test(rel)));
 
 export function collectDeclarations(repo) {
   const ci = [];

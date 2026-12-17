@@ -54,6 +54,7 @@ program
   )
   .argument('<repo>', 'directorio del repo del legacy (la única entrada; no se modifica)')
   .option('--name <servicio>', 'nombre del servicio en kebab-case (por defecto, el del directorio del repo)')
+  .option('--subdir <dir>', 'el legacy es este subdirectorio del repo (p. ej. backend): el commit y lo que el repo declara por encima (CI, compose, Dockerfile) salen de su raíz')
   .option('--workspace <dir>', 'workspace de diseño (por defecto, el directorio actual)')
   .action((repo, options) => init(repo, options));
 

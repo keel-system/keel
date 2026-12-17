@@ -45,9 +45,12 @@ export function mergeEnvironment(fresh, previous) {
 }
 
 /** Archivos que escribe `init` (rutas relativas al workspace), sin escribirlos. */
-export function planInit({ workspace, repo, name }) {
+export function planInit({ workspace, repo, name, subdir = null }) {
   const ws = path.resolve(workspace);
-  const repoAbs = path.resolve(repo);
+  // Con --subdir, el legacy es un subdirectorio de su repo (shop-api: `backend/`): el repo da el commit y lo que declara
+  // por encima (la CI, el compose de la raíz).
+  const repoRoot = subdir ? path.resolve(repo) : null;
+  const repoAbs = subdir ? path.resolve(repo, subdir) : path.resolve(repo);
   const service = kebab(name ?? path.basename(repoAbs));
   if (!service) throw new Error('no se puede derivar el nombre del servicio: usa --name');
   const base = `legacy/${service}`;
@@ -55,8 +58,8 @@ export function planInit({ workspace, repo, name }) {
   const rel = path.relative(legacyDir, repoAbs).replace(/\\/g, '/');
   if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new Error('el repo del legacy no puede vivir dentro de legacy/<servicio>/: es la entrada, no la evidencia');
 
-  const runtime = renderDoc(fingerprint(repoAbs));
-  const freshEnv = renderDoc(envDeps(repoAbs));
+  const runtime = renderDoc(fingerprint(repoAbs, { repoRoot }));
+  const freshEnv = renderDoc(envDeps(repoAbs, { repoRoot }));
   for (const d of [runtime, freshEnv]) if (d.errors.length) throw new Error(`defecto de keel-recover: ${d.errors.join('; ')}`);
   const envFile = path.join(legacyDir, 'environment.yaml');
   const previous = fs.existsSync(envFile) ? YAML.parse(fs.readFileSync(envFile, 'utf8')) : null;
@@ -64,7 +67,7 @@ export function planInit({ workspace, repo, name }) {
   if (env.errors.length) throw new Error(`environment.yaml existente no cumple su schema tras la fusión: ${env.errors.join('; ')}`);
 
   const files = [
-    { path: `${base}/legacy.yaml`, content: YAML.stringify({ kind: 'legacy', schema: 1, name: service, repo: rel }) },
+    { path: `${base}/legacy.yaml`, content: YAML.stringify({ kind: 'legacy', schema: 1, name: service, repo: rel, ...(repoRoot ? { repoRoot: path.relative(legacyDir, repoRoot).replace(/\\/g, '/') } : {}) }) },
     { path: `${base}/runtime.yaml`, content: runtime.text },
     { path: `${base}/environment.yaml`, content: env.text },
     ...INSTRUMENTS.map((f) => ({ path: `${base}/sandbox/instrument/${f}`, content: fs.readFileSync(path.join(packageRoot, 'assets', 'sandbox', f), 'utf8') })),

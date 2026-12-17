@@ -12,7 +12,7 @@ export function init(repo, options) {
   }
   let plan;
   try {
-    plan = planInit({ workspace, repo, name: options.name });
+    plan = planInit({ workspace, repo, name: options.name, subdir: options.subdir ?? null });
   } catch (err) {
     console.error(pc.red(`✗ ${err.message}`));
     process.exit(1);

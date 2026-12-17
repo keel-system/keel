@@ -1,5 +1,5 @@
 import { cmp, cmpEvidence, gitSource, openRepo } from './repo.js';
-import { collectDeclarations } from './declarations.js';
+import { collectDeclarations, isDeclarationFile } from './declarations.js';
 import { readStacks } from './stacks.js';
 
 // Paso 0a: la huella del runtime del legacy. Determinista y sin red: lee el repo y nada más. El
@@ -88,8 +88,8 @@ const declOut = (d) => ({
   evidence: d.evidence,
 });
 
-export function fingerprint(root) {
-  const repo = openRepo(root);
+export function fingerprint(root, { repoRoot = null } = {}) {
+  const repo = openRepo(root, { repoRoot, outerFilter: isDeclarationFile });
   const found = collectDeclarations(repo);
   const stacks = readStacks(repo);
   const testDockerfiles = new Set(found.dockerfiles.filter((d) => d.role === 'test').map((d) => d.path));
@@ -98,7 +98,7 @@ export function fingerprint(root) {
   );
 
   const doc = { kind: 'runtime', schema: 1 };
-  const source = gitSource(repo.root, BUILD_FILES.filter((f) => repo.has(f)));
+  const source = gitSource(repo.root, BUILD_FILES.filter((f) => repo.has(f)), { repoRoot: repo.repoRoot, subdir: repo.subdir });
   if (source) doc.source = source;
   doc.stacks = stacks.map((s) => s.stack);
 

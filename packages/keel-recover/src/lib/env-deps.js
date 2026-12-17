@@ -1,4 +1,5 @@
 import { cmp, cmpEvidence, evidence, gitSource, joinEvidence, openRepo } from './repo.js';
+import { isDeclarationFile } from './declarations.js';
 import { readStacks } from './stacks.js';
 import { readJava } from './readers/java.js';
 import { readNode } from './readers/node.js';
@@ -19,13 +20,13 @@ import { TECH_KIND, envTech, isLocalHost, libraryTech, provisionFor, springKey }
 
 const KIND_ORDER = ['database', 'cache', 'broker', 'smtp', 'http', 'tracing', 'discovery', 'unknown'];
 
-export function envDeps(root) {
-  const repo = openRepo(root);
+export function envDeps(root, { repoRoot = null } = {}) {
+  const repo = openRepo(root, { repoRoot, outerFilter: isDeclarationFile });
   const stacks = readStacks(repo);
   const primary = stacks[0] ?? null;
 
   const doc = { kind: 'environment', schema: 1 };
-  const source = gitSource(repo.root);
+  const source = gitSource(repo.root, [], { repoRoot: repo.repoRoot, subdir: repo.subdir });
   if (source) doc.source = { commit: source.commit };
   if (!primary) {
     doc.unsupported = 'ningún adaptador reconoce el repo (Maven, Gradle o Node)';
