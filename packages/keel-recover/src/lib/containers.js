@@ -33,12 +33,22 @@ export function execAsync(cmd, args, { input, timeoutMs = 600_000 } = {}) {
   });
 }
 
-/** podman o docker, el primero instalado Y en marcha; null si ninguno. */
-export function resolveRuntime() {
+/**
+ * podman o docker, el primero instalado Y en marcha; null si ninguno. `CONTAINER_RUNTIME` lo fuerza, como en la
+ * `infra/` y el `deploy/` que escriben los generadores: un sandbox de la nube trae docker, y un host con los dos puede
+ * necesitar el que no se probaría primero. Forzado y parado, null: elegir el otro en silencio mediría otro entorno.
+ */
+export function resolveRuntime({ env = process.env, works = runtimeWorks } = {}) {
+  const forced = env.CONTAINER_RUNTIME?.trim();
+  if (forced) return works(forced) ? forced : null;
   for (const runtime of ['podman', 'docker']) {
-    if (exec(runtime, ['--version']).status === 0 && exec(runtime, ['ps']).status === 0) return runtime;
+    if (works(runtime)) return runtime;
   }
   return null;
+}
+
+function runtimeWorks(runtime) {
+  return exec(runtime, ['--version']).status === 0 && exec(runtime, ['ps']).status === 0;
 }
 
 /** Operaciones del runtime que usan verify, introspect, probe, characterize y parity. */

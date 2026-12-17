@@ -256,7 +256,7 @@ golpe).
 
 ## 4. Incrementos
 
-**Estado (2026-10-22):** incrementos 0 a 8 **cerrados**; el 9 (`/keel-recover-run`), **construido** y sin su corrida de control. El 1 se registró en `docs/recover-bench/corridas/`
+**Estado (2026-12-17):** incrementos 0 a 10 **cerrados**; el 9 y el 11 tienen su corrida de control a medias (la de show-ticketing, `ticker-svc`, llegó a la caracterización y no generó): las cierra la tanda R6 de la **fase 2** (al final de este plan). Estado anterior, del 2026-10-22: incrementos 0 a 8 **cerrados**; el 9 (`/keel-recover-run`), **construido** y sin su corrida de control. El 1 se registró en `docs/recover-bench/corridas/`
 (paso 0, paso 1, pasos 3-5 y paso 7). Su laboratorio es el repo `../keel-recover-lab`: sandboxes,
 grabaciones, el diseño `conduit` y los prototipos `tools/*.mjs` que los incrementos 6 y 7 reescriben
 dentro del paquete (el 4 reescribió `probe.mjs` y `express-routes.js`; el 6, `flows.mjs`; el 7, `parity.mjs`).
@@ -449,7 +449,7 @@ solo la versión de la CI y las adaptaciones escritas.
 | 8 | **DSL 2.23: autorización por propietario.** Encontrada en el inc. 1 sobre RealWorld: «solo el autor edita o borra» no se puede declarar, porque `scoping` acota por un claim y no por un campo del recurso. `OBL-RESOURCE-SCOPE` no admite aceptarse y **bloquea la generación**. Sin embargo la acotación es producible con `callerIdentity`, igual que el detector ya reconoce para el nivel `service`: falta decir qué campo del recurso guarda al propietario (`Article.author` → `Profile.subject`) y con qué `code` se rechaza. Toca el schema de `security`, `crossrefs.js` (la obligación se cierra con la declaración), una mutación, los tres generadores y una fixture (conduit) | La fixture con propiedad genera en los tres generadores y su 403 sale en una red en vivo; el inc. 1 vuelve a ejecutar FL-ART-004 y FL-COM-002 contra el regenerado. **Hecho**: genera en los tres; corrida 33/33 y paridad en verde |
 | 9 | **`/keel-recover-run`: el recorrido en un solo comando reanudable.** `keel-recover status` (la fase, del disco), subagentes `keel-recover-{sandbox,explorer,designer}`, `questions.yaml`/`exploration.yaml`, `keel-recover target` y la siembra de personas en `parity` | Un recorrido desde cero sobre un legacy del banco con la única intervención humana en los tres puntos de decisión y la generación; `characterized` y la paridad en verde. **Construido**; falta la corrida |
 | 10 | **Base relacional: PostgreSQL.** Medido antes a mano sobre un cuarto legacy del banco, `shop-api` (Spring Boot 2.2 + PostgreSQL, `docs/recover-bench/shop-api.answers.yaml`). La base pasa a un adaptador por motor (`src/lib/db/`), y `db/postgresql.js` usa lo medido allí: `pg_dump -Fc`/`pg_restore --clean` con la app conectada (devuelve las secuencias; la plantilla no sirve con el pool abierto), huella del CONTENIDO y no de `pg_stat_user_tables` (en 9.4 llega segundos tarde), diff por clave primaria con las secuencias como efecto, introspección por `information_schema` + `pg_constraint` (claves, FK con su borrado, UNIQUE, CHECK, índices parciales, ENUM y columnas de estado por su forma) y el vaciado de la paridad con `TRUNCATE … RESTART IDENTITY` sin tocar el historial de migraciones. La corrida destapó además que las sondas paralelas no lo eran (un exec por petición): ahora salen de un solo curl | Fixture `fixtures/sandbox/node-postgres`, gemela de `node-mongo` por HTTP, con secuencias, UNIQUE, FK en cascada y un CHECK de ciclo de vida, y eje `--database=postgresql` en `verify-check`, `characterize-check` y `probe-check`, todos en su color con los dos motores. La carrera de su `take` solo se ve con el pool caliente (0/10 frío, 10/10 caliente) y el sabotaje `parallel-exec` la oculta. **Hecho**; queda MySQL y la traducción del esquema relacional al DSL en la skill |
-| 11 | **Base relacional: MySQL.** Plan propio en `PLAN-KEEL-RECOVER-MYSQL.md`: un legacy real del banco medido a mano antes del adaptador (M0), `db/mysql.js` sobre la misma interfaz, la fixture `node-mysql` en las tres redes en vivo, la skill y la paridad contra un regenerado en MySQL. MariaDB queda fuera con motivo | La de cada incremento M0-M6 de su plan; la final, la corrida de control con la paridad en verde. **Pendiente** |
+| 11 | **Base relacional: MySQL.** Plan propio en `PLAN-KEEL-RECOVER-MYSQL.md`: un legacy real del banco medido a mano antes del adaptador (M0), `db/mysql.js` sobre la misma interfaz, la fixture `node-mysql` en las tres redes en vivo, la skill y la paridad contra un regenerado en MySQL. MariaDB queda fuera con motivo | La de cada incremento M0-M6 de su plan; la final, la corrida de control con la paridad en verde. **M0-M5 hechos** (`completed_plans/PLAN-KEEL-RECOVER-MYSQL.md`); M6 a medias: `ticker-svc` con `--ready` 13/13 y `characterized` en verde, sin generar. La cierra R6 |
 
 ## 5. Riesgos
 
@@ -476,3 +476,11 @@ no cubre (relacional, `lifecycle`, roles, correo, cron, consumo) está escrito e
   verde en los dos servicios, y `FIDELITY.md` escrito a mano.
 - Del incremento 2 al 7, cada uno cierra con su puerta de la tabla del §4 y con `npm test` en verde
   en todo el monorepo.
+
+## Fase 2: robustez medida en la nube
+
+Plan propio en `PLAN-KEEL-RECOVER-FASE2.md` (aprobado el 2026-12-17): línea base en Linux con Docker (R0-R1), las
+diferencias que impone el método traducidas en `contract-map.yaml` en vez de marcadas `fix` (R2), no repetir trabajo
+entre fases (R3), `/keel-recover-run` en sandboxes de la nube con piloto automático (R4), puntuación contra la hoja
+fuera del sandbox (R5), el banco entero con un generador por legacy (R6), el bucle de arreglos `RG-*` (R7) y un legacy
+nuevo retenido (R8).

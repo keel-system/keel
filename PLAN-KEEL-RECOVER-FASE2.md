@@ -1,0 +1,217 @@
+# Plan de `keel-recover`, fase 2: robustez medida en la nube
+
+## Contexto
+
+`keel-recover` tiene construido todo su plan (`PLAN-KEEL-RECOVER.md`, incrementos 0-11, MySQL incluido). Su
+última medida con el agente fue el 2026-10-27 (ticker-svc sobre show-ticketing). Desde entonces el DSL pasó de la
+2.23 a la 2.33 y el paquete solo ha recibido retoques de versión. Hay cinco problemas abiertos:
+
+1. **La corrección contra el legacy casi no se mide.** En ticker-svc salieron 22 flujos: 1 `keep`, 18 `fix`
+   y 3 `new` (`D:/keel-example/recover-ticket/legacy/ticker-svc/FIDELITY.md`). Casi todos los `fix` son del
+   método y no del negocio: `fix-wire-contract`, `fix-business-status`, `fix-pagination`, `fix-void-status`
+   y `fix-authz-status`. Un `fix` solo comprueba que el defecto sigue ahí (`legacy:`). Así que el
+   comportamiento de negocio de esos flujos no se contrasta con el legacy. `contract-map.yaml` solo traduce
+   el status por clase (`statusClasses`), no por código de error.
+2. **El coste.** Una corrida cuesta unos 151M de tokens. Tres tareas del diseñador se llevan 82M. Además
+   `characterize`, las revisiones y los `apply` repiten trabajo cuyas entradas no han cambiado.
+3. **Lo que nunca se ha medido.** sockshop-orders y sockshop-shipping no han pasado por la herramienta
+   entera. `/keel-recover-run` no tiene una corrida de control limpia de principio a fin con paridad. El
+   legacy retenido no se ha elegido. Nada de keel-recover ha corrido en Linux con Docker.
+4. **La nube no sabe lanzar keel-recover.** Las redes `live:recover` ya salen solas de `net-catalog.js`.
+   Pero `cloud-runs.js launch` y `provision-sandbox.sh` solo saben ejecutar `/keel-generate-<tech>`: no
+   suben el legacy y no saben qué hacer en los tres puntos de decisión.
+5. **keel-go no está en `/keel-recover-run`**, que solo ofrece spring, nest y dotnet.
+
+Lo que decidiste:
+- Medir el banco entero más un legacy nuevo que elijas tú.
+- Primero lo determinista, y las corridas con agente después de bajar el coste.
+- Traducir en `contract-map` las diferencias que impone el método.
+- Cerrar la paridad con los cuatro generadores, uno por legacy.
+
+**Resultado buscado:** una herramienta medida en Linux sobre seis legacys, cuyo `FIDELITY.md` diga la verdad
+(muchos `keep`, y `fix` solo para defectos reales), y que cueste bastante menos por corrida. Cada hueco que
+salga se registra con un id estable y se cierra con su red y su sabotaje.
+
+## Cómo se ejecuta este plan (eficiencia)
+
+- Los incrementos van **en secuencia desde `main`**. Localmente no se lanzan subagentes en paralelo, salvo
+  el clasificador de cada corrida, que va en contexto limpio.
+- Las suites y las redes van en la nube con `nets.js`. En local solo se pasa lo sensible a Windows (podman,
+  rutas MSYS).
+- Cada incremento termina con un commit y un «Para retomar».
+- Antes de tocar una skill, se mide su coste por subagente en los jsonl.
+- Las hojas de respuestas (`docs/recover-bench/*.answers.yaml`) **nunca viajan** al sandbox del agente.
+
+## Incrementos
+
+### R0. Línea base sin agente (sin código)
+- Poner al día la tabla del §4 de `PLAN-KEEL-RECOVER.md`: el inc. 11 está cerrado y el 9 tiene una
+  corrida parcial. Abrir una sección «Fase 2: robustez» con estos incrementos.
+- Repartir el coste de ticker-svc por subagente y por fase, leyendo el campo `usage` de sus jsonl. Para
+  agregar, reutilizar el patrón de `scripts/cloud-runs/lib/triage.js`. El resultado es la tabla de partida
+  de R3.
+- Ejecutar `nets.js run --group live:recover` más `keel-recover:test` en la nube. Así se ven por primera vez
+  los checks en vivo `verify`, `probe`, `characterize` y `target-db` en Linux con Docker.
+- **Puerta:** `docs/recover-bench/corridas/2026-12-XX-linea-base-nube.md`, con cada rojo clasificado (de la
+  herramienta, del entorno o del sandbox).
+
+### R1. Portabilidad a Linux y Docker (lo que destape R0)
+- Que `resolveRuntime()` (`packages/keel-recover/src/lib/containers.js:37`) respete `CONTAINER_RUNTIME`,
+  como el resto del repo.
+- Confirmar la red `internal: true` de `verify-check` con Docker. El egreso es criterio `VER-NET-INTERNAL`.
+- Hacer viajar los sandboxes del laboratorio (`../keel-recover-lab/<legacy>/sandbox`), empaquetados por
+  `nets.js`, para que `bench-verify` y `bench-check` salgan de `EXCLUDED` en `net-catalog.js:11`.
+- Medir qué descargas de un build viejo corta el proxy: imágenes antiguas, Maven Central y npm sin lockfile.
+  Lo cortado se apunta en `CORRIDAS-EN-LA-NUBE.md`.
+- **Puerta:** `live:recover`, `bench-verify` y `bench-check` en verde en la nube. Una pasada local desde Git
+  Bash con podman en verde (no se rompe Windows).
+
+### R2. Las diferencias del método se traducen y no son `fix`
+- `contract-map.schema.json` gana una sección `method` en el lado legacy. En ella se declaran:
+  - el status por `code` de error;
+  - la forma del error;
+  - la envoltura de lista;
+  - el prefijo de ruta;
+  - la paginación (base y nombres);
+  - el status vacío de un comando.
+- La aplican tanto `characterize` (`src/lib/characterize-legacy.js`) como `parity`, con el mismo traductor
+  que ya usa `parity.js`.
+- Un flujo cuyas únicas diferencias son del método se queda en `keep`, y su `expect` de negocio se
+  comprueba contra el legacy.
+- `FIDELITY.md` lista la sección `method` aparte de los `fix`.
+- En `provenance.yaml`, los `fix-*` de método pasan a `method` con su evidencia.
+- La skill del diseñador (`assets/agents/keel-recover-designer.md` y `assets/skills/keel-recover/`) tiene
+  que distinguir los dos casos. Una pregunta `scope: method` ya contestada se escribe en `contract-map` y no
+  como `fix`.
+- Ponerlo al día con la DSL 2.33 **solo en las referencias de la skill**: qué forma del legacy pide
+  `deletion: logical`, `deadlines`, `history`, `checks` y `batch`. Las sondas de clase nuevas
+  (`class-probes.js`) entran solo si una corrida las pide.
+- **Puerta:**
+  - `test/characterize.test.js` con sabotajes. Una traducción de método NO puede tapar una diferencia de
+    negocio: un 400 del legacy con otro `code` sigue en rojo, y un campo de negocio distinto sigue en rojo.
+  - `characterize-check` en la nube.
+  - Medida: rehacer la caracterización de ticker-svc contra el sandbox de show-ticketing del laboratorio.
+    Los `keep` tienen que pasar de 1 a la mayoría, y los `fix` quedarse en los defectos reales
+    (`fix-invalid-input-500`, `fix-reference-500`, la doble venta…).
+
+### R3. No repetir trabajo: el coste por corrida
+Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
+- **`characterize` incremental.** Reutilizar la grabación y la fila del sello de un flujo cuyo `flowDigest`,
+  `contract-map` y huella del snapshot no han cambiado, y ejecutar solo los flujos tocados. El sello sale
+  idéntico al de una ejecución entera. Se apoya en `flowDigests`/`scenariosDigest` de
+  `keel-core/src/lib/flow-review.js`.
+- **`fixtures` solo si cambia `contract-map → data`** o el snapshot. `status` lo deriva de un hash y el
+  orquestador se salta el paso.
+- **Un resumen determinista de las grabaciones para el diseñador.** Sería `keel-recover digest`: una vista
+  compacta por operación, con los status, las formas y los efectos. Así el diseñador no lee
+  `recordings/` en crudo en `design`, `apply` y `repair`. Entra solo si los jsonl muestran que leer
+  grabaciones es el motor del coste.
+- **`keel-gap-sweep` en el cierre solo si el criterio `gaps` de `--ready` no está ya en verde.** Hoy se lanza
+  siempre junto a `keel-design-review`.
+- **Presupuesto de turnos por tarea del diseñador** escrito en la skill de `/keel-recover-run`. Al agotarse,
+  el diseñador sale con un informe; no sigue indefinidamente.
+- **Puerta:**
+  - Por cada pieza, su prueba sin contenedores, falsada: un flujo tocado se ejecuta y uno intacto no.
+  - Nada cambia de salida: mismo sello, mismo `FIDELITY.md` y mismo `PARITY-*.md` en la corrida de R5,
+    frente a una ejecución entera.
+  - Tokens por fase comparados con la tabla de R0.
+
+### R4. `/keel-recover-run` en la nube, sin nadie delante
+- Crear un manifiesto legible por máquina, `docs/recover-bench/legacys.yaml`, con repo, commit, subcarpeta,
+  pila y generador asignado. Hoy esos datos solo están en la tabla del README.
+- `cloud-runs.js launch --recover <legacy> --tech <t>`, en un modo nuevo de `provision-sandbox.sh`:
+  1. `git clone` al commit fijado;
+  2. `keel init`;
+  3. `npm link` de keel-recover y del generador;
+  4. `keel-recover init`;
+  5. `claude -p '/keel-recover-run legacy/<s>'`;
+  6. al parar en `generate`, el propio script hace `cd` al proyecto y ejecuta `/keel-generate-<tech>`. No
+     hay anidamiento: son dos procesos `claude` en serie;
+  7. vuelve a lanzar `/keel-recover-run` para la paridad.
+- **Piloto automático para la medida.** Con `KEEL_RECOVER_AUTOPILOT=recommended`, la skill contesta en cada
+  punto de decisión con la opción recomendada y escribe `answeredBy: autopilot` en `questions.yaml` y
+  `exploration.yaml`. El cierre usa el generador que asigna el manifiesto. Las respuestas del piloto se
+  revisan en el triage; ninguna se da por buena sin mirarla.
+- Añadir keel-go a la tabla de generadores de `assets/skills/keel-recover-run/SKILL.md` y a `status.js`.
+- `fetchResults` y `triage.js` amplían lo que traen y lo que leen:
+  - `legacy/<s>/`, sin `sandbox/` pesado;
+  - `specs/<s>/`;
+  - `PARITY-*.md`;
+  - `design-gaps.yaml`;
+  - los jsonl;
+  - TRIAGE.md con el coste por subagente y por fase (la misma tabla que R0).
+- **Puerta:** `--setup-only` sobre realworld-node, y después una corrida completa de realworld-node con
+  keel-go. Es la más pequeña y conduit ya es fixture del monorepo.
+
+### R5. Puntuación contra la hoja, fuera del sandbox
+- `scripts/cloud-runs/recover-score.js` saca lo determinista del resultado traído:
+  - `keep`/`fix`/`method`/`new`/`frontier`;
+  - cobertura;
+  - procedencia;
+  - canarios presentes (búsqueda literal);
+  - diferencias de paridad;
+  - tokens por fase.
+- Un agente `recover-classifier` (en `.claude/agents/`, gemelo de `corrida-classifier`) puntúa en contexto
+  limpio el recall por categoría, los huecos confesados y el verde engañoso. Lo hace con la hoja y el diseño,
+  siguiendo las métricas de `docs/recover-bench/README.md`. Se lanza uno por corrida.
+- **Puerta:** el clasificador reproduce la puntuación de shop-api que ya existe
+  (`2026-10-23-shop-api-control-puntuacion.md`) dentro de una tolerancia escrita.
+
+### R6. Tanda 1: el banco entero, un generador por legacy
+
+| Legacy | Motor | Generador | Hasta dónde |
+|---|---|---|---|
+| realworld-node | MongoDB | keel-go | paridad (ya hecha en R4) |
+| shop-api | PostgreSQL | keel-spring | paridad |
+| show-ticketing | MySQL | keel-dotnet | paridad (cierra la corrida de ticker-svc, que no llegó a generar) |
+| sockshop-orders | MongoDB y saliente | keel-nest | paridad, con las URL del cuerpo como frontera |
+| sockshop-shipping | RabbitMQ sin persistencia | — | hasta `characterize`. Los cuatro generadores rechazan la mensajería sin persistencia, y la frontera queda declarada |
+
+- Lanzamiento con `cloud-runs.js launch --recover … --batch`, un sandbox por legacy, y `watch` lo detiene al
+  terminar.
+- Clasificación con R5 y registro en `docs/recover-bench/corridas/2026-12-XX-tanda1-<legacy>.md`.
+- Cada hueco recibe un id `RG-<n>` (recover-gap) con una de cuatro causas: herramienta, skill, generador o
+  diseño.
+
+### R7. El bucle de arreglos
+- Los `RG-*` se arreglan de uno en uno. Cada arreglo lleva su prueba o su red y un sabotaje que lo falsa. Se
+  verifica con un solo lote de `nets.js` con las suites y las redes tocadas.
+- Un `RG-*` del generador entra por el flujo normal del generador (`harden-generators`/`fix-loop`). No se
+  arregla dentro de keel-recover.
+- Al final se relanzan **solo los legacys afectados**, con el mismo generador, para que se pueda comparar
+  con la corrida anterior.
+- **Puerta:** cada `RG-*` cerrado y falsado. La relanzada no trae `RG-*` nuevos de la misma causa.
+
+### R8. El legacy nuevo y retenido
+- Lo eliges tú: real, poco conocido y que cubra un hueco del banco (correo, `@Scheduled`, listener o
+  migraciones Flyway/Liquibase).
+- La hoja de respuestas se escribe **antes** de la corrida, en una sesión aparte que no toca el código de
+  keel-recover.
+- La corrida va a ciegas por R4, con el generador que quede libre o con el que elijas.
+- Si pide un mecanismo nuevo (por ejemplo, `@Scheduled` en `unobserved.yaml` o espiar un listener), se abre
+  como incremento propio con su fixture en `fixtures/sandbox/`.
+- **Puerta:** la medida completa con calibración y contaminación 0.
+
+### R9. Cierre
+- Poner al día `PLAN-KEEL-RECOVER.md`, `packages/keel-recover/README.md`, `CORRIDAS-EN-LA-NUBE.md` (el modo
+  `--recover`) y la fila de CLAUDE.md (keel-recover en la nube).
+- Memoria: el estado y el coste por corrida antes y después.
+
+## Archivos principales
+
+- `packages/keel-recover/src/lib/{containers,characterize,characterize-legacy,parity,status,fidelity}.js` y
+  `assets/schema/contract-map.schema.json`.
+- `packages/keel-recover/assets/{skills/keel-recover-run,skills/keel-recover,agents/keel-recover-designer.md}`.
+- `scripts/cloud-runs/{cloud-runs.js,provision-sandbox.sh,lib/net-catalog.js,lib/triage.js}` y un
+  `recover-score.js` nuevo.
+- `.claude/agents/recover-classifier.md` (nuevo) y `docs/recover-bench/legacys.yaml` (nuevo).
+
+## Verificación
+
+- Las pruebas de `keel-recover` y de `keel-core` (el criterio `characterized`/`provenance`) en la nube con
+  `nets.js` (grupo `unit`), más `live:recover`.
+- Lo que toca podman o rutas, también en local desde Git Bash.
+- R2: sabotajes de la traducción de método, y ticker-svc con mayoría de `keep`.
+- R3: el mismo sello y los mismos `FIDELITY.md` y `PARITY-*.md` con menos tokens por fase, frente a R0.
+- R4-R6: una corrida en la nube por legacy con su puntuación (R5) y su coste. La paridad en verde, o cada
+  diferencia sin declarar convertida en `RG-*`.

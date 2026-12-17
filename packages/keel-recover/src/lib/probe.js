@@ -248,10 +248,17 @@ async function runStep(ctx, probe, step, vars, jars, n, parallel) {
  * Los pasos de un grupo paralelo. Las peticiones salen juntas de UN curl en el contenedor de
  * herramientas (`toolRequestsParallel`): con un exec por petición llegaban en serie y ninguna carrera
  * se veía. Las publicaciones al broker van a la vez por su propio canal. El fallo `parallel-exec`
- * vuelve al exec por paso: es el sabotaje de probe-check que prueba que la diferencia se mide.
+ * vuelve al exec por paso (lo falsa test/observe.test.js con un doble: cuánto se nota depende del coste de un exec
+ * en el host, alto con podman en Windows y de milisegundos con docker en Linux). El fallo `serial-steps` manda los
+ * pasos uno detrás de otro: ninguna carrera puede verse en ningún host, y es el sabotaje de probe-check.
  */
 async function runParallel(ctx, probe, list, vars, jars, base) {
   if (ctx.faults.has('parallel-exec')) return Promise.all(list.map((s, i) => runStep(ctx, probe, s, vars, jars, base + i + 1, true)));
+  if (ctx.faults.has('serial-steps')) {
+    const out = [];
+    for (const [i, s] of list.entries()) out.push(await runStep(ctx, probe, s, vars, jars, base + i + 1, true));
+    return out;
+  }
   const http = list.map((s, i) => ({ s, i })).filter(({ s }) => !s.publish);
   // las cookies de cada paso son las de su sesión ANTES de la carrera: lo que fijen las respuestas se guarda después
   const reqs = http.map(({ s }) => {

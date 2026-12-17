@@ -1,0 +1,39 @@
+# El banco de keel-recover, legible por máquina: lo lee `cloud-runs.js launch --recover <id>` para clonar el legacy
+# en el sandbox y elegir el generador de la paridad. La tabla humana, con lo que ejercita cada uno, es README.md.
+# Las hojas de respuestas (`<id>.answers.yaml`) NO viajan nunca al sandbox: son el oráculo de la puntuación (R5).
+kind: recover-bench
+schema: 1
+legacys:
+  - id: realworld-node
+    repo: https://github.com/gothinkster/node-express-realworld-example-app
+    commit: ba04b70c31af81ca7935096740a6e083563b3a4a
+    service: conduit
+    stack: { language: node, database: mongodb }
+    tech: go
+  - id: shop-api
+    repo: https://github.com/zhulinn/SpringBoot-Angular7-Online-Shopping-Store
+    commit: d05739d5c2df89344e524c2cc10d94c99d01a6ed
+    subdir: backend
+    service: shop-api
+    stack: { language: java, database: postgresql }
+    tech: spring
+  - id: show-ticketing
+    repo: https://github.com/f-lab-edu/show-ticketing-service
+    commit: 7eacae89382e257f516fef081c45dc809551fb55
+    service: ticker-svc
+    stack: { language: java, database: mysql }
+    tech: dotnet
+  - id: sockshop-orders
+    repo: https://github.com/microservices-demo/orders
+    commit: 546a10c92d1ff9998c21f3849f5b95a0f14430a0
+    service: orders
+    stack: { language: java, database: mongodb }
+    tech: nest
+  - id: sockshop-shipping
+    repo: https://github.com/microservices-demo/shipping
+    commit: 9c0fbfa31895dd029d44d3434de93f64cd71f87b
+    service: shipping
+    stack: { language: java, broker: rabbitmq }
+    # mensajería sin persistencia: los cuatro generadores la rechazan (messaging-frontier.js); la corrida llega a
+    # characterize y la frontera queda declarada
+    tech: null

@@ -20,17 +20,18 @@
 //
 // Y uno que no es de un canal sino de la concurrencia: la carrera de P-007 (dos cancelaciones de un
 // pedido que la fixture lee, comprueba y escribe sin bloqueo) solo se ve si las dos peticiones llegan
-// juntas. En verde salen de un solo curl y la carrera aparece; con el fallo parallel-exec (un exec
-// por petición, como antes) llegan separadas y se ve mucho menos. Sin este sabotaje, una sonda de
-// concurrencia que nunca ve la carrera pasaría por buena (medido en shop-api: 10/10 un desenlace).
-// El criterio es relativo y en el mismo sandbox: primero la sonda con un solo curl (el control) y
-// después con el fallo, que tiene que ver la carrera como mucho en la mitad de repeticiones. Un umbral
-// fijo no vale para todos los motores: dos podman exec llegan con 0,5-170 ms de desfase, variable en
-// el tiempo, y la ventana de la carrera es el commit del UPDATE, de 3-24 ms en MySQL 8 (dos fsync)
-// frente a menos en PostgreSQL. En node-mysql el fallo la deja en un 10-30 %, y el control en 10/10.
+// juntas. En verde salen de un solo curl y la carrera tiene que aparecer al menos una vez en las diez
+// repeticiones (medido en shop-api: con un exec por petición en Windows, 10/10 un solo desenlace, y la
+// sonda pasaba por buena). Con el fallo serial-steps los pasos van uno detrás de otro y la carrera no
+// puede verse: el control (un solo curl, en el mismo sandbox) la ve, y el fallo, nunca.
+// Antes el sabotaje era el exec por petición con un criterio relativo (la mitad o menos que el control),
+// y la proporción con un umbral del 50 %: en Linux con docker un exec cuesta milisegundos y dos execs
+// sueltos siguen chocando (5-6 de 10), y la misma sonda de PostgreSQL dio 3/10 y 9/10 en el mismo
+// sandbox (lote de la nube 20261217-0724). El exec por petición lo falsa ahora test/observe.test.js,
+// que no depende del host.
 //
-//   parallel-exec   los pasos paralelos vuelven a un exec por petición     → la carrera se ve en la
-//                                                                            mitad o menos que con un curl
+//   serial-steps    los pasos paralelos van uno detrás de otro              → la carrera no se ve nunca,
+//                                                                            y el control sí la ve
 //
 // En verde, además, dos ejecuciones de las mismas sondas graban lo mismo una vez normalizado.
 //
@@ -38,7 +39,7 @@
 //
 // Con --database=postgresql la fixture es fixtures/sandbox/node-postgres (solo base, sin broker, stubs
 // ni correo): el diff por clave primaria, las secuencias como efecto, la introspección relacional y
-// los sabotajes que no son de un canal (snapshot-gone, parallel-exec y coverage-off). Con
+// los sabotajes que no son de un canal (snapshot-gone, serial-steps y coverage-off). Con
 // --database=mysql, fixtures/sandbox/node-mysql, con los mismos sabotajes: el AUTO_INCREMENT como
 // efecto, el duplicado con otra caja (collation _ci), ON UPDATE, el trigger sobre MyISAM y la
 // fecha cero.
@@ -82,10 +83,8 @@ const changed = (r, c) => r.effects.db?.[c]?.changed ?? [];
 const codes = (r) => r.steps.map((s) => s.response.status).join(',');
 const noDbEffects = (r) => Object.keys(r.effects.db ?? {}).length === 0;
 
-// La carrera de cada fixture: cuántas de las repeticiones de su sonda de concurrencia la muestran.
-const RACE_MIN = 0.5;
-// con un exec por petición, como mucho esta fracción de lo que se ve con un solo curl
-const RACE_SERIAL_RATIO = 0.5;
+// La carrera de cada fixture: cuántas de las repeticiones de su sonda de concurrencia la muestran. Basta con
+// una: lo que el diseñador necesita es que la grabación tenga los dos desenlaces, y la proporción depende del host.
 function raceShare(rec, isRace) {
   const total = Object.values(rec?.outcomes ?? {}).reduce((a, b) => a + b, 0);
   const race = Object.entries(rec?.outcomes ?? {}).filter(([k]) => isRace(k)).reduce((a, [, v]) => a + v, 0);
@@ -95,14 +94,14 @@ const shareOf = (report) => raceShare(report.recordings.find((x) => x.id === fx.
 const pct = (x) => `${Math.round(x * 100)} %`;
 function raceCheck(report) {
   const share = shareOf(report);
-  return [`la carrera se ve (${pct(share)} de las repeticiones, mínimo ${pct(RACE_MIN)})`, share >= RACE_MIN];
+  return [`la carrera se ve (${pct(share)} de las repeticiones, al menos una)`, share > 0];
 }
-/** El fallo frente a su control, los dos del mismo sandbox: el control ve la carrera y el fallo, la mitad o menos. */
+/** El fallo frente a su control, los dos del mismo sandbox: el control ve la carrera y el fallo, nunca. */
 function serialRaceChecks(report, control) {
   const [c, s] = [shareOf(control), shareOf(report)];
   return [
-    [`con un solo curl, el control ve la carrera (${pct(c)}, mínimo ${pct(RACE_MIN)})`, c >= RACE_MIN],
-    [`con un exec por petición se ve mucho menos (${pct(s)}, máximo ${pct(c * RACE_SERIAL_RATIO)}: la mitad del control)`, s <= c * RACE_SERIAL_RATIO],
+    [`con un solo curl, el control ve la carrera (${pct(c)}, al menos una)`, c > 0],
+    [`con los pasos en serie no se ve nunca (${pct(s)})`, s === 0],
   ];
 }
 const raceExpect = (id) => (r) => [['diez desenlaces contados', Object.values(r.outcomes ?? {}).reduce((a, b) => a + b, 0) === 10], raceCheck({ recordings: [{ id, recording: r }] })];
@@ -116,7 +115,7 @@ function commonScenarios(f) {
       expect: (report) => [['PRB-VERIFY dice que falta el snapshot', new RegExp(`no hay snapshot en ${f.prefix}-db`).test(report.criteria.find((c) => c.id === 'PRB-VERIFY')?.detail ?? '')]],
       afterVerify: async () => rt.exec(`${f.prefix}-db`, ['rm', '-f', databaseAdapter(database).snapshotFile]),
     },
-    { id: 'parallel-exec', red: [], faults: ['parallel-exec'], only: new Set([f.race.probe]), control: true, expect: serialRaceChecks },
+    { id: 'serial-steps', red: [], faults: ['serial-steps'], only: new Set([f.race.probe]), control: true, expect: serialRaceChecks },
     {
       id: 'coverage-off',
       red: ['PRB-COVERAGE'],

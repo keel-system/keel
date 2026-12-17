@@ -338,28 +338,42 @@ test('ronda: sin verify.json en verde con snapshot no se sondea (PRB-VERIFY)', a
   assert.deepEqual(calls, [], 'no toca el sandbox');
 });
 
-test('ronda: los pasos paralelos salen de UN curl; el fallo parallel-exec vuelve a un exec por paso', async () => {
+test('ronda: los pasos paralelos salen de UN curl; parallel-exec vuelve a un exec por paso y serial-steps los manda en serie', async () => {
   const run = async (faults) => {
     const shots = [];
+    let live = 0;
+    let peak = 0;
     const ok = { status: 0, stdout: '', stderr: '' };
     const rt = new Proxy({}, {
       get: (_, k) => (container, args = []) => {
         if (k === 'execAsync') {
           shots.push(args.includes('-Z') || String(args[2]).includes(' -Z ') ? 'paralelo' : 'uno');
-          return Promise.resolve({ status: 0, stdout: '<<<R 0\nHTTP/1.1 200 OK\n\n<<<B\n\n<<<R 1\nHTTP/1.1 409 Conflict\n\n<<<B\n\n', stderr: '' });
+          peak = Math.max(peak, ++live);
+          // la respuesta tarda: dos execs lanzados a la vez se solapan, y dos en serie no
+          return new Promise((resolve) => setTimeout(resolve, 5)).then(() => {
+            live--;
+            return { status: 0, stdout: '<<<R 0\nHTTP/1.1 200 OK\n\n<<<B\n\n<<<R 1\nHTTP/1.1 409 Conflict\n\n<<<B\n\n', stderr: '' };
+          });
         }
+        // la app vuelve tras volcar la cobertura (waitReady): sin un status, el doble esperaba los 180 s de arranque
+        if (args.includes('%{http_code}')) return { status: 0, stdout: '200', stderr: '' };
         return ok;
       },
     });
     const round = { probes: [{ id: 'C', class: 'concurrency', steps: [], then_parallel: [{ name: 'a', request: { method: 'POST', path: '/x', body: { n: 1 } } }, { name: 'b', request: { method: 'POST', path: '/x' } }] }] };
     const report = await runRound(effectsSandbox({ verifyReport: { ok: true, criteria: [], snapshot: { ok: true, hash: 'h1' } } }), rt, round, { tag: 'r', faults: new Set(faults), pollMs: 1 });
-    return { shots, steps: report.recordings[0]?.recording.steps ?? [] };
+    return { shots, peak, steps: report.recordings[0]?.recording.steps ?? [] };
   };
   const fixed = await run([]);
   assert.deepEqual(fixed.shots, ['paralelo']);
   assert.deepEqual(fixed.steps.map((s) => [s.name, s.parallel, s.response.status]), [['a', true, 200], ['b', true, 409]]);
   const sabotaged = await run(['parallel-exec']);
   assert.deepEqual(sabotaged.shots, ['uno', 'uno']);
+  assert.equal(sabotaged.peak, 2, 'parallel-exec: dos execs a la vez, cuya coincidencia en el legacy depende del host');
+  // serial-steps, el sabotaje de probe-check: uno detrás de otro, nunca dos a la vez, en cualquier host
+  const serial = await run(['serial-steps']);
+  assert.deepEqual(serial.shots, ['uno', 'uno']);
+  assert.equal(serial.peak, 1);
 });
 
 test('ronda: un efecto del legacy sin canal de captura grabaría silencio (PRB-CHANNELS)', () => {
