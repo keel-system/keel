@@ -20,7 +20,9 @@ de cada capa y de `provenance.yaml` lees el tramo afectado (`grep -n`, `Read` co
 **El contexto se paga en cada turno.** Lo que entra en él se vuelve a leer en todos los turnos siguientes:
 - Cambia una capa con `Edit` sobre el tramo, no reescribiéndola entera con `Write`: un `Write` de 60k caracteres queda
   en el contexto hasta el final.
-- Una salida larga (`keel validate --ready`, `surface.yaml`, una ronda de grabaciones) se filtra con `grep`, `head` o
+- Las grabaciones se leen con `keel-recover digest legacy/<servicio>` (`--rounds N` para una ronda nueva), nunca
+  el JSON de `recordings/` entero ni un resumen escrito a mano.
+- Una salida larga (`keel validate --ready`, `surface.yaml`) se filtra con `grep`, `head` o
   un script que imprima solo lo que buscas. Si la herramienta la guardó en un archivo por larga, no la leas entera: búscala.
 - Una referencia de la skill se lee una vez y por la sección que necesitas, no entera en cada tarea.
 

@@ -31,7 +31,7 @@ En `legacy/<servicio>/` (pasos 0 y 1 de keel-recover):
 
 - `sandbox/verify.json` en verde: el legacy corre en un sandbox sin salida a internet.
 - `surface.yaml` (`keel-recover introspect`): rutas del framework, colecciones con índices y columnas de estado, topología del broker.
-- `recordings/<ronda>/` (`keel-recover probe`): cada sonda con sus respuestas y sus efectos —diff de la base, llamadas salientes, mensajes publicados, correo—, normalizados. Cada `round.json` tiene que estar en verde: una grabación marcada `untrusted` **no es evidencia**.
+- `recordings/<ronda>/` (`keel-recover probe`): cada sonda con sus respuestas y sus efectos —diff de la base, llamadas salientes, mensajes publicados, correo—, normalizados. Cada `round.json` tiene que estar en verde: una grabación marcada `untrusted` **no es evidencia**. **Léelas con `keel-recover digest legacy/<servicio>` (`--rounds 2,3` para las nuevas)**: una línea por paso y por efecto, con los campos que cambia cada UPDATE y los desenlaces de una sonda repetida. No escribas tu propio resumen ni abras el JSON salvo para el detalle de una sonda concreta (un cuerpo cortado con «…»): en la corrida de conduit el diseñador se escribió el suyo, y cada tarea siguiente lo habría repetido.
 - `recordings/coverage.json` y lo no cubierto de la última ronda; `unobserved.yaml` con lo que las sondas no pudieron disparar.
 
 Si falta algo de esto, para y dilo: sin grabaciones, todo lo que escribas sería `read` en el mejor caso.

@@ -117,6 +117,11 @@ run_claude() { # <n> <fase> <prompt> [dir]
 phase_now() { keel-recover status "legacy/$SERVICE" --json > "$W/status.json" 2>/dev/null; jq -r '.phase // "?"' "$W/status.json"; }
 last=""
 same=0
+generated=0
+# Sin humano delante, el pipeline del generador para ante un escenario en rojo o un `blocker` y pregunta qué hacer: no
+# escribe design-gaps.yaml y la paridad no llega (medido en realworld-node 0816: 51/52 y dos pasadas en `generate`).
+# La segunda pasada no lo relanza: lo cierra tal como está, con los rojos registrados, para que la paridad mida.
+CLOSE_GENERATION='Corrida de medida sin humano delante: no hay a quién preguntar. Cierra la generación TAL COMO ESTÁ, sin arreglar nada más ni relanzar subagentes: escribe INFORME-GENERACION.md (la matriz de score-scenarios.sh, cada escenario en rojo y cada blocker con su causa) y design-gaps.yaml (cada blocker o rojo que sea del diseño o del generador, como hallazgo), deja el despliegue del README si falta, no hagas commit si queda un rojo, y termina.'
 for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
   phase="$(phase_now)"
   echo "$(date -u +%FT%TZ) pasada $n: fase $phase" >> "$W/phases.log"
@@ -133,8 +138,12 @@ for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
         nest) (cd "$project" && npm install --no-audit --no-fund >/dev/null 2>&1) ;;
         dotnet) (cd "$project" && dotnet restore >/dev/null 2>&1) ;;
       esac
-      run_claude "$n" generate "/keel-generate-$TECH" "$project"
+      generated=$((generated + 1))
+      if [ "$generated" -eq 1 ]; then run_claude "$n" generate "/keel-generate-$TECH" "$project"
+      elif [ "$generated" -eq 2 ]; then run_claude "$n" generate-close "$CLOSE_GENERATION" "$project"
+      else echo "la generación no cerró ni con la pasada de cierre: parada" >> "$W/phases.log"; break; fi
       last="$phase"
+      same=0
       continue ;;
   esac
   run_claude "$n" recover "/keel-recover-run legacy/$SERVICE"

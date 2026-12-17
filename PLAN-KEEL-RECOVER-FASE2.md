@@ -221,8 +221,11 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
 - **R0 y R1** hechos (0f93a315): `docs/recover-bench/corridas/2026-12-17-linea-base-nube.md`.
 - **R2** hecho en código (cd64ede3); su medida es la corrida de show-ticketing de R6.
 - **R3** (93aed4cf): `characterize` incremental, medido en vivo. Descartadas con motivo: saltar `fixtures` (segundos,
-  sin tokens) y saltar `keel-gap-sweep` (en el cierre `gaps` nunca está en verde: lo escribe el barrido). Las piezas de
-  tokens (resumen de grabaciones, presupuesto de turnos) esperan a la tabla por subagente de la primera corrida de R4.
+  sin tokens) y saltar `keel-gap-sweep` (en el cierre `gaps` nunca está en verde: lo escribe el barrido). Con la tabla por subagente de la corrida de realworld-node (R4): `keel-recover digest`, la vista compacta de las
+  grabaciones, porque el diseñador se escribió la suya a mano (`/tmp/sum.py`, 54k caracteres) antes de diseñar. Lo que
+  llena su contexto (359k de máximo, 14M de 32.5M en la tarea de diseño inicial) son las lecturas de la documentación
+  del DSL (~200k caracteres), no las grabaciones. El presupuesto de turnos se descarta: recortaría un diseño de 70
+  turnos sin decir qué deja sin hacer.
 - **R4** construido: `scripts/cloud-runs/recover-runs.js` + `provision-recover.sh` + `lib/recover-triage.js`;
   `--setup-only` en verde sobre realworld-node (lote 20261217-0816), y su corrida completa con keel-go en marcha.
 - **R5** hecho: `scripts/cloud-runs/recover-score.js` (la entrada) y el agente `recover-classifier`. Puerta sobre el
@@ -242,3 +245,5 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
 | RG-3 | herramienta | **Hecho** (87e4439f). `env-deps` no lee `spring.jpa.hibernate.ddl-auto: create`, que borra y recarga la base en cada arranque (SA-EFFECT-03): es un efecto del arranque que el sandbox y el snapshot tienen que saber | clasificador R5 |
 | RG-4 | skill | **Hecho** (87e4439f). El subagente del sandbox justifica `-DskipTests` con un motivo falso («las pruebas necesitan una base»; son unitarias, SA-ENV-05): un motivo de adaptación tiene que estar medido o decir que no se comprobó | clasificador R5 |
 | RG-5 | skill | **Hecho** (87e4439f). Un `fix` que sustituye un mecanismo entero (la identidad propia → OIDC) no enumera los defectos del mecanismo viejo que desaparecen con él (SA-DEF-10, SA-SEC-06): deberían listarse en el `fix` para que no se pierdan como hallazgos | clasificador R5 |
+| RG-6 | skill | **Hecho**. Un `PUT` con semántica parcial (ausente no se toca, null vacía) se diseñó como `PUT`, y los cuatro generadores solo distinguen ausente, null y valor en un `PATCH`: FL-USR-007 en rojo con keel-go (51/52). Arreglo: fila en `evidence-to-dsl.md`: en el diseño es `PATCH` y `contract-map` conserva el `PUT`; el bloque `keel-flow` lleva el paso con `null` | corrida de realworld-node, 2026-12-17 |
+| RG-7 | herramienta (nube) | **Hecho**. Sin humano, `/keel-generate-<tech>` para ante un rojo o un `blocker` y pregunta: sin `design-gaps.yaml` la fase no pasa a `parity` y el driver paraba. Arreglo: una segunda pasada que cierra la generación tal como está (informe y design-gaps con los rojos, sin commit) | corrida de realworld-node, 2026-12-17 |

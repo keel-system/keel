@@ -77,17 +77,39 @@ export function fidelityTally(text) {
 
 const M = (n) => `${(n / 1e6).toFixed(1)}M`;
 
+/**
+ * Los minutos de reloj de cada pasada del driver, de `phases.log` («pasada N: fase X» → «pasada N (…): salida»). La
+ * suma de `duration_ms` de los `result` de una sesión con esperas en segundo plano da solo el último tramo (medido:
+ * 0,5 min para una generación de casi 5).
+ */
+export function passMinutes(phasesLog) {
+  const start = new Map();
+  const out = new Map();
+  for (const line of (phasesLog ?? '').split('\n')) {
+    const m = line.match(/^(\S+) pasada (\d+)(:| \()/);
+    if (!m) continue;
+    const t = Date.parse(m[1]);
+    if (Number.isNaN(t)) continue;
+    if (m[3] === ':') start.set(m[2], t);
+    else if (start.has(m[2])) out.set(Number(m[2]), Math.round((t - start.get(m[2])) / 6000) / 10);
+  }
+  return out;
+}
+
 /** El triage de una recuperación traída: `<lote>/<legacy>/`. */
 export function triageRecover(runDir, service) {
   const files = fs.existsSync(runDir) ? fs.readdirSync(runDir) : [];
+  const read = (rel) => (fs.existsSync(path.join(runDir, rel)) ? fs.readFileSync(path.join(runDir, rel), 'utf8') : null);
+  const wall = passMinutes(read('phases.log'));
   const sessions = files
-    .filter((f) => /^agent-\d+-\w+\.jsonl$/.test(f))
+    .filter((f) => /^agent-\d+-[\w-]+\.jsonl$/.test(f))
     .sort((a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]))
     .map((file) => {
       const text = fs.readFileSync(path.join(runDir, file), 'utf8');
-      return { file, usage: agentUsage(text), agents: subagentUsage(text) };
+      const usage = agentUsage(text);
+      const minutes = wall.get(Number(file.split('-')[1]));
+      return { file, usage: minutes != null ? { ...usage, durationMinutes: minutes } : usage, agents: subagentUsage(text) };
     });
-  const read = (rel) => (fs.existsSync(path.join(runDir, rel)) ? fs.readFileSync(path.join(runDir, rel), 'utf8') : null);
   let status = null;
   try {
     status = JSON.parse(read('status.json') ?? 'null');

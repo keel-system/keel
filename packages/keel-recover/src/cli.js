@@ -11,6 +11,7 @@ import { characterize } from './commands/characterize.js';
 import { fixtures } from './commands/fixtures.js';
 import { parity } from './commands/parity.js';
 import { status } from './commands/status.js';
+import { digest } from './commands/digest.js';
 import { target } from './commands/target.js';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -135,6 +136,16 @@ program
   .option('--spec <dir>', 'el diseño recuperado (por defecto, specs/<servicio> del mismo workspace)')
   .option('--json', 'el estado como JSON (lo que lee el orquestador)', false)
   .action((legacy, options) => status(legacy, options));
+
+program
+  .command('digest')
+  .description(
+    'Las grabaciones de las rondas en una vista compacta: una línea por paso (método, ruta, [T] si lleva token, cuerpo y respuesta) y una por efecto (filas añadidas, quitadas y los campos que cambian; mensajes, llamadas salientes, correo), con los desenlaces de una sonda repetida. Es lo que lee el diseñador en vez del JSON de recordings/. No escribe nada'
+  )
+  .argument('<legacy>', 'directorio legacy/<servicio>/ del workspace')
+  .option('--rounds <lista>', 'solo esas rondas (0,1 o round-0,round-1); por defecto, todas')
+  .option('--width <n>', 'ancho máximo de cada línea', '220')
+  .action((legacy, options) => digest(legacy, options));
 
 program
   .command('target')

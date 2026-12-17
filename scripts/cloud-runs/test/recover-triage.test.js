@@ -70,3 +70,17 @@ test('las filas que puntúan: measured por categoría, sin refutadas, y los cana
   assert.ok(sheet.byCategory.defect.length >= 12);
   assert.ok(sheet.canaries.every((r) => r.category === 'canary') && sheet.canaries.length > 0);
 });
+
+test('los minutos de cada pasada salen del reloj de phases.log, no de la suma de duration_ms', async () => {
+  const { passMinutes } = await import('../lib/recover-triage.js');
+  const log = [
+    '2026-12-17T13:19:58Z pasada 1: fase sandbox',
+    '2026-12-17T14:16:58Z pasada 1 (recover): salida 0',
+    '2026-12-17T14:16:59Z pasada 2: fase generate',
+    '2026-12-17T14:21:47Z pasada 2 (generate-close): salida 0',
+    '2026-12-17T14:21:47Z pasada 3: fase generate',
+    'la fase generate no avanzó en dos pasadas: parada',
+  ].join('\n');
+  const m = passMinutes(log);
+  assert.deepEqual([m.get(1), m.get(2), m.has(3)], [57, 4.8, false]);
+});
