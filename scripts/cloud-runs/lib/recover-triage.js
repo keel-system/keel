@@ -125,7 +125,7 @@ export function triageRecover(runDir, service) {
     sessions,
     fidelity: fidelityTally(read(path.join(legacyDir, 'FIDELITY.md'))),
     parity,
-    autopilot: (read(path.join(legacyDir, 'questions.yaml')) ?? '').match(/answeredBy: autopilot/g)?.length ?? 0,
+    autopilot: (read(path.join(legacyDir, 'questions.yaml')) ?? '').match(/["']?answeredBy["']?\s*:\s*["']?autopilot/g)?.length ?? 0, // YAML de bloque o de flujo (`"answeredBy": "autopilot"`)
   };
 }
 

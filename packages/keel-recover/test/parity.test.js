@@ -86,6 +86,11 @@ test('null frente a ausente es equivalente solo si el mapa lo dice, y lo voláti
   const cmp = (map, l, t) => compareRecords({ legacy: rec(l), target: rec(t), planned, map }).rows.map((r) => `${r.kind}:${r.path}`);
   assert.deepEqual(cmp({ semantics: { absentIsNull: true } }, {}, { image: null }), []);
   assert.deepEqual(cmp({ semantics: {} }, {}, { image: null }), ['solo-keel-null:image']);
+  // en el otro sentido también (RG-16): el legacy manda null y el regenerado lo omite
+  assert.deepEqual(cmp({ semantics: { absentIsNull: true } }, { bio: null }, {}), []);
+  assert.deepEqual(cmp({ semantics: {} }, { bio: null }, {}), ['solo-legacy:bio']);
+  // un valor que no es null sigue siendo una diferencia aunque el mapa diga absentIsNull
+  assert.deepEqual(cmp({ semantics: { absentIsNull: true } }, { bio: 'hola' }, {}), ['solo-legacy:bio']);
   assert.deepEqual(cmp({ semantics: { volatile: ['(^|\\.)slug$'] } }, { slug: 'a-1' }, { slug: 'a-2' }), []);
   assert.deepEqual(cmp({ semantics: { volatile: ['(^|\\.)slug$'] } }, { slug: 'a-1' }, {}), ['solo-legacy:slug']);
   // Una diferencia declarada solo en otra operación sigue sin declarar en esta.

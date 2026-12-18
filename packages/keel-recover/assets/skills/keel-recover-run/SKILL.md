@@ -34,7 +34,7 @@ sigue con `legacy/<servicio>`. Si `init` sale con 2, el legacy no encaja: muestr
 | `close` | **Punto de decisión 3** (cierre y stack) | — |
 | `build` | `keel-<tech> build specs/<servicio>` con el stack elegido (`keel-spring`, `keel-nest`, `keel-dotnet` o `keel-go`) | el proyecto existe |
 | `generate` | **Para**: imprime exactamente qué lanzar (abajo) | — |
-| `parity` | `bash <proyecto>/deploy/up.sh`, `keel-recover target <proyecto> -o legacy/<servicio>/target-<proyecto>.yaml`, `keel-recover parity legacy/<servicio> --target …`, y al final `bash <proyecto>/deploy/down.sh`. Con salida **2** («parado en …») falló el vaciado o la carga de su base: es el entorno, se arregla y se relanza | paridad en verde |
+| `parity` | Antes, `bash <proyecto>/infra/down.sh`: la infraestructura que dejó la generación usa los mismos puertos que `deploy/` (en conduit, el 27017 de MongoDB, y el primer intento falló por eso). Después `bash <proyecto>/deploy/up.sh`, `keel-recover target <proyecto> -o legacy/<servicio>/target-<proyecto>.yaml`, `keel-recover parity legacy/<servicio> --target …`, y al final `bash <proyecto>/deploy/down.sh`. Con salida **2** («parado en …») falló el vaciado o la carga de su base: es el entorno, se arregla y se relanza | paridad en verde |
 | `done` | El resumen final (abajo) | — |
 
 Un subagente cada vez sobre el sandbox: el explorador y characterize comparten la base y su snapshot. Si un comando dice

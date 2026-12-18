@@ -72,6 +72,12 @@ la documentación del DSL de las capas (~200k caracteres) a los 70 turnos de los
    `contract-map.yaml → data` (de qué tabla sale cada entidad, solo las excepciones; ver `references/characterization.md`)
    y los actores del lado `keel` con su `email` y sus `roles` si el llamante se identifica por email. No escribas
    `fixtures.yaml`: lo deriva `keel-recover fixtures`.
+   **La paridad compara TODOS los datos de cada paso**, no solo lo afirmado: lo que el diseño deja de responder a
+   propósito se declara ya aquí en `contract-map.yaml → declaredDifferences`, con el `fix` en el `reason`. Un `fix`
+   que quita un campo de una respuesta (`fix-identity` quita el `token` de `registerUser`, `getCurrentUser` y
+   `updateUser`) lleva su `solo-legacy` con esas `ops`; en conduit no se declaró y la paridad salió en rojo con tres
+   diferencias que nadie había decidido. Si el legacy manda `null` donde el diseño omite (`conventions.nulls: omit`),
+   `semantics.absentIsNull: true` lo cubre en los dos sentidos.
    Termina con `keel validate specs/<servicio>` en verde (schema y referencias).
 2. **`scenarios`**, con las capas ya escritas: primero **el pre-barrido de huecos** (paso 4b de la skill): todas las
    clases y unidades que imprime `keel validate --ready`, cada hueco cerrado en la capa si el legacy lo responde o

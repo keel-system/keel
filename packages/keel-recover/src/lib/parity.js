@@ -96,7 +96,9 @@ export function compareRecords({ legacy, target, planned, map }) {
         const inT = p in tf && tf[p] !== undefined;
         let kind = null;
         if (inT && !inL) kind = tf[p] === null ? (absentIsNull ? null : 'solo-keel-null') : 'solo-keel';
-        else if (inL && !inT) kind = 'solo-legacy';
+        // absentIsNull vale en los dos sentidos: el legacy que manda `null` donde el regenerado omite (el diseño con
+        // `conventions.nulls: omit`) tampoco es una diferencia (RG-16, conduit: `bio: null` contra `bio` ausente).
+        else if (inL && !inT) kind = lf[p] === null && absentIsNull ? null : 'solo-legacy';
         else if (!volatile.some((re) => re.test(norm)) && JSON.stringify(lf[p]) !== JSON.stringify(tf[p])) kind = 'valor';
         if (!kind) continue;
         const why = declared.find((d) => d.kind === kind && d.re.test(norm) && (!d.ops || d.ops.includes(ts.op)) && (!d.flows || d.flows.includes(t.id)));

@@ -253,6 +253,11 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
   arrastre a los escenarios. Se mide en la próxima corrida contra los 14.1M. Descartado: otro modelo para el
   explorador o el sandbox (son el 5 %), y el presupuesto de turnos. Las corridas, de una en una.
 
+- **realworld-node de punta a punta** (lote 20261217-1754, 93758d06): la primera corrida que recorre todo sin nadie:
+  keep 22/22 y fix 7/7 contra el legacy Y contra conduit-go, 77 pasos comparados y 5 diferencias sin declarar (RG-16 y
+  RG-17), 35.5M tokens en total. Diseño inicial en dos agentes: 7.8M + 3.4M = 11.2M frente a 14.1M (−21 %); la pasada
+  de recuperación, 29.9M frente a 32.5M (−8 %), porque `apply` pesó más (7.3M, 54 turnos). Una sola muestra.
+
 ### Huecos `RG-*` abiertos (para R7)
 
 | id | Causa | Qué | Origen |
@@ -272,3 +277,6 @@ Cada pieza entra solo si R0 la señala como cara. Las candidatas son estas:
 | RG-13 | skill | **Hecho**. Un `fix` que retira las credenciales no deja los parámetros del hash para migrarlas (RW-RULE-10) | puntuación de realworld-node R4 |
 | RG-14 | skill | **Hecho**. El piloto automático paraba en toda pregunta del sandbox: shop-api (padre `BUILD-SNAPSHOT` desaparecido; la recomendada pedía aportarlo) y sockshop-shipping (versión de RabbitMQ de producción) no llegaron a sondear. Arreglo: la pregunta del sandbox se contesta con la mejor opción ejecutable sin nada de fuera, con su coste en fidelidad; solo para un `REJECTED` sin sustituto | tanda R6, 2026-12-17 |
 | RG-15 | herramienta | **Hecho**. Un `keep` que necesita un tercero distinto (servicio caído, pago rechazado, envío con 500, pago lento) no se podía caracterizar: el bloque `keel-flow` no tenía `setup` (sockshop-orders: 6 de 15 `keep` sin ejecutar y la corrida parada en `characterize`). Arreglo: `setup.stubs` en el bloque, programados en el WireMock del sandbox y quitados al terminar. Pendiente: la paridad no programa stubs en el servicio nuevo, y esos flujos salen ahí en rojo con su motivo | tanda R6, 2026-12-17 |
+| RG-16 | herramienta | **Hecho**. `absentIsNull` solo valía en un sentido en la paridad: el legacy con `bio: null` frente al regenerado que lo omite (`conventions.nulls: omit`) salía `solo-legacy` (conduit, 2 de las 5 diferencias) | corrida 20261217-1754 |
+| RG-17 | skill | **Hecho**. El `token` que quita `fix-identity` no se declaró en `declaredDifferences` y la paridad salió en rojo con tres diferencias que nadie decidió: el diseñador las declara en `design` | corrida 20261217-1754 |
+| RG-18 | skill | **Hecho**. La infraestructura de la generación ocupaba el puerto de `deploy/` (27017) y el primer intento de paridad falló: antes de `deploy/up.sh`, `infra/down.sh` | corrida 20261217-1754 |
